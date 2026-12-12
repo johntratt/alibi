@@ -1,0 +1,1570 @@
+/**
+ * Alibi — MAIN-world core.
+ *
+ * Delivered either as a chrome.userScripts code string wrapped in
+ *   (function(__ALIBI_CFG__){ <this file> })(<config json>)
+ * or (fallback) as a registered content script that receives its config via bridge.js.
+ *
+ * Design rules (RESEARCH.md §2):
+ *  - Hooks are method-shorthand / accessor functions (no `prototype`, own keys = length,name).
+ *  - Every hook calls the native original first, so illegal receivers throw native TypeErrors.
+ *  - Function.prototype.toString is hooked once per realm and consults a registry shared by
+ *    every realm this instance patches (main window, iframes, workers get their own copy).
+ *  - Builtins used at call time are captured up-front so later page monkey-patching can't
+ *    observe or break us.
+ *  - Error stacks passing through hooks are scrubbed of our sourceURL marker.
+ */
+(function alibiBoot(BOOT_CFG) {
+  'use strict';
+
+  // ======================================================================
+  // Captured builtins (this realm). Captured before any page script runs.
+  // ======================================================================
+  const R = Reflect;
+  const rApply = R.apply;
+  const rConstruct = R.construct;
+  const rGOPD = R.getOwnPropertyDescriptor;
+  const rDefine = R.defineProperty;
+  const rGetProto = R.getPrototypeOf;
+  const rSetProto = R.setPrototypeOf;
+  const ObjCreate = Object.create;
+  const ObjKeys = Object.keys;
+  const FnBind = Function.prototype.bind;
+  const FnCall = Function.prototype.call;
+  const uncurry = (f) => rApply(FnBind, FnCall, [f]);
+  const OUR_TOSTRING = Function.prototype.toString; // native, captured before any hook
+
+  const wmGet = uncurry(WeakMap.prototype.get);
+  const wmSet = uncurry(WeakMap.prototype.set);
+  const wmHas = uncurry(WeakMap.prototype.has);
+  const wsAdd = uncurry(WeakSet.prototype.add);
+  const wsHas = uncurry(WeakSet.prototype.has);
+  const mapGet = uncurry(Map.prototype.get);
+  const mapSet = uncurry(Map.prototype.set);
+  const mapClear = uncurry(Map.prototype.clear);
+  const mapSizeGet = uncurry(rGOPD(Map.prototype, 'size').get);
+  const strIndexOf = uncurry(String.prototype.indexOf);
+  const strSplit = uncurry(String.prototype.split);
+  const strSlice = uncurry(String.prototype.slice);
+  const strToLower = uncurry(String.prototype.toLowerCase);
+  const strPad = uncurry(String.prototype.padStart);
+  const strCharCodeAt = uncurry(String.prototype.charCodeAt);
+  const arrJoin = uncurry(Array.prototype.join);
+  const arrPush = uncurry(Array.prototype.push);
+  const reExec = uncurry(RegExp.prototype.exec);
+  const JSONstringify = JSON.stringify;
+  const JSONparse = JSON.parse;
+  const MathFloor = Math.floor;
+  const MathImul = Math.imul;
+  const MathAbs = Math.abs;
+  const MathMin = Math.min;
+  const NumberIsNaN = Number.isNaN;
+  const isView = ArrayBuffer.isView;
+
+  const MARK = 'alibi-core';
+  const MAX_NOISE_PIXELS = 1 << 20; // skip noise on huge canvases (games, editors)
+
+  // Realm Function.prototype objects patched by THIS script instance.
+  const patchedRealms = new WeakSet();
+
+  /** Find the object in o's prototype chain that owns `k` (worker/window globals). */
+  function findOwner(o, k) {
+    for (let depth = 0; o !== null && o !== undefined && depth < 20; depth++) {
+      if (rGOPD(o, k)) return o;
+      o = rGetProto(o);
+    }
+    return null;
+  }
+
+  // ======================================================================
+  // Hashing
+  // ======================================================================
+  function hashStr(s) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) {
+      h ^= strCharCodeAt(s, i);
+      h = MathImul(h, 0x01000193);
+    }
+    return h >>> 0;
+  }
+  function mix(a, b) {
+    let h = (a ^ MathImul(b | 0, 0x9e3779b1)) >>> 0;
+    h ^= h >>> 16;
+    h = MathImul(h, 0x85ebca6b);
+    h ^= h >>> 13;
+    h = MathImul(h, 0xc2b2ae35);
+    h ^= h >>> 16;
+    return h >>> 0;
+  }
+  function hex64(seed, str) {
+    let out = '';
+    let h = mix(seed, hashStr(str));
+    for (let i = 0; i < 8; i++) {
+      h = mix(h, i + 1);
+      out += strPad((h >>> 0).toString(16), 8, '0');
+    }
+    return out;
+  }
+
+  // Rough eTLD+1 without a PSL (good enough to key the per-site seed).
+  // ccTLD second levels (example.co.uk) and shared hosting suffixes where every subdomain is a
+  // different owner (user.github.io): both need three labels to identify the site.
+  const TWO_LEVEL = /\.(?:(?:co|com|net|org|gov|edu|ac|or|ne|go)\.[a-z]{2}|github\.io|gitlab\.io|netlify\.app|vercel\.app|pages\.dev|workers\.dev|web\.app|firebaseapp\.com|appspot\.com|herokuapp\.com|onrender\.com|fly\.dev|glitch\.me|blogspot\.com|wordpress\.com|azurewebsites\.net|cloudfront\.net|ngrok\.io|ngrok-free\.app)$/;
+  function siteOf(host) {
+    host = strToLower(host || '');
+    if (!host || reExec(/^[\d.]+$|:/, host)) return host;
+    const parts = strSplit(host, '.');
+    const n = reExec(TWO_LEVEL, host) ? 3 : 2;
+    let out = '';
+    for (let i = MathMin(n, parts.length); i >= 1; i--) out += (out ? '.' : '') + parts[parts.length - i];
+    return out;
+  }
+
+  // ======================================================================
+  // Stack scrubbing
+  // ======================================================================
+  function scrub(e) {
+    try {
+      if (e !== null && typeof e === 'object') {
+        const s = e.stack;
+        if (typeof s === 'string' && strIndexOf(s, MARK) !== -1) {
+          const lines = strSplit(s, '\n');
+          const kept = [];
+          for (let i = 0; i < lines.length; i++) if (strIndexOf(lines[i], MARK) === -1) arrPush(kept, lines[i]);
+          e.stack = arrJoin(kept, '\n');
+        }
+      }
+    } catch (_) { /* ignore */ }
+    return e;
+  }
+
+  // ======================================================================
+  // The core. Patches one realm `G` (window, iframe window, or worker global).
+  // ======================================================================
+  function alibiCore(cfg, G, ctx) {
+    ctx = ctx || {};
+    let FP;
+    try {
+      FP = G.Function.prototype; // throws for cross-origin windows
+    } catch (_) {
+      return null;
+    }
+    if (wsHas(patchedRealms, FP)) return null;
+
+    // Is this realm already patched by ANOTHER instance of Alibi (e.g. the frame's own
+    // injected copy)? Our toString hook answers a secret token with its API object.
+    try {
+      const other = rApply(FP.toString, undefined, [cfg.token]);
+      if (other && other.__alibi === cfg.token) {
+        wsAdd(patchedRealms, FP);
+        if (ctx.api && ctx.api !== other) {
+          other.adopt(ctx.api.registries);
+          ctx.api.adopt(other.registries);
+        }
+        return other;
+      }
+    } catch (_) { /* native toString throws on undefined receiver: not patched */ }
+    wsAdd(patchedRealms, FP);
+
+    const api = ctx.api || makeApi(cfg.token);
+    const registry = api.registries[0];
+    const M = cfg.modules || {};
+    const isWorker = typeof G.document === 'undefined';
+
+    // ---------- per-site seed ----------
+    let site = cfg.site;
+    if (!site) {
+      try {
+        site = siteOf(G.top.location.hostname);
+      } catch (_) {
+        try {
+          const ao = G.location.ancestorOrigins;
+          site = ao && ao.length ? siteOf(new G.URL(ao[ao.length - 1]).hostname) : siteOf(G.location.hostname);
+        } catch (__) {
+          site = 'unknown';
+        }
+      }
+    }
+    const SEED = hashStr(cfg.masterSeed + '|' + site);
+
+    // ---------- realm-native helpers ----------
+    const realmToString = FP.toString;
+    const realmJSONparse = G.JSON.parse;
+    const toRealm = (v) => rApply(realmJSONparse, G.JSON, [JSONstringify(v)]);
+    const realmFreeze = G.Object.freeze;
+
+    function nativeSrc(fn) {
+      return rApply(realmToString, fn, []);
+    }
+    function finalize(wrapper, orig) {
+      wmSet(registry, wrapper, nativeSrc(orig));
+      try {
+        rDefine(wrapper, 'length', { value: orig.length, writable: false, enumerable: false, configurable: true });
+      } catch (_) { /* ignore */ }
+      try {
+        rSetProto(wrapper, rGetProto(orig)); // re-parent into the target realm's Function.prototype
+      } catch (_) { /* ignore */ }
+      return wrapper;
+    }
+
+    /** impl(thisArg, argsArray, orig) */
+    function hookMethod(target, key, impl) {
+      if (!target) return null;
+      const d = rGOPD(target, key);
+      if (!d || typeof d.value !== 'function') return null;
+      const orig = d.value;
+      const w = {
+        [key](...args) {
+          try {
+            return impl(this, args, orig);
+          } catch (e) {
+            throw scrub(e);
+          }
+        },
+      }[key];
+      finalize(w, orig);
+      rDefine(target, key, { value: w, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
+      return orig;
+    }
+
+    /** get(thisArg, origGet), set(thisArg, value, origSet) */
+    function hookAccessor(target, key, get, set) {
+      if (!target) return null;
+      const d = rGOPD(target, key);
+      if (!d || (get && typeof d.get !== 'function') || (set && typeof d.set !== 'function')) return null;
+      const nd = { enumerable: d.enumerable, configurable: d.configurable, get: d.get, set: d.set };
+      if (get) {
+        const og = d.get;
+        nd.get = rGOPD({
+          get [key]() {
+            try {
+              return get(this, og);
+            } catch (e) {
+              throw scrub(e);
+            }
+          },
+        }, key).get;
+        finalize(nd.get, og);
+      }
+      if (set) {
+        const os = d.set;
+        nd.set = rGOPD({
+          set [key](v) {
+            try {
+              set(this, v, os);
+            } catch (e) {
+              throw scrub(e);
+            }
+          },
+        }, key).set;
+        finalize(nd.set, os);
+      }
+      rDefine(target, key, nd);
+      return d;
+    }
+
+    /** Getter returning `value` after validating the receiver with the native getter. */
+    function spoofGetter(target, key, value) {
+      return hookAccessor(target, key, (self, og) => {
+        rApply(og, self, []);
+        return value;
+      });
+    }
+
+    /** Wrap a constructor with a Proxy (only for ctors that need argument rewriting). */
+    function hookCtor(owner, key, traps) {
+      if (!owner) return null;
+      const d = rGOPD(owner, key);
+      if (!d || typeof d.value !== 'function') return null;
+      const Orig = d.value;
+      const handler = {};
+      if (traps.construct) {
+        handler.construct = function (t, args, nt) {
+          try {
+            return traps.construct(t, args, nt);
+          } catch (e) {
+            throw scrub(e);
+          }
+        };
+      }
+      if (traps.apply) {
+        handler.apply = function (t, self, args) {
+          try {
+            return traps.apply(t, self, args);
+          } catch (e) {
+            throw scrub(e);
+          }
+        };
+      }
+      const P = new Proxy(Orig, handler);
+      wmSet(registry, P, nativeSrc(Orig));
+      rDefine(owner, key, { value: P, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
+      try {
+        const pd = rGOPD(Orig.prototype, 'constructor');
+        if (pd && pd.value === Orig) rDefine(Orig.prototype, 'constructor', { ...pd, value: P });
+      } catch (_) { /* ignore */ }
+      return Orig;
+    }
+
+    // Captured realm builtins used inside hooks at call time.
+    const pThen = G.Promise.prototype.then;
+    const then = (p, f) => rApply(pThen, p, [f]);
+
+    // ==================================================================
+    // 1. Function.prototype.toString (stealth core) — always first.
+    // ==================================================================
+    hookMethod(FP, 'toString', (self, args, orig) => {
+      if (self === undefined && args.length === 1 && args[0] === cfg.token) return api;
+      if (self !== null && (typeof self === 'function' || typeof self === 'object')) {
+        const regs = api.registries;
+        for (let i = 0; i < regs.length; i++) {
+          const s = wmGet(regs[i], self);
+          if (s !== undefined) return s;
+        }
+      }
+      return rApply(orig, self, args);
+    });
+
+    // ==================================================================
+    // 2. Navigator & UA-CH
+    // ==================================================================
+    const NAVP = (G.Navigator || G.WorkerNavigator || {}).prototype;
+    const nav = cfg.nav || {};
+    if (M.navigator && NAVP) {
+      if (nav.userAgent) spoofGetter(NAVP, 'userAgent', nav.userAgent);
+      if (nav.appVersion) spoofGetter(NAVP, 'appVersion', nav.appVersion);
+      if (nav.platform) spoofGetter(NAVP, 'platform', nav.platform);
+      if (nav.hardwareConcurrency) spoofGetter(NAVP, 'hardwareConcurrency', nav.hardwareConcurrency);
+      if (nav.deviceMemory && rGOPD(NAVP, 'deviceMemory')) spoofGetter(NAVP, 'deviceMemory', nav.deviceMemory);
+      if (nav.maxTouchPoints !== null && nav.maxTouchPoints !== undefined) spoofGetter(NAVP, 'maxTouchPoints', nav.maxTouchPoints);
+      if (rGOPD(NAVP, 'webdriver')) spoofGetter(NAVP, 'webdriver', false);
+
+      if (nav.languages && nav.languages.length) {
+        // Native returns the SAME frozen array until a languagechange event.
+        const langs = realmFreeze(toRealm(nav.languages));
+        spoofGetter(NAVP, 'languages', langs);
+        spoofGetter(NAVP, 'language', nav.languages[0]);
+      }
+
+      const UAD = G.NavigatorUAData && G.NavigatorUAData.prototype;
+      const ud = nav.uaData;
+      if (UAD && ud) {
+        spoofGetter(UAD, 'platform', ud.platform);
+        hookMethod(UAD, 'getHighEntropyValues', (self, args, orig) =>
+          then(rApply(orig, self, args), (res) => {
+            if ('platform' in res) res.platform = ud.platform;
+            if ('platformVersion' in res) res.platformVersion = ud.platformVersion;
+            if ('architecture' in res) res.architecture = ud.architecture;
+            if ('bitness' in res) res.bitness = ud.bitness;
+            if ('model' in res) res.model = ud.model;
+            if ('wow64' in res) res.wow64 = ud.wow64;
+            if ('formFactors' in res) res.formFactors = toRealm(ud.formFactors);
+            return res;
+          }),
+        );
+        hookMethod(UAD, 'toJSON', (self, args, orig) => {
+          const r = rApply(orig, self, args);
+          r.platform = ud.platform;
+          return r;
+        });
+      }
+    }
+
+    // ==================================================================
+    // 3. Canvas 2D / OffscreenCanvas — deterministic, sparse, content-keyed noise
+    // ==================================================================
+    // Idempotent: every decision depends only on bits we never modify (the upper 7 bits of RGB
+    // and alpha), and the chosen LSB is SET, not flipped. Reading, repainting and reading again
+    // (CreepJS / TZP "canvas noise" test) therefore returns identical pixels, like real hardware.
+    // Each decision uses only the pixel's absolute position and its own upper bits, never its
+    // neighbours, so a 1px read, a sub-rect read and a full read always agree.
+    function noisePixels(data, width, x0, y0) {
+      const n = data.length;
+      if (!width) return;
+      for (let i = 0; i < n; i += 4) {
+        if (data[i + 3] !== 255) continue; // blank/semi-transparent: premultiplication would not round-trip
+        const p = i >> 2;
+        const x = x0 + (p % width);
+        const y = y0 + ((p / width) | 0);
+        let h = mix(SEED ^ 0x5bd1e995, (x * 73856093) ^ (y * 19349663));
+        if ((h & 0xff) > 5) continue; // ~2.3% of pixels are candidates; half of those change
+        const v = ((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]) & 0xfefefe;
+        h = mix(h, v);
+        const c = (h >>> 8) % 3;
+        data[i + c] = (data[i + c] & 0xfe) | ((h >>> 12) & 1); // set (not flip) the LSB
+      }
+    }
+
+    if (M.canvas) {
+      const C2D = G.CanvasRenderingContext2D && G.CanvasRenderingContext2D.prototype;
+      const OC = G.OffscreenCanvas;
+      const OC2D = G.OffscreenCanvasRenderingContext2D && G.OffscreenCanvasRenderingContext2D.prototype;
+      const HCE = G.HTMLCanvasElement && G.HTMLCanvasElement.prototype;
+
+      const ocGetContext = OC && OC.prototype.getContext;
+      const oc2dGetImageData = OC2D && OC2D.getImageData;
+      const oc2dPut = OC2D && OC2D.putImageData;
+      const oc2dDraw = OC2D && OC2D.drawImage;
+      const c2dGetImageData = C2D && C2D.getImageData;
+      const c2dPut = C2D && C2D.putImageData;
+      const c2dDraw = C2D && C2D.drawImage;
+      const hceGetContext = HCE && HCE.getContext;
+      const hceW = HCE && rGOPD(HCE, 'width').get;
+      const hceH = HCE && rGOPD(HCE, 'height').get;
+      const ocW = OC && rGOPD(OC.prototype, 'width').get;
+      const ocH = OC && rGOPD(OC.prototype, 'height').get;
+      const docCreate = G.Document && G.Document.prototype.createElement;
+      const doc = G.document;
+
+      // Only "rendered" content gets noise. Solid axis-aligned fills read back exactly on every
+      // real GPU, and CreepJS compares drawn fillRect colours with 1px reads, so a canvas that
+      // only ever received plain fillRect/putImageData stays exact. Text, curves, images,
+      // gradients, shadows and transparency are where real hardware differs: those mark the
+      // canvas as noisy. Canvases with a non-2D context (WebGL, bitmaprenderer) always count.
+      const noisy = new WeakSet(); // canvases (HTML or Offscreen)
+      const twoD = new WeakSet(); // canvases with a 2D context
+      const c2dCanvas = C2D && rGOPD(C2D, 'canvas').get;
+      const oc2dCanvas = OC2D && rGOPD(OC2D, 'canvas').get;
+      const canvasOf = (ctx) => {
+        try {
+          return rApply(c2dCanvas, ctx, []);
+        } catch (_) {
+          try {
+            return rApply(oc2dCanvas, ctx, []);
+          } catch (__) {
+            return null;
+          }
+        }
+      };
+      const markNoisy = (ctx) => {
+        const cv = canvasOf(ctx);
+        if (cv) wsAdd(noisy, cv);
+      };
+      const wantsNoise = (cv) => wsHas(noisy, cv) || !wsHas(twoD, cv);
+      const RENDER_OPS = ['fillText', 'strokeText', 'drawImage', 'fill', 'stroke', 'drawFocusIfNeeded'];
+      for (const P of [C2D, OC2D]) {
+        if (!P) continue;
+        for (const k of RENDER_OPS) {
+          if (typeof P[k] === 'function') {
+            hookMethod(P, k, (self, args, orig) => {
+              const r = rApply(orig, self, args);
+              markNoisy(self);
+              return r;
+            });
+          }
+        }
+        const fsGet = rGOPD(P, 'fillStyle').get;
+        const ssGet = rGOPD(P, 'strokeStyle').get;
+        const gaGet = rGOPD(P, 'globalAlpha').get;
+        const sbGet = rGOPD(P, 'shadowBlur').get;
+        const trGet = P.getTransform;
+        const plain = (self, styleGet) => {
+          if (typeof rApply(styleGet, self, []) !== 'string') return false; // gradient / pattern
+          if (rApply(gaGet, self, []) !== 1 || rApply(sbGet, self, []) !== 0) return false;
+          if (trGet) {
+            const m = rApply(trGet, self, []);
+            if (m.b !== 0 || m.c !== 0) return false; // rotated/skewed: anti-aliased edges
+          }
+          return true;
+        };
+        for (const [k, sg] of [['fillRect', fsGet], ['strokeRect', ssGet]]) {
+          hookMethod(P, k, (self, args, orig) => {
+            const r = rApply(orig, self, args);
+            if (k === 'strokeRect' || !plain(self, sg)) markNoisy(self);
+            return r;
+          });
+        }
+      }
+      for (const [P, gc] of [[HCE, hceGetContext], [OC && OC.prototype, ocGetContext]]) {
+        if (!P || !gc) continue;
+        hookMethod(P, 'getContext', (self, args, orig) => {
+          const ctx = rApply(orig, self, args);
+          if (ctx && ('' + args[0]) === '2d') wsAdd(twoD, self);
+          return ctx;
+        });
+      }
+
+      // Make a noised copy of `src` as an HTMLCanvasElement (sync) or OffscreenCanvas.
+      function noisedCopyHTML(src, w, h) {
+        const c = rApply(docCreate, doc, ['canvas']);
+        c.width = w;
+        c.height = h;
+        const cx = rApply(hceGetContext, c, ['2d']);
+        rApply(c2dDraw, cx, [src, 0, 0]);
+        const id = rApply(c2dGetImageData, cx, [0, 0, w, h]);
+        noisePixels(id.data, w, 0, 0);
+        rApply(c2dPut, cx, [id, 0, 0]);
+        return c;
+      }
+      function noisedCopyOffscreen(src, w, h) {
+        const c = new OC(w, h);
+        const cx = rApply(ocGetContext, c, ['2d']);
+        rApply(oc2dDraw, cx, [src, 0, 0]);
+        const id = rApply(oc2dGetImageData, cx, [0, 0, w, h]);
+        noisePixels(id.data, w, 0, 0);
+        rApply(oc2dPut, cx, [id, 0, 0]);
+        return c;
+      }
+
+      if (HCE && doc) {
+        const exportHook = (self, args, orig) => {
+          const w = rApply(hceW, self, []); // validates receiver
+          const h = rApply(hceH, self, []);
+          if (!w || !h || w * h > MAX_NOISE_PIXELS || !wantsNoise(self)) return rApply(orig, self, args);
+          let copy;
+          try {
+            copy = noisedCopyHTML(self, w, h);
+          } catch (_) {
+            return rApply(orig, self, args); // tainted canvas etc. -> native error/behaviour
+          }
+          return rApply(orig, copy, args);
+        };
+        hookMethod(HCE, 'toDataURL', exportHook);
+        hookMethod(HCE, 'toBlob', exportHook);
+      }
+      if (OC) {
+        hookMethod(OC.prototype, 'convertToBlob', (self, args, orig) => {
+          const w = rApply(ocW, self, []);
+          const h = rApply(ocH, self, []);
+          if (!w || !h || w * h > MAX_NOISE_PIXELS || !wantsNoise(self)) return rApply(orig, self, args);
+          let copy;
+          try {
+            copy = noisedCopyOffscreen(self, w, h);
+          } catch (_) {
+            return rApply(orig, self, args);
+          }
+          return rApply(orig, copy, args);
+        });
+      }
+      const gidHook = (self, args, orig) => {
+        const id = rApply(orig, self, args);
+        const cv = canvasOf(self);
+        if (cv && wsHas(noisy, cv) && id.width * id.height <= MAX_NOISE_PIXELS) {
+          noisePixels(id.data, id.width, args[0] | 0, args[1] | 0);
+        }
+        return id;
+      };
+      if (C2D) hookMethod(C2D, 'getImageData', gidHook);
+      if (OC2D) hookMethod(OC2D, 'getImageData', gidHook);
+    }
+
+    // ==================================================================
+    // 4. WebGL — vendor/renderer + readPixels noise
+    // ==================================================================
+    if (M.webgl) {
+      const gpu = cfg.gpu;
+      for (const name of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
+        const P = G[name] && G[name].prototype;
+        if (!P) continue;
+        if (gpu) {
+          hookMethod(P, 'getParameter', (self, args, orig) => {
+            const r = rApply(orig, self, args);
+            if (typeof r === 'string') {
+              if (args[0] === 0x9245) return gpu.vendor; // UNMASKED_VENDOR_WEBGL
+              if (args[0] === 0x9246) return gpu.renderer; // UNMASKED_RENDERER_WEBGL
+            }
+            return r;
+          });
+        }
+        if (M.canvas) {
+          hookMethod(P, 'readPixels', (self, args, orig) => {
+            const r = rApply(orig, self, args);
+            const px = args[6];
+            if (
+              px && isView(px) && px.BYTES_PER_ELEMENT === 1 &&
+              args[4] === 0x1908 /* RGBA */ && args[5] === 0x1401 /* UNSIGNED_BYTE */ &&
+              (args[2] * args[3]) <= MAX_NOISE_PIXELS
+            ) {
+              noisePixels(px, args[2] | 0, args[0] | 0, args[1] | 0);
+            }
+            return r;
+          });
+        }
+      }
+    }
+
+    // ==================================================================
+    // 5. Audio — tiny deterministic offsets, applied once per buffer
+    // ==================================================================
+    if (M.audio && G.AudioBuffer) {
+      const AB = G.AudioBuffer.prototype;
+      const abGetChannelData = AB.getChannelData;
+      const abChannels = rGOPD(AB, 'numberOfChannels').get;
+      const noised = new WeakSet();
+      // Only buffers produced by OfflineAudioContext rendering get noise. Buffers a page builds
+      // itself (new AudioBuffer / createBuffer) must read back exactly what was written,
+      // otherwise CreepJS's "trap" (write a value, read it back) exposes us.
+      const rendered = new WeakSet();
+      const markRendered = (b) => {
+        if (b && typeof b === 'object') wsAdd(rendered, b);
+        return b;
+      };
+      const OACE = G.OfflineAudioCompletionEvent && G.OfflineAudioCompletionEvent.prototype;
+      if (OACE) hookAccessor(OACE, 'renderedBuffer', (self, og) => markRendered(rApply(og, self, [])));
+      const OAC = G.OfflineAudioContext && G.OfflineAudioContext.prototype;
+      if (OAC) {
+        hookMethod(OAC, 'startRendering', (self, args, orig) => {
+          const p = rApply(orig, self, args);
+          return p && typeof p.then === 'function' ? then(p, markRendered) : p;
+        });
+      }
+      function ensureNoised(buf) {
+        if (!wsHas(rendered, buf) || wsHas(noised, buf)) return;
+        wsAdd(noised, buf);
+        const ch = rApply(abChannels, buf, []);
+        for (let c = 0; c < ch; c++) {
+          const d = rApply(abGetChannelData, buf, [c]);
+          for (let i = 0; i < d.length; i++) {
+            const h = mix(SEED ^ 0x27d4eb2f, i * 31 + c);
+            // keep exact silence silent (CreepJS sums the leading samples: real output is 0 there)
+            if ((h & 0x3f) === 0 && d[i] !== 0) d[i] += ((h >>> 8) / 16777216 - 0.5) * 2e-7;
+          }
+        }
+      }
+      hookMethod(AB, 'getChannelData', (self, args, orig) => {
+        const r = rApply(orig, self, args); // validates receiver + channel index
+        ensureNoised(self);
+        return r;
+      });
+      hookMethod(AB, 'copyFromChannel', (self, args, orig) => {
+        rApply(abChannels, self, []);
+        ensureNoised(self);
+        return rApply(orig, self, args);
+      });
+      const AN = G.AnalyserNode && G.AnalyserNode.prototype;
+      if (AN) {
+        hookMethod(AN, 'getFloatFrequencyData', (self, args, orig) => {
+          const r = rApply(orig, self, args);
+          const a = args[0];
+          if (a && isView(a)) {
+            for (let i = 0; i < a.length; i++) {
+              const h = mix(SEED ^ 0x165667b1, i);
+              if ((h & 0x7) === 0) a[i] += ((h >>> 8) / 16777216 - 0.5) * 1e-4;
+            }
+          }
+          return r;
+        });
+      }
+    }
+
+    // ==================================================================
+    // 6. DOMRect — sub-pixel, value-keyed offsets (same geometry => same offset)
+    // ==================================================================
+    if (M.rects && G.DOMRect) {
+      const DR = G.DOMRect.prototype;
+      const setX = rGOPD(DR, 'x').set;
+      const setY = rGOPD(DR, 'y').set;
+      const setW = rGOPD(DR, 'width').set;
+      const setH = rGOPD(DR, 'height').set;
+      const getX = rGOPD(G.DOMRectReadOnly.prototype, 'x').get;
+      const getY = rGOPD(G.DOMRectReadOnly.prototype, 'y').get;
+      const getW = rGOPD(G.DOMRectReadOnly.prototype, 'width').get;
+      const getH = rGOPD(G.DOMRectReadOnly.prototype, 'height').get;
+      const off = (v, salt) => {
+        if (!v) return v;
+        const h = mix(SEED ^ salt, (v * 1000) | 0);
+        return v + ((h % 2001) - 1000) * 1e-6; // ±0.001px
+      };
+      function noiseRect(r) {
+        rApply(setX, r, [off(rApply(getX, r, []), 0x11)]);
+        rApply(setY, r, [off(rApply(getY, r, []), 0x22)]);
+        rApply(setW, r, [off(rApply(getW, r, []), 0x33)]);
+        rApply(setH, r, [off(rApply(getH, r, []), 0x44)]);
+        return r;
+      }
+      const one = (self, args, orig) => noiseRect(rApply(orig, self, args));
+      const list = (self, args, orig) => {
+        const l = rApply(orig, self, args);
+        for (let i = 0; i < l.length; i++) noiseRect(l[i]);
+        return l;
+      };
+      for (const P of [G.Element && G.Element.prototype, G.Range && G.Range.prototype]) {
+        if (!P) continue;
+        hookMethod(P, 'getBoundingClientRect', one);
+        hookMethod(P, 'getClientRects', list);
+      }
+    }
+
+    // ==================================================================
+    // 7. Screen (opt-in) + matchMedia device queries
+    // ==================================================================
+    const S = cfg.screen;
+    if (M.screen && S && G.Screen && !isWorker) {
+      let fits = true;
+      if (!S.real) try {
+        // A maximized window on Windows overhangs the screen by a few pixels (e.g. 1922 on 1920).
+        fits = G.outerWidth <= S.width + 64 && G.outerHeight <= S.height + 64;
+      } catch (_) { /* ignore */ }
+      // Brave answers screen.* from an internal handler that bypasses Screen.prototype (the
+      // native getter even rejects window.screen as receiver). Hooks can't win there, and
+      // instance-level overrides are flagged by lie detectors, so leave screen to the browser.
+      if (fits) {
+        try {
+          rApply(rGOPD(G.Screen.prototype, 'width').get, G.screen, []);
+        } catch (_) {
+          fits = false;
+        }
+      }
+      if (fits) {
+        const SP = G.Screen.prototype;
+        spoofGetter(SP, 'width', S.width);
+        spoofGetter(SP, 'height', S.height);
+        spoofGetter(SP, 'availWidth', S.availWidth);
+        spoofGetter(SP, 'availHeight', S.availHeight);
+        if (rGOPD(SP, 'availLeft')) spoofGetter(SP, 'availLeft', S.availLeft);
+        if (rGOPD(SP, 'availTop')) spoofGetter(SP, 'availTop', S.availTop);
+        spoofGetter(SP, 'colorDepth', S.colorDepth);
+        spoofGetter(SP, 'pixelDepth', S.colorDepth);
+        spoofGetter(findOwner(G, 'devicePixelRatio'), 'devicePixelRatio', S.dpr);
+
+        const MQL = G.MediaQueryList && G.MediaQueryList.prototype;
+        const originalQuery = new WeakMap();
+        const TRUE_Q = '(min-width: 0px)';
+        const FALSE_Q = '(max-width: 0.001px)';
+        const DEV_RE = /\(\s*(min-|max-)?(-webkit-)?(min-|max-)?(device-width|device-height|device-pixel-ratio|resolution|device-aspect-ratio)\s*:\s*([^)]+)\)/gi;
+        const cmp = (pref, a, b) => (pref === 'min-' ? a >= b - 1e-6 : pref === 'max-' ? a <= b + 1e-6 : MathAbs(a - b) < 1e-6);
+        function evalFeature(pref, feat, raw) {
+          raw = strToLower(raw.trim());
+          if (feat === 'device-width') return cmp(pref, S.width, parseFloat(raw));
+          if (feat === 'device-height') return cmp(pref, S.height, parseFloat(raw));
+          if (feat === 'device-pixel-ratio') return cmp(pref, S.dpr, parseFloat(raw));
+          if (feat === 'resolution') {
+            const v = parseFloat(raw);
+            const dppx = raw.endsWith('dpi') ? v / 96 : raw.endsWith('dpcm') ? v / 37.7952756 : v;
+            return cmp(pref, S.dpr, dppx);
+          }
+          if (feat === 'device-aspect-ratio') {
+            const m = reExec(/^(\d+)\s*\/\s*(\d+)$/, raw);
+            return m ? cmp(pref, S.width / S.height, +m[1] / +m[2]) : false;
+          }
+          return false;
+        }
+        if (MQL) {
+          hookMethod(findOwner(G, 'matchMedia'), 'matchMedia', (self, args, orig) => {
+            const q = '' + args[0];
+            let changed = false;
+            const rewritten = q.replace(DEV_RE, (all, p1, wk, p2, feat, val) => {
+              changed = true;
+              return evalFeature(p1 || p2 || '', strToLower(feat), val) ? TRUE_Q : FALSE_Q;
+            });
+            const mql = rApply(orig, self, changed ? [rewritten] : args);
+            if (changed) wmSet(originalQuery, mql, q);
+            return mql;
+          });
+          hookAccessor(MQL, 'media', (self, og) => {
+            const r = rApply(og, self, []);
+            const q = wmGet(originalQuery, self);
+            return q === undefined ? r : q;
+          });
+        }
+      }
+    }
+
+    // ==================================================================
+    // 8. Timezone (Date, Intl, Temporal) — only if it differs from the real zone
+    // ==================================================================
+    const NDTF = G.Intl && G.Intl.DateTimeFormat; // original, captured before Intl hooks
+    let T = M.timezone ? cfg.timezone : null;
+    // The background already drops T when it equals the real zone. Only fall back to asking the
+    // page's Intl when that info is missing: another extension (e.g. a VPN's "time warp") may
+    // already have made Intl report T while Date still runs on the real zone.
+    if (T && NDTF && !cfg.realTimezone) {
+      try {
+        if (new NDTF().resolvedOptions().timeZone === T) T = null;
+      } catch (_) { /* ignore */ }
+    }
+    let F = null;
+    if (T) {
+      try {
+        F = new NDTF('en-US', {
+          timeZone: T, hourCycle: 'h23', era: 'short',
+          year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+        });
+      } catch (_) {
+        T = null; // invalid zone
+      }
+    }
+
+    // Locale override (from VPN country or user setting)
+    const L = M.intl && cfg.locale ? cfg.locale : null;
+
+    function hasOwnInChain(o, k) {
+      for (let x = o, depth = 0; x !== null && x !== undefined && depth < 50; x = rGetProto(x), depth++) {
+        const d = rGOPD(x, k);
+        if (d) return !('value' in d) || d.value !== undefined;
+      }
+      return false;
+    }
+    function withTz(opts) {
+      if (!T) return opts;
+      if (opts === undefined) return { timeZone: T };
+      if (opts === null || (typeof opts !== 'object' && typeof opts !== 'function')) return opts;
+      if (hasOwnInChain(opts, 'timeZone')) return opts;
+      return ObjCreate(opts, { timeZone: { value: T, enumerable: true, writable: true, configurable: true } });
+    }
+
+    if (T) {
+      const ND = G.Date;
+      const DP = ND.prototype;
+      const dGetTime = DP.getTime;
+      const dSetTime = DP.setTime;
+      const dGetTZO = DP.getTimezoneOffset;
+      const dUTC = ND.UTC;
+      const dParse = ND.parse;
+      const dNow = ND.now;
+      const U = {};
+      for (const k of ['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds']) {
+        U['get' + k] = DP['getUTC' + k];
+        if (k !== 'Day') U['set' + k] = DP['setUTC' + k];
+      }
+      const fFormatToParts = NDTF.prototype.formatToParts;
+      const getTime = (d) => rApply(dGetTime, d, []);
+      const tmp = new ND(0);
+      const cache = new Map();
+
+      function offsetAt(t) {
+        // minutes, local - UTC (positive east)
+        if (t !== t) return NaN;
+        const key = MathFloor(t / 60000);
+        const hit = mapGet(cache, key);
+        if (hit !== undefined) return hit;
+        let v = 0;
+        try {
+          const parts = rApply(fFormatToParts, F, [t]);
+          let y = 0, mo = 1, d = 1, h = 0, mi = 0, s = 0, bc = false;
+          for (let i = 0; i < parts.length; i++) {
+            const p = parts[i];
+            switch (p.type) {
+              case 'year': y = +p.value; break;
+              case 'month': mo = +p.value; break;
+              case 'day': d = +p.value; break;
+              case 'hour': h = +p.value % 24; break;
+              case 'minute': mi = +p.value; break;
+              case 'second': s = +p.value; break;
+              case 'era': bc = p.value[0] === 'B'; break;
+              default:
+            }
+          }
+          if (bc) y = 1 - y;
+          rApply(dSetTime, tmp, [0]);
+          rApply(U.setFullYear, tmp, [y, mo - 1, d]);
+          rApply(U.setHours, tmp, [h, mi, s, 0]);
+          const wall = getTime(tmp);
+          const tSec = t - (((t % 1000) + 1000) % 1000);
+          v = (wall - tSec) / 60000;
+        } catch (_) {
+          v = 0;
+        }
+        if (mapSizeGet(cache) > 4096) mapClear(cache);
+        mapSet(cache, key, v);
+        return v;
+      }
+      const toWall = (t) => t + offsetAt(t) * 60000;
+      function fromWall(w) {
+        if (w !== w) return NaN;
+        const o1 = offsetAt(w);
+        let t = w - o1 * 60000;
+        const o2 = offsetAt(t);
+        if (o2 !== o1) {
+          const t2 = w - o2 * 60000;
+          if (offsetAt(t2) === o2) t = t2;
+        }
+        return t;
+      }
+      function wallField(self, utcGetter) {
+        const t = getTime(self); // validates receiver
+        if (t !== t) return NaN;
+        rApply(dSetTime, tmp, [toWall(t)]);
+        return rApply(utcGetter, tmp, []);
+      }
+
+      // getters
+      for (const k of ['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds']) {
+        const ug = U['get' + k];
+        hookMethod(DP, 'get' + k, (self) => wallField(self, ug));
+      }
+      if (DP.getYear) hookMethod(DP, 'getYear', (self) => {
+        const y = wallField(self, U.getFullYear);
+        return y !== y ? NaN : y - 1900;
+      });
+      hookMethod(DP, 'getTimezoneOffset', (self) => {
+        const t = getTime(self);
+        if (t !== t) return NaN;
+        const r = -offsetAt(t);
+        return r === 0 ? 0 : r;
+      });
+
+      // setters
+      function makeSetter(us, nanToZero) {
+        return (self, args) => {
+          const t = getTime(self);
+          const w = t !== t ? (nanToZero ? 0 : NaN) : toWall(t);
+          const d = new ND(w);
+          rApply(us, d, args); // performs ToNumber on args like the native setter
+          const nw = getTime(d);
+          return rApply(dSetTime, self, [nw !== nw ? NaN : fromWall(nw)]);
+        };
+      }
+      for (const k of ['FullYear', 'Month', 'Date', 'Hours', 'Minutes', 'Seconds', 'Milliseconds']) {
+        hookMethod(DP, 'set' + k, makeSetter(U['set' + k], k === 'FullYear'));
+      }
+      if (DP.setYear) hookMethod(DP, 'setYear', (self, args) => {
+        let y = +args[0];
+        if (y === y && y >= 0 && y <= 99) y += 1900;
+        return makeSetter(U.setFullYear, true)(self, [y]);
+      });
+
+      // string forms
+      const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const p2 = (n) => strPad('' + n, 2, '0');
+      let nameFmt = null;
+      try {
+        nameFmt = new NDTF(undefined, { timeZone: T, timeZoneName: 'long' });
+      } catch (_) { /* ignore */ }
+      const nameCache = new Map();
+      function tzName(t, off) {
+        const hit = mapGet(nameCache, off);
+        if (hit !== undefined) return hit;
+        let name = '';
+        try {
+          const parts = rApply(fFormatToParts, nameFmt, [t]);
+          for (let i = 0; i < parts.length; i++) if (parts[i].type === 'timeZoneName') name = parts[i].value;
+        } catch (_) { /* ignore */ }
+        mapSet(nameCache, off, name);
+        return name;
+      }
+      function pieces(t) {
+        const off = offsetAt(t);
+        rApply(dSetTime, tmp, [t + off * 60000]);
+        const y = rApply(U.getFullYear, tmp, []);
+        const ys = (y < 0 ? '-' : '') + strPad('' + MathAbs(y), 4, '0');
+        const ao = MathFloor(MathAbs(off));
+        const gmt = 'GMT' + (off >= 0 ? '+' : '-') + p2(MathFloor(ao / 60)) + p2(ao % 60);
+        return {
+          date: WD[rApply(U.getDay, tmp, [])] + ' ' + MO[rApply(U.getMonth, tmp, [])] + ' ' + p2(rApply(U.getDate, tmp, [])) + ' ' + ys,
+          time: p2(rApply(U.getHours, tmp, [])) + ':' + p2(rApply(U.getMinutes, tmp, [])) + ':' + p2(rApply(U.getSeconds, tmp, [])) +
+            ' ' + gmt + ' (' + tzName(t, off) + ')',
+        };
+      }
+      const toStr = (t) => {
+        if (t !== t) return 'Invalid Date';
+        const p = pieces(t);
+        return p.date + ' ' + p.time;
+      };
+      hookMethod(DP, 'toString', (self) => toStr(getTime(self)));
+      hookMethod(DP, 'toDateString', (self) => {
+        const t = getTime(self);
+        return t !== t ? 'Invalid Date' : pieces(t).date;
+      });
+      hookMethod(DP, 'toTimeString', (self) => {
+        const t = getTime(self);
+        return t !== t ? 'Invalid Date' : pieces(t).time;
+      });
+
+      // parsing local-time strings
+      const ZONE_RE = /(?:Z|[+-]\d\d(?::?\d\d)?|\b(?:GMT|UTC|UT|[ECMP][SD]T)\b)\s*(?:\([^)]*\))?\s*$/i;
+      const DATE_ONLY_ISO = /^[+-]?\d{4,6}(?:-\d\d(?:-\d\d)?)?$/;
+      const ISO_LOCAL = /^[+-]?\d{4,6}-\d\d-\d\dT/;
+      function parseLocal(str) {
+        const tn = rApply(dParse, ND, [str]);
+        if (tn !== tn) return NaN;
+        const s = str.trim();
+        if (reExec(ZONE_RE, s) || reExec(DATE_ONLY_ISO, s)) return tn;
+        // Read the wall-clock fields by parsing the same string as UTC. Don't derive them
+        // from the native offset: some V8 builds parse historical dates with LMT but report
+        // a different getTimezoneOffset() for the same instant (seen in Brave 158).
+        const asUtc = rApply(dParse, ND, [reExec(ISO_LOCAL, s) ? s + 'Z' : s + ' GMT']);
+        if (asUtc === asUtc && MathAbs(asUtc - tn) <= 36 * 3600000) return fromWall(asUtc);
+        const realOff = rApply(dGetTZO, new ND(tn), []);
+        return fromWall(tn - realOff * 60000);
+      }
+      hookMethod(ND, 'parse', (self, args) => parseLocal('' + args[0]));
+
+      hookCtor(G, 'Date', {
+        construct(t, args, nt) {
+          let a = args;
+          if (args.length >= 2) {
+            const w = rApply(dUTC, ND, args);
+            a = [w !== w ? NaN : fromWall(w)];
+          } else if (args.length === 1 && typeof args[0] === 'string') {
+            a = [parseLocal(args[0])];
+          }
+          return rConstruct(t, a, nt);
+        },
+        apply() {
+          return toStr(rApply(dNow, ND, []));
+        },
+      });
+
+      // Temporal.Now (if shipped)
+      const TN = G.Temporal && G.Temporal.Now;
+      if (TN) {
+        hookMethod(TN, 'timeZoneId', (self, args, orig) => {
+          rApply(orig, self, args);
+          return T;
+        });
+        for (const k of ['zonedDateTimeISO', 'plainDateTimeISO', 'plainDateISO', 'plainTimeISO']) {
+          hookMethod(TN, k, (self, args, orig) => rApply(orig, self, [args[0] === undefined ? T : args[0]]));
+        }
+      }
+    }
+
+    // Date.prototype.toLocale* and Intl constructors (timezone and/or locale defaults)
+    if (T || L) {
+      const DP = G.Date.prototype;
+      for (const k of ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']) {
+        hookMethod(DP, k, (self, args, orig) => {
+          const loc = args[0] === undefined && L ? L : args[0];
+          return rApply(orig, self, [loc, withTz(args[1])]);
+        });
+      }
+      const I = G.Intl;
+      const names = ['DateTimeFormat', 'NumberFormat', 'Collator', 'PluralRules', 'RelativeTimeFormat', 'ListFormat', 'Segmenter', 'DurationFormat'];
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i];
+        const useTz = !!T && name === 'DateTimeFormat';
+        if (typeof I[name] !== 'function' || (!L && !useTz)) continue;
+        const mapArgs = (args) => {
+          const a = [args[0], args[1]];
+          if (L && a[0] === undefined) a[0] = L;
+          if (useTz) a[1] = withTz(a[1]);
+          return a;
+        };
+        hookCtor(I, name, {
+          construct: (t, args, nt) => rConstruct(t, mapArgs(args), nt),
+          apply: (t, self, args) => rApply(t, self, mapArgs(args)),
+        });
+      }
+      if (L) {
+        hookMethod(G.Number.prototype, 'toLocaleString', (self, args, orig) =>
+          rApply(orig, self, [args[0] === undefined ? L : args[0], args[1]]));
+        if (G.BigInt) {
+          hookMethod(G.BigInt.prototype, 'toLocaleString', (self, args, orig) =>
+            rApply(orig, self, [args[0] === undefined ? L : args[0], args[1]]));
+        }
+        hookMethod(G.String.prototype, 'localeCompare', (self, args, orig) =>
+          rApply(orig, self, [args[0], args[1] === undefined ? L : args[1], args[2]]));
+      }
+    }
+
+    // ==================================================================
+    // 9. Geolocation (VPN-coherent coordinates or block)
+    // ==================================================================
+    const geo = cfg.geo || {};
+    if (M.geolocation && G.Geolocation && geo.mode && geo.mode !== 'real') {
+      if (geo.mode === 'vpn' && typeof geo.lat === 'number' && typeof geo.lon === 'number') {
+        const GC = G.GeolocationCoordinates && G.GeolocationCoordinates.prototype;
+        const jitter = (salt) => ((mix(SEED, salt) % 2001) - 1000) / 1000 * 0.02; // ±0.02°
+        const lat = geo.lat + jitter(1);
+        const lon = geo.lon + jitter(2);
+        if (GC) {
+          spoofGetter(GC, 'latitude', lat);
+          spoofGetter(GC, 'longitude', lon);
+          hookAccessor(GC, 'accuracy', (self, og) => {
+            const r = rApply(og, self, []);
+            return r < 2000 ? 2000 + (mix(SEED, 3) % 3000) : r;
+          });
+          for (const k of ['altitude', 'altitudeAccuracy', 'heading', 'speed']) spoofGetter(GC, k, null);
+          hookMethod(GC, 'toJSON', (self, args, orig) => {
+            const r = rApply(orig, self, args);
+            r.latitude = lat;
+            r.longitude = lon;
+            r.accuracy = self.accuracy;
+            r.altitude = r.altitudeAccuracy = r.heading = r.speed = null;
+            return r;
+          });
+        }
+      } else if (geo.mode === 'block') {
+        const GP = G.Geolocation.prototype;
+        const st = G.setTimeout;
+        const denied = () => toRealm({ code: 1, message: 'User denied Geolocation', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
+        let ids = 0;
+        hookMethod(GP, 'getCurrentPosition', (self, args, orig) => {
+          if (!G.Geolocation.prototype.isPrototypeOf(self)) return rApply(orig, self, args);
+          const err = args[1];
+          if (typeof err === 'function') rApply(st, G, [() => err(denied()), 0]);
+          return undefined;
+        });
+        hookMethod(GP, 'watchPosition', (self, args, orig) => {
+          if (!G.Geolocation.prototype.isPrototypeOf(self)) return rApply(orig, self, args);
+          const err = args[1];
+          if (typeof err === 'function') rApply(st, G, [() => err(denied()), 0]);
+          return ++ids;
+        });
+      }
+    }
+
+    // ==================================================================
+    // 10. WebRTC — VPN-aware candidate / SDP / stats filtering
+    // ==================================================================
+    const W = cfg.webrtc || {};
+    if (M.webrtc && W.mode && W.mode !== 'off' && G.RTCPeerConnection) {
+      const PC = G.RTCPeerConnection;
+      const PCP = PC.prototype;
+      const exitIp = W.exitIp ? strToLower(W.exitIp) : null;
+      const relayOnly = W.mode === 'relay';
+      const etAdd = G.EventTarget.prototype.addEventListener;
+      const evStop = G.Event.prototype.stopImmediatePropagation;
+      const RSD = G.RTCSessionDescription;
+      const CAND_RE = /candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ (\S+)/i;
+
+      function allowed(addr, typ) {
+        addr = strToLower(addr);
+        typ = strToLower(typ);
+        if (relayOnly) return typ === 'relay';
+        if (typ === 'relay') return true;
+        if (typ === 'host') return strSlice(addr, -6) === '.local';
+        // srflx / prflx: must be the VPN exit (or unknown -> allow, network policy handles it)
+        return !exitIp || addr === exitIp;
+      }
+      function candAllowed(c) {
+        if (!c) return true;
+        const m = reExec(CAND_RE, c);
+        return !m || allowed(m[1], m[2]);
+      }
+      function filterSdp(sdp) {
+        if (typeof sdp !== 'string' || strIndexOf(sdp, 'a=candidate') === -1 && strIndexOf(sdp, 'c=IN') === -1) return sdp;
+        const lines = strSplit(sdp, '\r\n');
+        const keep = [];
+        const ok = new Map();
+        for (let i = 0; i < lines.length; i++) {
+          const ln = lines[i];
+          if (strSlice(ln, 0, 12) === 'a=candidate:') {
+            const m = reExec(CAND_RE, ln);
+            if (m && !allowed(m[1], m[2])) continue;
+            if (m) mapSet(ok, strToLower(m[1]), true);
+          }
+          arrPush(keep, ln);
+        }
+        for (let i = 0; i < keep.length; i++) {
+          const m = reExec(/^(c=IN IP([46]) |a=rtcp:\d+ IN IP([46]) )(\S+)$/, keep[i]);
+          if (m) {
+            const a = strToLower(m[4]);
+            if (a !== '0.0.0.0' && a !== '::' && !mapGet(ok, a) && a !== exitIp) {
+              keep[i] = m[1] + ((m[2] || m[3]) === '6' ? '::' : '0.0.0.0');
+            }
+          }
+        }
+        return arrJoin(keep, '\r\n');
+      }
+      function guard(ev) {
+        const c = ev.candidate;
+        if (c && !candAllowed(c.candidate)) rApply(evStop, ev, []);
+      }
+
+      hookCtor(G, 'RTCPeerConnection', {
+        construct(t, args, nt) {
+          let a = args;
+          if (relayOnly) {
+            const conf = args[0] && typeof args[0] === 'object' ? args[0] : {};
+            a = [ObjCreate(conf, { iceTransportPolicy: { value: 'relay', enumerable: true } }), args[1]];
+          }
+          const pc = rConstruct(t, a, nt);
+          // First-registered listener: stops blocked candidates before page listeners
+          // and the onicecandidate handler run (no page code runs inside our frames).
+          rApply(etAdd, pc, ['icecandidate', guard]);
+          return pc;
+        },
+      });
+      if (G.webkitRTCPeerConnection === PC) G.webkitRTCPeerConnection = G.RTCPeerConnection;
+
+      for (const k of ['localDescription', 'currentLocalDescription', 'pendingLocalDescription']) {
+        hookAccessor(PCP, k, (self, og) => {
+          const d = rApply(og, self, []);
+          if (!d || !d.sdp) return d;
+          const f = filterSdp(d.sdp);
+          return f === d.sdp ? d : new RSD({ type: d.type, sdp: f });
+        });
+      }
+      for (const k of ['createOffer', 'createAnswer']) {
+        hookMethod(PCP, k, (self, args, orig) => {
+          const r = rApply(orig, self, args);
+          if (args.length && typeof args[0] === 'function') return r; // legacy callback form
+          return then(r, (d) => {
+            if (!d || !d.sdp) return d;
+            const f = filterSdp(d.sdp);
+            return f === d.sdp ? d : new RSD({ type: d.type, sdp: f });
+          });
+        });
+      }
+      hookMethod(PCP, 'getStats', (self, args, orig) =>
+        then(rApply(orig, self, args), (report) => {
+          try {
+            report.forEach((s) => {
+              if (s && s.type === 'local-candidate') {
+                const addr = s.address || s.ip;
+                if (addr && !allowed(addr, s.candidateType || 'host')) {
+                  delete s.address;
+                  delete s.ip;
+                }
+              }
+            });
+          } catch (_) { /* ignore */ }
+          return report;
+        }),
+      );
+    }
+
+    // ==================================================================
+    // 11. Media devices — stable per-site ids, OS-coherent labels
+    // ==================================================================
+    const MD = cfg.media || {};
+    if (M.media && G.MediaDeviceInfo && G.MediaDevices) {
+      const MDI = G.MediaDeviceInfo.prototype;
+      const mGetId = rGOPD(MDI, 'deviceId').get;
+      const mGetGroup = rGOPD(MDI, 'groupId').get;
+      const mGetKind = rGOPD(MDI, 'kind').get;
+      const mGetLabel = rGOPD(MDI, 'label').get;
+      let origin = '';
+      try {
+        origin = G.location.origin;
+      } catch (_) { /* ignore */ }
+      const realToFake = new Map();
+      const fakeToReal = new Map();
+      function fakeId(real, kind) {
+        if (!real || real === 'default' || real === 'communications') return real;
+        let f = mapGet(realToFake, real);
+        if (f === undefined) {
+          f = hex64(SEED, kind + '|' + origin + '|' + real);
+          mapSet(realToFake, real, f);
+          mapSet(fakeToReal, f, real);
+        }
+        return f;
+      }
+      const LABELS = {
+        windows: { audioinput: 'Microphone (Realtek(R) Audio)', audiooutput: 'Speakers (Realtek(R) Audio)', videoinput: 'Integrated Camera' },
+        macos: { audioinput: 'MacBook Pro Microphone', audiooutput: 'MacBook Pro Speakers', videoinput: 'FaceTime HD Camera' },
+        linux: { audioinput: 'Built-in Audio Analog Stereo', audiooutput: 'Built-in Audio Analog Stereo', videoinput: 'Integrated Camera: Integrated C' },
+      };
+      function fakeLabel(self) {
+        const real = rApply(mGetLabel, self, []);
+        if (!real || MD.labels !== 'generic') return real;
+        const kind = rApply(mGetKind, self, []);
+        const base = (LABELS[MD.os] || LABELS.windows)[kind] || real;
+        const id = rApply(mGetId, self, []);
+        return id === 'default' ? 'Default - ' + base : id === 'communications' ? 'Communications - ' + base : base;
+      }
+      hookAccessor(MDI, 'deviceId', (self, og) => fakeId(rApply(og, self, []), rApply(mGetKind, self, [])));
+      hookAccessor(MDI, 'groupId', (self, og) => {
+        const g = rApply(og, self, []);
+        return g ? hex64(SEED ^ 0x9e37, 'group|' + origin + '|' + g) : g;
+      });
+      hookAccessor(MDI, 'label', (self) => fakeLabel(self));
+      hookMethod(MDI, 'toJSON', (self, args, orig) => {
+        const r = rApply(orig, self, args);
+        r.deviceId = self.deviceId;
+        r.groupId = self.groupId;
+        r.label = self.label;
+        return r;
+      });
+      // Cross-OS: "communications" devices exist only on Windows.
+      if (MD.labels === 'generic' && MD.os !== 'windows') {
+        hookMethod(G.MediaDevices.prototype, 'enumerateDevices', (self, args, orig) =>
+          then(rApply(orig, self, args), (list) =>
+            rApply(G.Array.prototype.filter, list, [(d) => rApply(mGetId, d, []) !== 'communications'])));
+      }
+
+      // Map spoofed ids back to real ones in constraints, and real->spoofed in track info.
+      function unmapConstraint(v) {
+        if (typeof v === 'string') return mapGet(fakeToReal, v) || v;
+        if (v && typeof v === 'object') {
+          if (G.Array.isArray(v)) return rApply(G.Array.prototype.map, v, [unmapConstraint]);
+          const o = {};
+          const ks = ObjKeys(v);
+          for (let i = 0; i < ks.length; i++) o[ks[i]] = unmapConstraint(v[ks[i]]);
+          return toRealm(o);
+        }
+        return v;
+      }
+      function unmapMedia(c) {
+        if (!c || typeof c !== 'object') return c;
+        const out = {};
+        const ks = ObjKeys(c);
+        for (let i = 0; i < ks.length; i++) {
+          const k = ks[i];
+          const v = c[k];
+          if (v && typeof v === 'object' && (k === 'audio' || k === 'video')) {
+            const tv = {};
+            const tks = ObjKeys(v);
+            for (let j = 0; j < tks.length; j++) {
+              const tk = tks[j];
+              tv[tk] = tk === 'deviceId' ? unmapConstraint(v[tk]) : v[tk];
+            }
+            out[k] = tv;
+          } else out[k] = v;
+        }
+        return toRealm(out);
+      }
+      hookMethod(G.MediaDevices.prototype, 'getUserMedia', (self, args, orig) => {
+        let c = args[0];
+        try {
+          c = unmapMedia(c);
+        } catch (_) { /* keep original */ }
+        return rApply(orig, self, [c]);
+      });
+      const MST = G.MediaStreamTrack && G.MediaStreamTrack.prototype;
+      if (MST) {
+        const fix = (r) => {
+          if (r && typeof r.deviceId === 'string') r.deviceId = fakeId(r.deviceId, 'track');
+          if (r && typeof r.groupId === 'string') r.groupId = hex64(SEED ^ 0x9e37, 'group|' + origin + '|' + r.groupId);
+          return r;
+        };
+        hookMethod(MST, 'getSettings', (self, args, orig) => fix(rApply(orig, self, args)));
+        hookMethod(MST, 'getCapabilities', (self, args, orig) => fix(rApply(orig, self, args)));
+      }
+    }
+
+    // ==================================================================
+    // 12. Same-origin frame propagation (synchronous)
+    // ==================================================================
+    function patchWindow(w) {
+      if (!w || w === G) return;
+      try {
+        alibiCore(cfg, w, { api, kind: 'frame' });
+      } catch (_) { /* cross-origin or detached */ }
+    }
+    function patchFrames() {
+      let n = 0;
+      try {
+        n = G.length;
+      } catch (_) {
+        return;
+      }
+      for (let i = 0; i < n; i++) {
+        let w;
+        try {
+          w = G[i];
+        } catch (_) {
+          continue;
+        }
+        patchWindow(w);
+      }
+    }
+    if (!isWorker) {
+      const after = (self, args, orig) => {
+        const r = rApply(orig, self, args);
+        patchFrames();
+        return r;
+      };
+      const NP = G.Node && G.Node.prototype;
+      const EP = G.Element && G.Element.prototype;
+      const DocP = G.Document && G.Document.prototype;
+      if (NP) for (const k of ['appendChild', 'insertBefore', 'replaceChild']) hookMethod(NP, k, after);
+      if (EP) {
+        for (const k of ['append', 'prepend', 'after', 'before', 'replaceWith', 'replaceChildren',
+          'insertAdjacentElement', 'insertAdjacentHTML', 'setHTMLUnsafe']) hookMethod(EP, k, after);
+        for (const k of ['innerHTML', 'outerHTML']) {
+          hookAccessor(EP, k, null, (self, v, os) => {
+            rApply(os, self, [v]);
+            patchFrames();
+          });
+        }
+      }
+      if (DocP) for (const k of ['write', 'writeln', 'append', 'prepend', 'replaceChildren']) hookMethod(DocP, k, after);
+      for (const C of [G.HTMLIFrameElement, G.HTMLFrameElement]) {
+        if (!C) continue;
+        hookAccessor(C.prototype, 'contentWindow', (self, og) => {
+          const w = rApply(og, self, []);
+          patchWindow(w);
+          return w;
+        });
+        hookAccessor(C.prototype, 'contentDocument', (self, og) => {
+          const d = rApply(og, self, []);
+          if (d) patchWindow(d.defaultView);
+          return d;
+        });
+      }
+      hookMethod(findOwner(G, 'open'), 'open', (self, args, orig) => {
+        const w = rApply(orig, self, args);
+        patchWindow(w);
+        return w;
+      });
+    }
+
+    // ==================================================================
+    // 13. Workers — bootstrap blob carrying this core + config
+    // ==================================================================
+    const BlobC = G.Blob;
+    const createURL = G.URL && G.URL.createObjectURL;
+    const revokeURL = G.URL && G.URL.revokeObjectURL;
+    const URLC = G.URL;
+    const sto = G.setTimeout;
+    const XHR = G.XMLHttpRequest;
+    const xOpen = XHR && XHR.prototype.open;
+    const xSend = XHR && XHR.prototype.send;
+    const xText = XHR && rGOPD(XHR.prototype, 'responseText').get;
+    // Source of the WHOLE boot IIFE (helpers included), read with the captured native toString.
+    const bootSrc = rApply(OUR_TOSTRING, alibiBoot, []);
+    const workerBase = () => ctx.workerUrl || (G.location && G.location.href);
+
+    function readBlobSync(url) {
+      const x = new XHR();
+      rApply(xOpen, x, ['GET', url, false]);
+      rApply(xSend, x, []);
+      return rApply(xText, x, []);
+    }
+    function makeBlobUrl(src) {
+      return rApply(createURL, URLC, [new BlobC([src], { type: 'text/javascript' })]);
+    }
+    function wrapWorkerUrl(urlArg, opts) {
+      const abs = new URLC('' + urlArg, workerBase()).href;
+      if (strSlice(abs, 0, 5) === 'data:') return null; // opaque origin: leave alone
+      const isModule = !!(opts && typeof opts === 'object' && opts.type === 'module');
+      const childCfg = JSONstringify({ ...cfg, site, workerUrl: abs });
+      const boot = '(' + bootSrc + ')(' + childCfg + ');\n//# sourceURL=' + MARK + '.js';
+      const bootUrl = makeBlobUrl(boot);
+      let main;
+      if (strSlice(abs, 0, 5) === 'blob:') {
+        const orig = readBlobSync(abs); // page may revoke right after new Worker()
+        main = isModule ? 'import ' + JSONstringify(bootUrl) + ';\n' + orig : 'importScripts(' + JSONstringify(bootUrl) + ');\n' + orig;
+      } else {
+        main = isModule
+          ? 'import ' + JSONstringify(bootUrl) + ';\nimport ' + JSONstringify(abs) + ';'
+          : 'importScripts(' + JSONstringify(bootUrl) + ',' + JSONstringify(abs) + ');';
+      }
+      const mainUrl = makeBlobUrl(main);
+      rApply(sto, G, [() => {
+        try {
+          rApply(revokeURL, URLC, [bootUrl]);
+          rApply(revokeURL, URLC, [mainUrl]);
+        } catch (_) { /* ignore */ }
+      }, 30000]);
+      return mainUrl;
+    }
+    function workerTrap(t, args, nt) {
+      let wrapped = null;
+      try {
+        wrapped = wrapWorkerUrl(args[0], args[1]);
+      } catch (_) {
+        wrapped = null;
+      }
+      if (wrapped) {
+        try {
+          return rConstruct(t, [wrapped, args[1]], nt);
+        } catch (_) {
+          /* CSP worker-src blocked blob: -> fall back to the unpatched worker */
+        }
+      }
+      return rConstruct(t, args, nt);
+    }
+    if (M.workers && G.Worker && BlobC && createURL) hookCtor(G, 'Worker', { construct: workerTrap });
+    if (M.sharedWorkers && G.SharedWorker && BlobC && createURL) hookCtor(G, 'SharedWorker', { construct: workerTrap });
+
+    // Service workers can't be patched from an extension, so their scope always shows the real
+    // values. Opt-in: refuse new registrations with the same error Chrome gives when site storage
+    // is blocked. Breaks offline/push features of PWAs, so it's off by default.
+    const SWC = G.ServiceWorkerContainer && G.ServiceWorkerContainer.prototype;
+    if (M.serviceWorkers && SWC && !isWorker) {
+      const swcIsProto = G.Object.prototype.isPrototypeOf;
+      const PromiseC = G.Promise;
+      const promiseReject = PromiseC.reject;
+      // Native rejections created from inside our hook carry our frame in their stack: scrub it.
+      const scrubRejection = (p) => rApply(pThen, p, [undefined, (e) => { throw scrub(e); }]);
+      hookMethod(SWC, 'register', (self, args, orig) => {
+        if (!args.length || !rApply(swcIsProto, SWC, [self])) return scrubRejection(rApply(orig, self, args));
+        let script;
+        let scope;
+        try {
+          script = new URLC('' + args[0], G.location.href).href;
+          const opt = args[1];
+          scope = opt && opt.scope !== undefined ? new URLC('' + opt.scope, G.location.href).href : new URLC('./', script).href;
+        } catch (_) {
+          return scrubRejection(rApply(orig, self, args)); // invalid URL: native TypeError, nothing registers
+        }
+        const err = new G.DOMException(
+          `Failed to register a ServiceWorker for scope ('${scope}') with script ('${script}'): ` +
+            'The user denied permission to use Service Worker.',
+          'SecurityError',
+        );
+        return rApply(promiseReject, PromiseC, [scrub(err)]);
+      });
+    }
+
+    // Inside a wrapped worker: make location / relative URLs behave as in the original script.
+    if (isWorker && ctx.workerUrl) {
+      const real = new URLC(ctx.workerUrl);
+      const WL = G.WorkerLocation && G.WorkerLocation.prototype;
+      if (WL) {
+        for (const k of ['href', 'origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) {
+          spoofGetter(WL, k, real[k]);
+        }
+        hookMethod(WL, 'toString', (self, args, orig) => {
+          rApply(orig, self, args);
+          return real.href;
+        });
+      }
+      const abs = (u) => {
+        try {
+          return new URLC('' + u, real.href).href;
+        } catch (_) {
+          return u;
+        }
+      };
+      hookMethod(findOwner(G, 'importScripts'), 'importScripts', (self, args, orig) => {
+        const a = [];
+        for (let i = 0; i < args.length; i++) arrPush(a, abs(args[i]));
+        return rApply(orig, self, a);
+      });
+      hookMethod(findOwner(G, 'fetch'), 'fetch', (self, args, orig) => {
+        const a = [args[0], args[1]];
+        if (typeof a[0] === 'string') a[0] = abs(a[0]);
+        return rApply(orig, self, args.length > 1 ? a : [a[0]]);
+      });
+      if (XHR) {
+        hookMethod(XHR.prototype, 'open', (self, args, orig) => {
+          const a = [];
+          for (let i = 0; i < args.length; i++) arrPush(a, i === 1 ? abs(args[i]) : args[i]);
+          return rApply(orig, self, a);
+        });
+      }
+    }
+
+    return api;
+  }
+
+  function makeApi(token) {
+    const api = {
+      __alibi: token,
+      registries: [new WeakMap()],
+      adopt(list) {
+        for (let i = 0; i < list.length; i++) {
+          let found = false;
+          for (let j = 0; j < api.registries.length; j++) if (api.registries[j] === list[i]) found = true;
+          if (!found) arrPush(api.registries, list[i]);
+        }
+      },
+    };
+    return api;
+  }
+
+  // ======================================================================
+  // Boot
+  // ======================================================================
+  const G = self;
+  if (BOOT_CFG) {
+    alibiCore(BOOT_CFG, G, {
+      kind: typeof document === 'undefined' ? 'worker' : 'page',
+      workerUrl: typeof document === 'undefined' ? BOOT_CFG.workerUrl : undefined,
+    });
+    return;
+  }
+  // Fallback mode: config arrives from bridge.js (ISOLATED world).
+  if (typeof document === 'undefined') return;
+  const EVT = 'alibi-config-v1';
+  const REQ = 'alibi-config-request-v1';
+  let booted = false;
+  const docAdd = EventTarget.prototype.addEventListener;
+  const onCfg = (e) => {
+    if (booted || typeof e.detail !== 'string') return;
+    try {
+      const cfg = JSONparse(e.detail);
+      if (!cfg || cfg.v !== 1 || !cfg.token) return;
+      booted = true;
+      alibiCore(cfg, G, { kind: 'page' });
+    } catch (_) { /* ignore */ }
+  };
+  rApply(docAdd, document, [EVT, onCfg]);
+  document.dispatchEvent(new CustomEvent(REQ));
+})(typeof __ALIBI_CFG__ === 'undefined' ? null : __ALIBI_CFG__);
+//# sourceURL=alibi-core.js

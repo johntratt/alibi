@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- Checks that a wrapped SharedWorker reports the same persona values as the page. -->
+<meta charset="utf-8" />
+<title>Alibi: shared worker coverage</title>
+<script>
+  var __ALIBI_CFG__ = {
+    v: 1, token: 'shared-test-token-01', masterSeed: 's',
+    modules: { navigator: true, timezone: true, intl: true, workers: true, sharedWorkers: true },
+    nav: { hardwareConcurrency: navigator.hardwareConcurrency === 20 ? 12 : 20, deviceMemory: 4, languages: ['de-DE', 'de'] },
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Tokyo' ? 'Europe/Sofia' : 'Asia/Tokyo',
+    locale: 'de-DE',
+  };
+</script>
+<script src="../inject.js"></script>
+<pre id="out">running…</pre>
+<script>
+  const page = {
+    hc: navigator.hardwareConcurrency,
+    dm: navigator.deviceMemory,
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    off: new Date(2026, 0, 1).getTimezoneOffset(),
+    langs: navigator.languages.join(),
+  };
+  const w = new SharedWorker('shared-worker.js?' + Date.now());
+  w.port.onmessage = (e) => {
+    const sw = e.data;
+    const same = ['hc', 'dm', 'tz', 'off', 'langs'].every((k) => sw[k] === page[k]);
+    const loc = /\/test\/shared-worker\.js/.test(sw.href);
+    document.getElementById('out').textContent =
+      (same && loc ? 'PASS' : 'FAIL') + '\npage   ' + JSON.stringify(page) + '\nworker ' + JSON.stringify(sw);
+  };
+  w.onerror = (e) => { document.getElementById('out').textContent = 'FAIL error ' + (e.message || e); };
+</script>

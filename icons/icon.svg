@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b86ff"/>
+      <stop offset="1" stop-color="#2f45d6"/>
+    </linearGradient>
+    <linearGradient id="mask" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a5cf0"/>
+      <stop offset="1" stop-color="#2a3fc9"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <!-- shield -->
+  <path d="M64 16 L101 29.5 V59 C101 84 86 102 64 112 C42 102 27 84 27 59 V29.5 Z" fill="#fff"/>
+  <!-- domino mask: the "persona" -->
+  <path d="M33 54 C38 44 51 44 64 51 C77 44 90 44 95 54 C99 62 96 72 87 74 C78 76 71 70 64 67 C57 70 50 76 41 74 C32 72 29 62 33 54 Z" fill="url(#mask)"/>
+  <ellipse cx="49" cy="60" rx="8.5" ry="5.5" transform="rotate(-8 49 60)" fill="#fff"/>
+  <ellipse cx="79" cy="60" rx="8.5" ry="5.5" transform="rotate(8 79 60)" fill="#fff"/>
+</svg>

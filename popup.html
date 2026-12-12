@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width" />
+  <title>Alibi</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m7.5 12.5 3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 7.5v6m0 3.2v.1" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9.5 8v8m5-8v8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-mask" viewBox="0 0 24 24"><path d="M3.6 10.2c.9-2 3.4-2 5.9-.6.9.5 1.7.8 2.5.8s1.6-.3 2.5-.8c2.5-1.4 5-1.4 5.9.6.8 1.6.2 3.6-1.5 4-1.7.4-3-.6-4.4-1.2-.9-.4-1.7-.6-2.5-.6s-1.6.2-2.5.6c-1.4.6-2.7 1.6-4.4 1.2-1.7-.4-2.3-2.4-1.5-4Z" fill="currentColor"/></symbol>
+    <symbol id="i-site" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9h17" stroke="currentColor" stroke-width="1.8"/><circle cx="6.5" cy="7" r=".9" fill="currentColor"/><circle cx="9" cy="7" r=".9" fill="currentColor"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c2.4 2.5 3.5 5.3 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.3-3.5-8.5S9.6 6 12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  </svg>
+
+  <!-- ===================== MAIN ===================== -->
+  <div class="view on" id="view-main">
+    <div id="hero" class="hero">
+      <header class="bar">
+        <div class="brand">
+          <img src="icons/icon.svg" alt="" />
+          <span>alibi</span>
+        </div>
+        <button class="icon-btn" id="open-prefs" title="Preferences"><svg><use href="#i-menu"/></svg></button>
+      </header>
+
+      <div class="status">
+        <div class="status-text">
+          <div class="state">
+            <span class="state-dot"><svg><use id="hero-mark" href="#i-check"/></svg></span>
+            <span id="hero-title">…</span>
+            <span id="mode-pill" class="tag"></span>
+          </div>
+          <div class="city" id="exit-city">—</div>
+          <div class="where">
+            <span class="cc" id="exit-cc">—</span>
+            <span id="exit-ip" class="mono">—</span>
+            <button class="mini-btn" id="refresh-geo" title="Re-check VPN exit"><svg><use href="#i-refresh"/></svg></button>
+          </div>
+          <div class="isp" id="exit-meta">—</div>
+        </div>
+        <label class="power" title="Turn Alibi on or off">
+          <input type="checkbox" id="enabled" />
+          <span class="track"><span class="knob"></span><b class="on">ON</b><b class="off">OFF</b></span>
+        </label>
+      </div>
+
+      <dl class="stats">
+        <div><dt>Timezone</dt><dd id="fact-tz">—</dd></div>
+        <div><dt>WebRTC</dt><dd id="fact-rtc">—</dd></div>
+        <div><dt>Location</dt><dd id="fact-geo">—</dd></div>
+        <div><dt>Language</dt><dd id="fact-lang">—</dd></div>
+      </dl>
+    </div>
+
+    <div class="alert" id="alert" hidden>
+      <span id="persona-label"></span>
+      <button id="open-details" class="alert-btn">Fix</button>
+    </div>
+
+    <div class="rows">
+      <button class="row link" id="open-identity">
+        <span class="row-icon"><svg><use href="#i-mask"/></svg></span>
+        <span class="row-text"><b>Your alibi</b><small id="alibi-summary">—</small></span>
+        <svg class="chev"><use href="#i-chev"/></svg>
+      </button>
+      <label class="row">
+        <span class="row-icon"><svg><use href="#i-site"/></svg></span>
+        <span class="row-text"><b id="site">—</b><small id="site-note">Protected on this site</small></span>
+        <span class="switch"><input type="checkbox" id="site-protect" /><span></span></span>
+      </label>
+    </div>
+
+    <footer class="foot">
+      <button id="reload-tab" class="reload"><svg><use href="#i-refresh"/></svg>Reload tab to apply</button>
+    </footer>
+  </div>
+
+  <!-- ===================== PREFERENCES ===================== -->
+  <div class="view" id="view-prefs">
+    <header class="bar prefs-bar">
+      <button class="icon-btn" id="close-prefs" title="Back"><svg><use href="#i-back"/></svg></button>
+      <span class="bar-title">Preferences</span>
+      <button class="icon-btn" id="reload-tab-2" title="Reload tab to apply"><svg><use href="#i-refresh"/></svg></button>
+    </header>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="vpn" class="on">Connection</button>
+      <button role="tab" data-tab="protection">Protection</button>
+      <button role="tab" data-tab="persona">Identity</button>
+    </nav>
+
+    <main>
+      <!-- Connection -->
+      <section class="panel on" data-panel="vpn">
+        <h3>I'm using</h3>
+        <div class="seg" id="vpn-type">
+          <button data-v="none">No VPN</button>
+          <button data-v="system">VPN app</button>
+          <button data-v="extension">VPN extension</button>
+        </div>
+        <p id="vpn-hint" class="note"></p>
+
+        <div id="vpn-box">
+          <h3>Match my VPN</h3>
+          <div class="group">
+            <label class="item">
+              <span>Timezone<small>Clock and dates follow the VPN exit</small></span>
+              <span class="switch"><input type="checkbox" id="sync-tz" /><span></span></span>
+            </label>
+            <label class="item">
+              <span>Language<small>Use the VPN country's language</small></span>
+              <span class="switch"><input type="checkbox" id="sync-lang" /><span></span></span>
+            </label>
+            <label class="item">
+              <span>Geolocation</span>
+              <select id="geo-mode">
+                <option value="vpn">Near VPN exit</option>
+                <option value="block">Block</option>
+                <option value="real">Real</option>
+              </select>
+            </label>
+            <label class="item">
+              <span>Check exit every</span>
+              <select id="check-min">
+                <option value="1">1 minute</option>
+                <option value="5">5 minutes</option>
+                <option value="15">15 minutes</option>
+                <option value="60">1 hour</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <p id="webrtc-status" class="note"></p>
+      </section>
+
+      <!-- Protection -->
+      <section class="panel" data-panel="protection">
+        <div id="brave-row" hidden>
+          <h3>Randomized by <span id="farble-state" class="tag"></span></h3>
+          <div class="seg two" id="engine">
+            <button data-v="brave">Brave</button>
+            <button data-v="alibi">Alibi</button>
+          </div>
+        </div>
+        <h3>Shields</h3>
+        <div class="toggles" id="toggles"></div>
+        <h3>WebRTC</h3>
+        <div class="group">
+          <label class="item">
+            <span>Candidate filter</span>
+            <select id="webrtc-js">
+              <option value="filter">Filter leaks</option>
+              <option value="relay">Relay only</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label class="item">
+            <span>Network policy</span>
+            <select id="webrtc-policy">
+              <option value="auto">Auto (from VPN)</option>
+              <option value="leave">Don't touch</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <!-- Identity -->
+      <section class="panel" data-panel="persona">
+        <div class="device">
+          <div class="device-top">
+            <span class="device-kicker">What sites see</span>
+            <button id="regen" class="pill-btn" title="New canvas pattern, GPU model and core count">New identity</button>
+          </div>
+          <div class="device-gpu ellipsis" id="dev-gpu">—</div>
+          <div class="device-specs">
+            <span><b id="dev-cpu">—</b> threads</span>
+            <span><b id="dev-mem">—</b> memory</span>
+            <span><b id="dev-os">—</b></span>
+          </div>
+          <p id="real-info" class="device-real ellipsis"></p>
+        </div>
+
+        <div class="group">
+          <label class="item">
+            <span>Operating system</span>
+            <select id="persona-os">
+              <option value="auto">Match real OS</option>
+              <option value="windows">Windows</option>
+              <option value="macos">macOS</option>
+              <option value="linux">Linux</option>
+            </select>
+          </label>
+          <label class="item">
+            <span>Hardware tier</span>
+            <select id="persona-tier">
+              <option value="auto">Auto</option>
+              <option value="low">Low</option>
+              <option value="mid">Mid</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          <label class="item">
+            <span>New identity each start</span>
+            <span class="switch"><input type="checkbox" id="rotate" /><span></span></span>
+          </label>
+        </div>
+        <p id="cross-os-warn" class="note warn" hidden>Fonts, emoji and CSS still show your real OS. Easier to detect.</p>
+
+        <h3>Overrides <small>when not matching the VPN</small></h3>
+        <div class="group">
+          <label class="item">
+            <span>Timezone</span>
+            <input id="manual-tz" type="text" placeholder="Europe/Berlin" />
+          </label>
+          <label class="item">
+            <span>Languages</span>
+            <input id="manual-lang" type="text" placeholder="en-GB, en" />
+          </label>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="popup.js" type="module"></script>
+</body>
+</html>
