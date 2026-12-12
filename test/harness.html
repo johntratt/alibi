@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Alibi harness</title>
+<script>
+  // Simulates what background.js bakes into the userScript (here as a global for testing only).
+  window.__REAL_TZ__ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  window.__REAL_HC__ = navigator.hardwareConcurrency;
+  var __ALIBI_CFG__ = {
+    v: 1,
+    token: 'test-token-0123456789abcdef',
+    masterSeed: 'seed-abc',
+    modules: { navigator: true, canvas: true, webgl: true, audio: true, rects: true, screen: false,
+      timezone: true, intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false },
+    nav: { userAgent: null, appVersion: null, platform: null, uaData: null,
+      hardwareConcurrency: navigator.hardwareConcurrency === 6 ? 12 : 6, deviceMemory: 8,
+      languages: ['de-DE', 'de', 'en-US', 'en'], maxTouchPoints: null },
+    gpu: { vendor: 'Google Inc. (NVIDIA)', renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)' },
+    screen: null,
+    timezone: new URLSearchParams(location.search).get('tz') || (window.__REAL_TZ__ === 'Asia/Tokyo' ? 'Europe/Berlin' : 'Asia/Tokyo'),
+    locale: 'de-DE',
+    webrtc: { mode: 'filter', exitIp: '203.0.113.7' },
+    geo: { mode: 'vpn', lat: 35.68, lon: 139.69 },
+    media: { labels: 'keep', os: 'windows' },
+  };
+</script>
+<script src="../inject.js"></script>
+<style>
+  body { font: 13px/1.4 system-ui, sans-serif; margin: 16px; }
+  .pass { color: #15803d; } .fail { color: #b91c1c; font-weight: bold; }
+  pre { margin: 0; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Alibi harness</h1>
+<div id="summary"></div>
+<pre id="out"></pre>
+<script src="tests.js"></script>
+</body>
+</html>

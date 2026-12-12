@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- Source of docs/social-preview.jpg (GitHub social preview, 1280x640). Render at 1280x640 and screenshot. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body { margin: 0; }
+  body {
+    width: 1280px;
+    height: 640px;
+    overflow: hidden;
+    font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    color: #eef1fa;
+    background:
+      radial-gradient(70% 90% at 88% 10%, rgba(47, 107, 255, 0.55) 0%, rgba(47, 107, 255, 0) 60%),
+      radial-gradient(50% 60% at 0% 100%, rgba(53, 224, 161, 0.12) 0%, rgba(53, 224, 161, 0) 70%),
+      #0a0f1d;
+    display: flex;
+    align-items: center;
+    -webkit-font-smoothing: antialiased;
+  }
+  .left { flex: 1; padding: 0 0 0 88px; }
+  .brand { display: flex; align-items: center; gap: 22px; }
+  .brand img { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 10px 30px rgba(47, 69, 214, 0.45); }
+  .brand span { font-size: 92px; font-weight: 800; letter-spacing: -0.05em; }
+  h1 { margin: 34px 0 0; font-size: 44px; line-height: 1.12; font-weight: 700; letter-spacing: -0.02em; max-width: 620px; }
+  h1 em { font-style: normal; color: #35e0a1; }
+  .chips { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; max-width: 640px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 10px 18px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+    font-size: 21px; font-weight: 600;
+  }
+  .chip::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #35e0a1; }
+  .foot { margin-top: 40px; font-size: 22px; color: #8790ab; }
+  .foot b { color: #eef1fa; font-weight: 600; }
+  .right { width: 420px; padding-right: 96px; display: flex; justify-content: center; }
+  .phone {
+    width: 340px;
+    border-radius: 22px;
+    overflow: hidden;
+    transform: rotate(2.5deg);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+  .phone img { display: block; width: 100%; }
+</style>
+</head>
+<body>
+  <div class="left">
+    <div class="brand"><img src="../icons/icon.svg" alt="" /><span>alibi</span></div>
+    <h1>Your VPN changed your IP.<br /><em>Now your browser agrees.</em></h1>
+    <div class="chips">
+      <span class="chip">Timezone</span>
+      <span class="chip">Language</span>
+      <span class="chip">WebRTC</span>
+      <span class="chip">Location</span>
+      <span class="chip">Coherent hardware</span>
+    </div>
+    <div class="foot"><b>Open source</b> · Chrome · Brave · Edge · github.com/johntratt/alibi</div>
+  </div>
+  <div class="right">
+    <div class="phone"><img src="popup-main.jpg" alt="" /></div>
+  </div>
+</body>
+</html>

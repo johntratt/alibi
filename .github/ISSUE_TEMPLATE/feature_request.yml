@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest something for the roadmap
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does it solve?
+      description: For example "site X can still tell I'm on a VPN because…"
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+    validations:
+      required: true
+  - type: textarea
+    id: detect
+    attributes:
+      label: Could it be detected?
+      description: Alibi only adds things that pass lie and consistency tests. Any thoughts on how a detector would see it?

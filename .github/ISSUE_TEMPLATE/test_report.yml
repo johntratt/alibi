@@ -1,0 +1,50 @@
+name: Test report
+description: Results from running the roadmap test matrix on your setup
+labels: ["testing"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        See the [test matrix in ROADMAP.md](https://github.com/johntratt/alibi/blob/main/ROADMAP.md#browser-test-matrix). Mark each line ✅ pass, ❌ fail or ➖ skipped.
+        Please **don't paste your real IP address**.
+  - type: input
+    id: version
+    attributes:
+      label: Alibi version
+      placeholder: "1.3.0"
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: "Chrome 141 on macOS 15"
+    validations:
+      required: true
+  - type: input
+    id: vpn
+    attributes:
+      label: VPN setup
+      placeholder: "Proton VPN app (WireGuard)"
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      value: |
+        - [ ] Installs, no errors, User Scripts mode:
+        - [ ] CreepJS: 0% stealth, no lies:
+        - [ ] CreepJS: timezone matches VPN exit:
+        - [ ] CreepJS: worker scope matches page:
+        - [ ] Canvas: no "rgba noise":
+        - [ ] BrowserScan: consistent:
+        - [ ] Pixelscan: consistent:
+        - [ ] fingerprint.com: ID changes with New identity:
+        - [ ] TZP: no lies:
+        - [ ] BrowserLeaks WebRTC: no real IP:
+        - [ ] Popup renders correctly:
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes / screenshots

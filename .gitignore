@@ -1,0 +1,15 @@
+# build output
+dist/
+*.zip
+*.crx
+*.pem
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# python
+__pycache__/

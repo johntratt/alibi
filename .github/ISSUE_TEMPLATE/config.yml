@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Roadmap
+    url: https://github.com/johntratt/alibi/blob/main/ROADMAP.md
+    about: Check what's planned before opening a feature request.

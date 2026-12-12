@@ -1,0 +1,115 @@
+# Roadmap
+
+Rough plan for the next few releases. The dates are guesses and things will move around
+depending on what testing turns up.
+
+| Version | When (roughly) | What |
+|---|---|---|
+| 1.3.0 | Dec 2026 (out) | First public release |
+| 1.3.1 | Dec 2026 | Test on Chrome, Edge, macOS, Linux and fix what breaks |
+| 1.4.0 | Jan 2027 | Font hiding, first-run setup, site rules |
+| 1.5.0 | Feb/Mar 2027 | Automated tests in CI, more consistency checks |
+| 1.6.0 | Q2 2027 | Firefox version |
+| 2.0.0 | Q3 2027 | Chrome Web Store / Edge / Firefox listings, translations |
+
+## 1.3.1: testing on more setups
+
+So far I've only tested properly on Brave 158 on Windows 11, with a VPN browser extension
+(Windscribe). That needs to change.
+
+### Browsers
+
+✓ = tested and passing, blank = not tested yet.
+
+| Check | Brave (Win) | Chrome (Win) | Edge (Win) | Chrome (macOS) | Chrome (Linux) | Opera / Vivaldi |
+|---|---|---|---|---|---|---|
+| Installs fine, User Scripts mode | ✓ | | | | | |
+| CreepJS: no lies, 0% stealth | ✓ | | | | | |
+| CreepJS: timezone matches the VPN (incl. the old-date check) | ✓ | | | | | |
+| CreepJS: workers match the page | ✓ | | | | | |
+| Canvas: no "rgba noise", different hash per site | ✓ | | | | | |
+| BrowserScan: timezone/language/WebRTC consistent | ✓ | | | | | |
+| Pixelscan: "consistent" | | | | | | |
+| fingerprint.com: new ID after *New identity*, no tampering flag | | | | | | |
+| TZP: no lies in canvas or timezone | | | | | | |
+| BrowserLeaks: WebRTC shows no real IP | ✓ | | | | | |
+| Popup looks right in every state | ✓ | | | | | |
+
+### VPN setups
+
+- [x] VPN browser extension (Windscribe)
+- [ ] Other VPN extensions (Proton etc.)
+- [ ] VPN apps (WireGuard/OpenVPN: Mullvad, Proton, NordVPN…)
+- [ ] No VPN at all
+- [ ] Switching servers mid-session (exit picked up again, persona rebuilt)
+- [ ] VPN reconnecting (keeps the last exit, doesn't fall back to the real timezone)
+
+### Other things for 1.3.1
+
+- [ ] Stock Chrome without Brave: check canvas/WebGL noise and the GPU swap
+- [ ] Edge: check the "Allow User Scripts" wording and the link behind the Fix button
+- [ ] macOS: Apple M-series GPU table, `navigator.platform`, 2x screens
+- [ ] Linux: Mesa / radeonsi renderer strings, default fonts
+- [ ] Fresh install on a clean profile: first popup open, defaults, hardware detection
+- [ ] Upgrading from 1.2 settings (audio/DOMRect defaults get switched off)
+- [ ] Use the real Public Suffix List instead of my short list of shared-hosting domains
+
+## 1.4.0: fonts, setup, site rules
+
+- [ ] Hide fonts that a stock install wouldn't have, through `FontFace`, `document.fonts.check()`
+  and `queryLocalFonts()`. Needs a baseline list per OS (Windows 10/11, macOS 14/15, common
+  Linux distros). Sites that measure text in the layout will still see real fonts, so this
+  needs to be documented honestly.
+- [ ] First-run setup in the popup: turn on User Scripts, pick your VPN type, check the exit
+- [ ] A page listing the sites where Alibi is off, with search and remove. Maybe a per-site
+  "keep my real timezone" for banking and calendar sites
+- [ ] Export / import settings, and a reset button
+- [ ] Warn when a site already had a service worker from before Alibi was installed (those keep
+  real values until they're removed)
+- [ ] Maybe: a keyboard shortcut to toggle Alibi on the current site
+
+## 1.5.0: automated testing
+
+- [ ] GitHub Actions that start Chromium with the extension loaded and run the test page, the
+  worker pages and a pinned copy of CreepJS. Any lie or mismatch fails the build
+- [ ] Screenshot tests for each popup state
+- [ ] Check WebGPU `adapter.limits` against the persona GPU, only change them when the result is
+  definitely consistent
+- [ ] Make the `Sec-CH-UA-*` headers and `navigator.userAgentData` agree everywhere, including
+  workers
+- [ ] Speech voices and media codecs that match the OS (only matters when faking another OS)
+- [ ] Better Brave detection (an audio check next to the canvas one)
+- [ ] Maybe: small `performance.now()` jitter that stays within Chrome's real resolution
+
+## 1.6.0: Firefox
+
+- [ ] Port to Firefox MV3 (different `userScripts` API, `browser.privacy.network` for WebRTC,
+  workers)
+- [ ] Firefox persona tables (Gecko WebGL strings, `oscpu`, `buildID`)
+- [ ] Test on CreepJS and TZP. TZP is Firefox-focused and the hardest test there is
+
+## 2.0.0: stores
+
+- [ ] Chrome Web Store and Edge Add-ons: privacy policy, permission explanations, screenshots.
+  User Scripts still needs to be turned on by hand, so the listing has to explain that
+- [ ] Firefox Add-ons (AMO)
+- [ ] Translations, English first, then German, Spanish, French, Greek, Portuguese
+- [ ] Ideas, not promised:
+  - saved profiles (e.g. "work" and "personal")
+  - read the exit location straight from VPN apps that have a local API, instead of a geo-IP lookup
+  - a leak-test button in the popup (WebRTC, DNS, IPv6)
+
+## Won't happen (can't be done from an extension)
+
+- TLS/JA4 and HTTP/2 fingerprints, header order
+- CSS stuff: `@media` screen size, system colours, fonts measured through layout, emoji
+  rendering, scrollbar width
+- IP reputation. If the VPN uses a datacenter range, sites can tell
+- Service workers (Alibi can only block new ones)
+
+## Want to help?
+
+The most useful thing right now is testing on a setup that isn't ticked above. Go through the
+table and open an issue with the **Test report** template. If a site detects Alibi, open a
+**Bug report** with the site, what it flagged, and your browser/VPN. If you want to take on one
+of the unchecked items, comment on the issue first so nobody does it twice.

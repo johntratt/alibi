@@ -1,0 +1,71 @@
+# Contributing to Alibi
+
+Thanks for helping! The most useful thing right now is **testing on setups we haven't covered**
+(see the [test matrix](ROADMAP.md#browser-test-matrix)). Code contributions are welcome too.
+
+## Setup
+
+No build step and no dependencies: the repository *is* the extension.
+
+1. Clone the repo.
+2. Open `chrome://extensions` (or `brave://extensions`), turn on **Developer mode**, click **Load
+   unpacked** and pick the repo folder.
+3. On Alibi's **Details** page, turn on **Allow User Scripts**.
+4. After editing, click **↻** on the extension card and reload the test page.
+
+## Testing
+
+Start a local server from the repo folder:
+
+```
+python -m http.server 8765
+```
+
+| Page | What it checks |
+|---|---|
+| <http://localhost:8765/test/harness.html> | 61 lie-detector and coherence checks. Add `?tz=America/New_York` for a DST zone. **All must pass.** |
+| <http://localhost:8765/test/shared.html> | A shared worker reports the same values as the page |
+| <http://localhost:8765/test/sw.html> | Service-worker blocking looks native |
+| <http://localhost:8765/test/creep-local.html?tz=Europe/Berlin> | Runs CreepJS against `inject.js`. Add `&brave=1`, `&timewarp=1` or `&off=audio,rects` to try other setups |
+| <http://localhost:8765/test/popup-preview.html> | The popup with a fake extension API. Try `?engine=alibi`, `?farble=1`, `?mode=fallback`, `?off=1` |
+
+The harness pages load `inject.js` directly, so the extension doesn't need to be installed for them.
+For changes to the persona, VPN detection or popup, also test the installed extension on
+[CreepJS](https://abrahamjuliot.github.io/creepjs/) and at least one site from the test matrix.
+
+## The stealth rules
+
+Alibi only works if pages can't tell it's there. Every change to `inject.js` must keep these
+rules (the reasons are in [RESEARCH.md](RESEARCH.md)):
+
+1. **Hooks look native.** Use `hookMethod`, `hookAccessor` or `hookCtor`: they handle `toString`,
+   `length`, descriptors and missing `prototype`. Never assign a plain function or a Proxy to a
+   prototype method.
+2. **Call the original first.** It validates the receiver, so wrong `this` throws the real native
+   error.
+3. **Capture builtins up front.** Inside hooks, use the uncurried copies (`rApply`, `strSplit`,
+   `mapGet`…), never page-reachable methods a site could have patched.
+4. **No new globals,** and scrub stacks with `scrub()` when an error can pass through Alibi's code
+   (including rejected promises).
+5. **Coherent beats random.** A value must be one a real device produces, and must match what the
+   same browser shows in workers, iframes and HTTP headers. If you can't make it consistent,
+   leave it real.
+6. **Noise must not be visible.** It has to survive read → repaint → read, 1px vs full reads and
+   known-value checks. If a detector can see it, don't ship it on by default.
+
+## Pull requests
+
+- One topic per PR. Describe **what a detector would see before and after**.
+- Run the harness (all checks pass) and mention which browsers you tested.
+- Add a harness test for new behaviour when you can.
+- Update `CHANGELOG.md` under an *Unreleased* heading.
+- Keep the popup fitting without scrolling (360×540).
+
+## Releasing (maintainers)
+
+1. Bump `version` in `manifest.json` and move the *Unreleased* changelog entries under the new version.
+2. Commit, then tag and push: `git tag v1.4.0 && git push origin main v1.4.0`.
+3. The **Release** workflow checks the code, builds `alibi-<version>.zip` and publishes a GitHub
+   release with the changelog section as notes.
+
+To build the zip locally instead: `python tools/build.py`.

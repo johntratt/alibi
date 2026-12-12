@@ -1,0 +1,64 @@
+name: Bug report / detection
+description: Something broke, or a site detected Alibi
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please **don't paste your real IP address** or anything else personal.
+  - type: input
+    id: version
+    attributes:
+      label: Alibi version
+      placeholder: "1.3.0"
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: "Brave 158 on Windows 11"
+    validations:
+      required: true
+  - type: dropdown
+    id: vpn
+    attributes:
+      label: VPN setup
+      options:
+        - VPN browser extension
+        - VPN app (WireGuard / OpenVPN / vendor app)
+        - No VPN
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Hardware engine (Brave only)
+      options:
+        - Not Brave
+        - Brave
+        - Alibi
+  - type: input
+    id: site
+    attributes:
+      label: Site / test page
+      placeholder: "https://abrahamjuliot.github.io/creepjs/"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The exact flag or error (for example "Timezone box red", "20% stealth"). Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: "\"Allow User Scripts\" is on (the popup doesn't say *Partly protected*)"
+        - label: I reloaded the page after changing settings
+        - label: Other fingerprinting extensions are disabled

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!-- Dev preview of popup.html with a fake chrome.* API (example state: Brave + a VPN browser extension). -->
+<meta charset="utf-8" />
+<script>
+  (function () {
+    const q = new URLSearchParams(location.search);
+    const store = {
+      settings: {
+        enabled: q.get('off') == null, masterSeed: 'x', token: 'y', seed: { rotateOnStartup: false },
+        persona: { os: 'auto', tier: 'auto', salt: '', languages: '', timezone: '' },
+        modules: { navigator: true, canvas: true, webgl: true, audio: true, rects: true, screen: false, timezone: true,
+          intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false, serviceWorkers: false },
+        vpn: { type: q.get('vpn') || 'extension', syncTimezone: true, syncLanguage: false, geolocation: 'vpn', checkMinutes: 5, provider: 'ipwhois' },
+        webrtc: { policy: 'auto', jsMode: 'filter' }, deferToBrave: q.get('engine') !== 'alibi', excludedSites: [],
+      },
+      real: { os: 'windows', browser: 'brave', timezone: 'Europe/Berlin', languages: ['en-US', 'en'], hardwareConcurrency: 16, deviceMemory: 16,
+        gpu: { vendor: 'Google Inc. (AMD)', renderer: 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001636) Direct3D11 vs_5_0 ps_5_0, D3D11)' } },
+      geo: { ip: '203.0.113.42', countryCode: 'NL', city: 'Amsterdam', timezone: 'Europe/Amsterdam', org: 'Example Hosting B.V.', lat: 52.37, lon: 4.9 },
+      persona: { label: q.get('engine') === 'alibi' ? 'Windows desktop · 8 cores · 8 GB · Radeon RX 6600 · TZ Europe/Amsterdam' : 'Brave handles hardware, GPU, screen, canvas & audio · TZ Europe/Amsterdam', timezone: 'Europe/Amsterdam', os: 'windows',
+        gpu: q.get('engine') === 'alibi' ? { vendor: 'Google Inc. (AMD)', renderer: 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)' } : null,
+        nav: { languages: null, hardwareConcurrency: q.get('engine') === 'alibi' ? 12 : null, deviceMemory: q.get('engine') === 'alibi' ? 16 : null } },
+      status: { mode: q.get('mode') || 'userScripts', errors: [], webrtc: { control: 'controlled_by_other_extensions', value: 'disable_non_proxied_udp' } },
+    };
+    const merge = (a, b) => { const o = { ...a }; for (const k in b) o[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) ? merge(a[k] || {}, b[k]) : b[k]; return o; };
+    window.chrome = {
+      runtime: {
+        id: 'preview',
+        sendMessage: async (m) => {
+          await new Promise((r) => setTimeout(r, 150));
+          if (m.type === 'saveSettings') store.settings = merge(store.settings, m.patch);
+          if (m.type === 'toggleSite') {
+            const s = new Set(store.settings.excludedSites); s.has(m.site) ? s.delete(m.site) : s.add(m.site);
+            store.settings.excludedSites = [...s];
+          }
+          if (m.type === 'getState') return { ok: true, result: { ...store, userScriptsAvailable: true } };
+          return { ok: true, result: { changed: false } };
+        },
+      },
+      storage: { local: { get: async () => ({ ...store }) } },
+      tabs: { query: async () => [{ id: 1, url: 'https://www.example.com/' }], reload() {}, create() {} },
+      windows: { getLastFocused: async () => ({ left: 0, top: 0, width: 1500, height: 900 }) },
+      system: { display: { getInfo: async () => [] } },
+      scripting: { executeScript: async () => [{ result: { canvas: q.get('farble') !== '0' } }] },
+    };
+  })();
+  const x = new XMLHttpRequest();
+  x.open('GET', '../popup.html', false);
+  x.send();
+  document.open();
+  document.write(x.responseText.replace('<head>', '<head><base href="../">'));
+  document.close();
+</script>

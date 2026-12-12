@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<base href="https://abrahamjuliot.github.io/creepjs/">
+<script>
+  // Simulates what background.js bakes into the userScript (here as a global for testing only).
+  window.__REAL_TZ__ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  window.__REAL_HC__ = navigator.hardwareConcurrency;
+  window.__ALIBI_CFG__ = {
+    v: 1,
+    token: 'test-token-0123456789abcdef',
+    masterSeed: 'seed-abc',
+    modules: { navigator: true, canvas: true, webgl: true, audio: true, rects: true, screen: false,
+      timezone: true, intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false },
+    nav: { userAgent: null, appVersion: null, platform: null, uaData: null,
+      hardwareConcurrency: navigator.hardwareConcurrency === 6 ? 12 : 6, deviceMemory: 8,
+      languages: ['de-DE', 'de', 'en-US', 'en'], maxTouchPoints: null },
+    gpu: { vendor: 'Google Inc. (NVIDIA)', renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)' },
+    screen: null,
+    timezone: new URLSearchParams(location.search).get('tz') || (window.__REAL_TZ__ === 'Asia/Tokyo' ? 'Europe/Berlin' : 'Asia/Tokyo'),
+    locale: 'de-DE',
+    webrtc: { mode: 'filter', exitIp: '203.0.113.7' },
+    geo: { mode: 'vpn', lat: 35.68, lon: 139.69 },
+    media: { labels: 'keep', os: 'windows' },
+  };
+</script>
+<script>
+  // ?timewarp=1 simulates a VPN extension that patches only Intl (like Windscribe's Time Warp), before us.
+  if (/timewarp/.test(location.search)) (function () {
+    var tz = new URLSearchParams(location.search).get('tz'); var O = Intl.DateTimeFormat;
+    Intl.DateTimeFormat = function (l, o) { return new O(l, Object.assign({ timeZone: tz }, o || {})); };
+    Intl.DateTimeFormat.prototype = O.prototype; Intl.DateTimeFormat.supportedLocalesOf = O.supportedLocalesOf;
+  })();
+  // Mimic background.js: userScripts code string = wrapper(inject.js)(cfg)
+  (function(){
+    var x = new XMLHttpRequest(); x.open('GET', 'http://127.0.0.1:8766/inject.js?' + Date.now(), false); x.send();
+    var cfg = window.__ALIBI_CFG__; delete window.__ALIBI_CFG__;
+    cfg.marker = 'alibi-core';
+    (new URLSearchParams(location.search).get('off') || '').split(',').filter(Boolean).forEach(function (m) { cfg.modules[m] = false; });
+    if (!/oldcheck/.test(location.search)) cfg.realTimezone = window.__REAL_TZ__;
+    if (/brave/.test(location.search)) { cfg.modules.canvas = cfg.modules.audio = cfg.modules.webgl = cfg.modules.screen = false; cfg.gpu = null; cfg.screen = null; cfg.nav.hardwareConcurrency = null; cfg.nav.deviceMemory = null; cfg.nav.languages = null; cfg.locale = null; cfg.modules.intl = true; }
+    var code = '(function(__ALIBI_CFG__){\n' + x.responseText + '\n})(' + JSON.stringify(cfg) + ');\n//# sourceURL=alibi-core.js';
+    var el = document.createElement('script'); el.textContent = code; document.documentElement.appendChild(el); el.remove();
+  })();
+</script>
+<link rel="stylesheet" href="style.min.css">
+<script src="creep.js" defer></script>
+<title>CreepJS + Alibi</title></head><body>
+<div id="fp-app"><fingerprint><div id="fingerprint-data"></div></fingerprint></div>
+</body></html>

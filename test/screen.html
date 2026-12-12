@@ -1,0 +1,10 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><script>
+var __ALIBI_CFG__ = { v:1, token:'t-0123456789', masterSeed:'s', modules:{screen:true},
+  nav:{}, screen:{availHeight:1032,availLeft:0,availTop:0,availWidth:1920,colorDepth:24,dpr:1,height:1080,width:1920,real:true},
+  timezone:null, locale:null, webrtc:{mode:'off'}, geo:{mode:'real'}, media:{} };
+window.__REAL__ = [screen.width, screen.height, outerWidth, outerHeight];
+</script><script src="../inject.js"></script></head><body><pre id="o"></pre><script>
+const f = document.createElement('iframe'); document.body.appendChild(f);
+document.getElementById('o').textContent = JSON.stringify({real: window.__REAL__, spoof:[screen.width, screen.height, screen.availWidth, screen.availHeight, devicePixelRatio],
+  iframe:[f.contentWindow.screen.width, f.contentWindow.screen.availHeight], mm: matchMedia('(device-width: 1920px)').matches});
+</script></body></html>
