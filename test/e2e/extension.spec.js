@@ -323,10 +323,11 @@ test('new identity for one site: new canvas there, its cookies and storage gone,
 
   const r = await alibi.call({ type: 'newSiteIdentity', site: 'localhost' });
   expect(r.reloaded).toBeGreaterThan(0);
-  await page.waitForLoadState('load');
-  await page.goto(PAGE);
-  expect(await page.evaluate(() => [document.cookie, localStorage.getItem('track')])).toEqual(['', null]);
-  const after = await canvasHashes(page);
+  // Alibi reloads the site's open tabs itself; check from a new tab so the test doesn't race that reload
+  const fresh = await context.newPage();
+  await fresh.goto(PAGE);
+  expect(await fresh.evaluate(() => [document.cookie, localStorage.getItem('track')])).toEqual(['', null]);
+  const after = await canvasHashes(fresh);
   expect(after.page).not.toBe(before.page);
   expect(after.iframe).toBe(after.page);
 
