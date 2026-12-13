@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Switching servers or turning off a VPN browser extension was sometimes missed: it only worked
+  while Alibi's background was awake. It's now picked up every time.
+
 ## 1.4.2
 
 **New permission:** `proxy`, only to notice when a VPN extension switches servers. Alibi only

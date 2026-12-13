@@ -609,14 +609,19 @@ if (self.navigator && navigator.connection) navigator.connection.addEventListene
 // VPN browser extensions switch servers by changing the browser's proxy setting: nothing fails,
 // so watch the setting itself (read-only; Alibi never changes it) and look again right away,
 // then once more in case the new server was still connecting.
-let lastProxy = null;
+// The last value seen is kept in session storage: the background sleeps after ~30 s idle and
+// forgets its variables, and the change that wakes it must still count as a change.
+let proxyQueue = Promise.resolve();
 let proxyTimers = [];
-async function onProxyChange(details) {
+function onProxyChange(details) {
+  proxyQueue = proxyQueue.then(() => handleProxyChange(details)).catch((e) => console.warn('proxy change', e));
+}
+async function handleProxyChange(details) {
   const key = proxyKey(details);
-  if (key === lastProxy) return;
-  const first = lastProxy === null;
-  lastProxy = key;
-  if (first) return; // the first read after start-up is not a change
+  const { proxyKey: last } = await chrome.storage.session.get('proxyKey');
+  if (key === last) return;
+  await chrome.storage.session.set({ proxyKey: key });
+  if (last === undefined) return; // first reading since the browser started: nothing changed
   const s = await getSettings();
   if (!exitCheckDue(s, null, Date.now())) return; // VPN mode off or exit picked by hand
   for (const t of proxyTimers) clearTimeout(t);

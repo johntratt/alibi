@@ -402,3 +402,25 @@ test('opening the popup re-checks an old exit, but not a fresh one', async ({ al
   expect(r.checked).toBe(true);
   expect(r.geo.ip).not.toBe('203.0.113.7');
 });
+
+test('a VPN switching off is noticed even after Alibi\'s background went to sleep', async ({ alibi, context, extensionId }) => {
+  test.skip(!!process.env.ALIBI_OFFLINE, 'needs network');
+  await alibi.set({ vpn: { type: 'extension', provider: 'offline' } });
+  await alibi.call({ type: 'refreshGeo' });
+  await new Promise((r) => setTimeout(r, 1500)); // let lookups started by the settings change finish
+  await alibi.worker.evaluate(() => chrome.storage.local.set({ geo: { ip: '203.0.113.7', countryCode: 'US', timezone: 'America/New_York', provider: 'offline', checkedAt: Date.now(), stale: false } }));
+  // the browser stops idle extension backgrounds after ~30 s; do it now
+  const ext = await context.newPage();
+  await ext.goto(`chrome-extension://${extensionId}/backup.html`);
+  const cdp = await context.newCDPSession(ext);
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.stopAllWorkers');
+  await new Promise((r) => setTimeout(r, 1000));
+  // the VPN extension changes the proxy setting (here: back to a direct connection)
+  await ext.evaluate(() => chrome.proxy.settings.set({ value: { mode: 'direct' }, scope: 'regular' }));
+  try {
+    await expect.poll(() => ext.evaluate(() => chrome.storage.local.get('geo').then((r) => r.geo.ip)), { timeout: 10_000 }).not.toBe('203.0.113.7');
+  } finally {
+    await ext.evaluate(() => chrome.proxy.settings.clear({ scope: 'regular' }));
+  }
+});
