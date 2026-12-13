@@ -16,9 +16,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/popup-main.jpg" width="300" alt="Alibi popup: protected, VPN exit in Amsterdam" />
-  &nbsp;&nbsp;
-  <img src="docs/popup-identity.jpg" width="300" alt="Alibi preferences: the device sites see" />
+  <img src="docs/popup-main.jpg" width="260" alt="Alibi popup: protected, VPN exit in Amsterdam" />
+  &nbsp;
+  <img src="docs/popup-check.jpg" width="260" alt="What this site sees: timezone, iframe, worker and language all match the VPN exit" />
+  &nbsp;
+  <img src="docs/popup-identity.jpg" width="260" alt="Alibi preferences: the device sites see" />
 </p>
 
 ---
@@ -47,6 +49,11 @@ away your location (timezone, language, WebRTC, geolocation) follow wherever you
   day, or (for canvas, audio and device IDs) on every page load. Hourly and daily rotation pick a
   new GPU model, core count and patterns too. Per-load rotation keeps each page consistent with its
   iframes and workers, but a site can see its canvas change when you reload, so use it knowingly.
+- Shows what each site sees. A built-in check compares the page, its iframes and workers with your
+  VPN exit, and a tracker counter shows which fingerprinting APIs the site has read.
+- Watches your connection. If the VPN drops, the badge turns red (**DROP**) and sites can be
+  blocked until it's back. When a VPN extension switches servers, Alibi follows right away.
+- Fixes broken sites in one click: per-site rules turn off only the shield that breaks a site.
 - Plays along with Brave: let Brave handle hardware randomization, or switch to Alibi's.
 
 ## Install

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- The site check no longer reports an *Accept-Language header* mismatch when Chrome adds the base
+  language to the header by itself (JavaScript says `en-US`, the header sends `en-US, en`).
+
 ## 1.4.3
 
 ### Fixed

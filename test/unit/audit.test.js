@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreAudit, tzOffset, parseAcceptLanguage } from '../../lib/audit.js';
+import { scoreAudit, tzOffset, parseAcceptLanguage, sameLanguages } from '../../lib/audit.js';
 
 const YEAR = 2026;
 const JAN = Date.UTC(YEAR, 0, 15, 12);
@@ -143,4 +143,14 @@ test('worker row explains why a worker was not covered', () => {
   assert.match(row(blocked, 'worker').detail, /couldn't wrap it \(starting the worker: SecurityError/);
   assert.match(row(blocked, 'worker').fix, /report the site/);
   assert.match(row(scoreAudit(base({ worker }), ctx()), 'worker').fix, /Reload the tab/);
+});
+
+test('sameLanguages: Chrome adding the base language to the header is not a mismatch', () => {
+  assert.equal(sameLanguages(['en-US', 'en'], ['en-US']), true);
+  assert.equal(sameLanguages(['en-US', 'en'], ['en-US', 'en']), true);
+  assert.equal(sameLanguages(['de-DE', 'de', 'en-US', 'en'], ['de-DE', 'en-US']), true);
+  assert.equal(sameLanguages(['fr-FR', 'fr'], ['en-US']), false); // a different language: real mismatch
+  assert.equal(sameLanguages(['en-US', 'de'], ['en-US']), false); // extra language JS doesn't have
+  assert.equal(sameLanguages(['en-GB'], ['en-US']), false);
+  assert.equal(sameLanguages(['en', 'en-US'], ['en-US', 'en']), false); // order differs
 });
