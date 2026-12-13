@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.3
 
 ### Fixed
 - Switching servers or turning off a VPN browser extension was sometimes missed: it only worked
