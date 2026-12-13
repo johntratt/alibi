@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.2
 
 **New permission:** `proxy`, only to notice when a VPN extension switches servers. Alibi only
 reads the setting and never changes it.
