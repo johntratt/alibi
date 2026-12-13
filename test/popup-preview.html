@@ -6,20 +6,22 @@
     const q = new URLSearchParams(location.search);
     const store = {
       settings: {
-        enabled: q.get('off') == null, masterSeed: 'x', token: 'y', seed: { rotateOnStartup: false },
+        enabled: q.get('off') == null, masterSeed: 'x', token: 'y', seed: { rotate: q.get('rotate') || 'never' },
         persona: { os: 'auto', tier: 'auto', salt: '', languages: '', timezone: '' },
         modules: { navigator: true, canvas: true, webgl: true, audio: true, rects: true, screen: false, timezone: true,
-          intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false, serviceWorkers: false },
-        vpn: { type: q.get('vpn') || 'extension', syncTimezone: true, syncLanguage: false, geolocation: 'vpn', checkMinutes: 5, provider: 'ipwhois' },
-        webrtc: { policy: 'auto', jsMode: 'filter' }, deferToBrave: q.get('engine') !== 'alibi', excludedSites: [],
+          intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false, serviceWorkers: false, fonts: true, detect: true },
+        vpn: { type: q.get('vpn') || 'extension', syncTimezone: true, syncLanguage: false, geolocation: 'vpn', checkMinutes: 5, provider: q.get('manual') != null ? 'manual' : 'offline', manualCountry: q.get('manual') != null ? 'US' : '', onlineFallback: false, zoneChoice: {} },
+        webrtc: { policy: 'auto', jsMode: 'filter' }, deferToBrave: q.get('engine') !== 'alibi', excludedSites: [], autoCheck: { mode: 'problems' },
+        home: q.get('home') != null ? { ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 } : { ip: '', countryCode: '', savedAt: 0 },
+        connection: { homeMatch: 'country', auto: q.get('auto') != null, onDrop: 'block', onExitChange: 'mark' },
       },
       real: { os: 'windows', browser: 'brave', timezone: 'Europe/Berlin', languages: ['en-US', 'en'], hardwareConcurrency: 16, deviceMemory: 16,
         gpu: { vendor: 'Google Inc. (AMD)', renderer: 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001636) Direct3D11 vs_5_0 ps_5_0, D3D11)' } },
-      geo: { ip: '203.0.113.42', countryCode: 'NL', city: 'Amsterdam', timezone: 'Europe/Amsterdam', org: 'Example Hosting B.V.', lat: 52.37, lon: 4.9 },
+      geo: q.get('us') != null ? { ip: '203.0.113.42', countryCode: 'US', city: 'New York', timezone: 'America/New_York', lat: 40.71, lon: -74.01, provider: q.get('manual') != null ? 'manual' : 'offline', timezoneGuess: true } : { ip: '203.0.113.42', countryCode: 'NL', city: null, timezone: 'Europe/Amsterdam', org: null, lat: 52.37, lon: 4.9, provider: 'offline' },
       persona: { label: q.get('engine') === 'alibi' ? 'Windows desktop · 8 cores · 8 GB · Radeon RX 6600 · TZ Europe/Amsterdam' : 'Brave handles hardware, GPU, screen, canvas & audio · TZ Europe/Amsterdam', timezone: 'Europe/Amsterdam', os: 'windows',
         gpu: q.get('engine') === 'alibi' ? { vendor: 'Google Inc. (AMD)', renderer: 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)' } : null,
         nav: { languages: null, hardwareConcurrency: q.get('engine') === 'alibi' ? 12 : null, deviceMemory: q.get('engine') === 'alibi' ? 16 : null } },
-      status: { mode: q.get('mode') || 'userScripts', errors: [], webrtc: { control: 'controlled_by_other_extensions', value: 'disable_non_proxied_udp' } },
+      status: { mode: q.get('mode') || 'userScripts', errors: [], connection: q.get('drop') != null ? { state: 'home', dropped: true, block: true, spoof: true } : { state: 'vpn', spoof: true }, webrtc: { control: 'controlled_by_other_extensions', value: 'disable_non_proxied_udp' } },
     };
     const merge = (a, b) => { const o = { ...a }; for (const k in b) o[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) ? merge(a[k] || {}, b[k]) : b[k]; return o; };
     window.chrome = {
@@ -28,6 +30,14 @@
         sendMessage: async (m) => {
           await new Promise((r) => setTimeout(r, 150));
           if (m.type === 'saveSettings') store.settings = merge(store.settings, m.patch);
+          if (m.type === 'setSiteRule') {
+            const r = { ...(store.settings.siteRules || {}) }; const x = { ...(r[m.site] || {}) };
+            if (m.on) delete x[m.module]; else x[m.module] = false;
+            if (Object.keys(x).length) r[m.site] = x; else delete r[m.site];
+            store.settings.siteRules = r;
+          }
+          if (m.type === 'setSiteRules') { const r = { ...(store.settings.siteRules || {}) }; if (Object.keys(m.rule).length) r[m.site] = m.rule; else delete r[m.site]; store.settings.siteRules = r; }
+          if (m.type === 'clearSiteRules') { const r = { ...(store.settings.siteRules || {}) }; delete r[m.site]; store.settings.siteRules = r; }
           if (m.type === 'toggleSite') {
             const s = new Set(store.settings.excludedSites); s.has(m.site) ? s.delete(m.site) : s.add(m.site);
             store.settings.excludedSites = [...s];
@@ -40,7 +50,17 @@
       tabs: { query: async () => [{ id: 1, url: 'https://www.example.com/' }], reload() {}, create() {} },
       windows: { getLastFocused: async () => ({ left: 0, top: 0, width: 1500, height: 900 }) },
       system: { display: { getInfo: async () => [] } },
-      scripting: { executeScript: async () => [{ result: { canvas: q.get('farble') !== '0' } }] },
+      scripting: {
+        // Functions that probe the page (consistency check) run right here, in the preview page.
+        executeScript: async (o) => [{ result: o.func && o.func.name === 'farblingProbe' ? { canvas: q.get('farble') !== '0' }
+          : o.func && o.func.name === 'readCounters' ? {
+            canvas: { n: 3, keys: { toDataURL: 3 }, ret: { toDataURL: 'per-site pattern' } },
+            webgl: { n: 14, keys: { UNMASKED_RENDERER: 1, UNMASKED_VENDOR: 1, '0x1f02': 1 }, ret: { UNMASKED_RENDERER: 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)' } },
+            navigator: { n: 12, keys: { userAgent: 1, platform: 1, language: 1, languages: 1, hardwareConcurrency: 1, deviceMemory: 1, plugins: 1, vendor: 1, webdriver: 1 }, ret: { hardwareConcurrency: '12', deviceMemory: '16', platform: 'Win32' } },
+          } : await o.func(...(o.args || [])) }],
+      },
+      declarativeNetRequest: { getDynamicRules: async () => [] },
+      i18n: { getAcceptLanguages: async () => navigator.languages },
     };
   })();
   const x = new XMLHttpRequest();

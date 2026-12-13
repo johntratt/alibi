@@ -13,3 +13,11 @@ desktop.ini
 
 # python
 __pycache__/
+
+# node / local tooling
+node_modules/
+test-results/
+playwright-report/
+.claude/
+data/geoip.bin
+data/geoip-meta.json

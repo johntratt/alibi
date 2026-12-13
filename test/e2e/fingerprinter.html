@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Alibi e2e fingerprinter</title></head>
+<body>
+<p>Does what a typical fingerprinting script does, so the tracker counter has something to count.</p>
+<script>
+  (async () => {
+    const c = document.createElement('canvas');
+    const x = c.getContext('2d');
+    x.fillText('fingerprint 😃', 2, 12);
+    c.toDataURL();
+    const gl = document.createElement('canvas').getContext('webgl');
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    if (ext) gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+    if (gl) for (const p of [0x1f00, 0x1f01, 0x1f02, 0x0d33, 0x84e8, 0x8869, 0x8dfb, 0x8b4c, 0x8872]) gl.getParameter(p);
+    const ac = new OfflineAudioContext(1, 5000, 44100);
+    const o = ac.createOscillator();
+    o.connect(ac.destination);
+    o.start(0);
+    await ac.startRendering();
+    for (const k of ['userAgent', 'platform', 'language', 'languages', 'hardwareConcurrency', 'deviceMemory', 'plugins', 'vendor', 'webdriver', 'maxTouchPoints']) void navigator[k];
+    for (const k of ['width', 'height', 'availWidth', 'availHeight', 'colorDepth', 'pixelDepth']) void Object.getOwnPropertyDescriptor(Screen.prototype, k).get.call(screen);
+    document.title = 'fingerprinted';
+  })();
+</script>
+</body>
+</html>

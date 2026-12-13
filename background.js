@@ -12,22 +12,35 @@
  */
 import { buildPersona, osFromPlatform, randomHex } from './lib/personas.js';
 import { lookupExit } from './lib/geo.js';
+import { locateCountry } from './lib/geoip.js';
+import { auditProbe, scoreAudit, auditContext, effectiveAcceptLanguage, summarizeAudit } from './lib/audit.js';
+import { siteOf, hostOf } from './lib/site.js';
+import { connectionState, ROUTE_ERRORS } from './lib/connection.js';
+import { readCounters, mergeCounters, classifyTracking } from './lib/tracking.js';
+import { setRule } from './lib/siterules.js';
+import { fontConfig } from './lib/fonts.js';
+import { echoIp, loadGeoDb, locateOffline } from './lib/geo.js';
 import { buildHeaderRules, applyHeaderRules } from './lib/headers.js';
 
 const SCRIPT_ID = 'alibi-core';
 const BRIDGE_ID = 'alibi-bridge';
 const ALARM = 'alibi-geo-check';
+const ROTATE_ALARM = 'alibi-rotate';
+const ROTATE_MINUTES = { hour: 60, day: 1440 };
 // IDs used before the rename from "FPS Shield"; removed on upgrade.
 const LEGACY_SCRIPT_IDS = ['fps-core', 'fps-bridge'];
 const LEGACY_ALARM = 'fps-geo-check';
 const SOURCE_URL = 'alibi-core.js';
 
 export const DEFAULT_SETTINGS = {
-  settingsVersion: 2,
+  settingsVersion: 4,
   enabled: true,
   masterSeed: '',
   token: '',
-  seed: { rotateOnStartup: false },
+  // New identity: 'never' | 'startup' | 'hour' | 'day' | 'load' (per-site parts only, every page load)
+  seed: { rotate: 'never' },
+  siteSalts: {}, // { site: salt } per-site "new identity" (P10)
+  siteRules: {}, // { site: { module: false } } shields turned off on one site ("Site broken?")
   persona: { os: 'auto', tier: 'auto', salt: '', languages: '', timezone: '' },
   modules: {
     navigator: true,
@@ -44,14 +57,21 @@ export const DEFAULT_SETTINGS = {
     workers: true,
     sharedWorkers: false, // wrapping breaks cross-tab sharing
     serviceWorkers: false, // true = BLOCK new service-worker registrations (closes the SW-scope leak, breaks PWAs)
+    fonts: true, // hide fonts a stock install of the persona's OS wouldn't have (canvas, FontFace, queryLocalFonts)
+    detect: true, // count fingerprinting attempts per site (pass-through hooks, nothing leaves the page)
   },
+  tracking: { badge: true }, // show the number of fingerprinting techniques on the toolbar icon
   vpn: {
     type: 'none', // 'none' | 'system' (VPN app) | 'extension' (VPN browser extension / proxy)
     syncTimezone: true,
     syncLanguage: false,
     geolocation: 'vpn', // 'vpn' | 'block' | 'real'
     checkMinutes: 5,
-    provider: 'ipwhois',
+    // 'offline': IP echo + bundled DB-IP table (default). 'ipwhois' | 'ipapico': online geo-IP.
+    provider: 'offline', // or 'manual': the user picks the country, no lookups at all
+    manualCountry: '', // ISO code for provider 'manual'
+    onlineFallback: false, // offline mode: ask ipwho.is when the table can't pin the timezone
+    zoneChoice: {}, // { CC: 'Area/City' } the user's pick for countries with several timezones
   },
   webrtc: { policy: 'auto', jsMode: 'filter' }, // policy: 'auto' | 'leave'; jsMode: 'filter' | 'relay' | 'off'
   // Brave already farbles hardware, GPU, screen, canvas and audio in EVERY scope (incl. service
@@ -59,7 +79,19 @@ export const DEFAULT_SETTINGS = {
   // page-vs-worker mismatches that CreepJS flags as "stealth". Defer to Brave by default.
   deferToBrave: true,
   excludedSites: [],
+  // Run the consistency check on every page that finishes loading and show the result on the
+  // toolbar icon: 'off' | 'problems' (badge only when something doesn't match) | 'always'
+  autoCheck: { mode: 'off' },
+  // Saved with the VPN off (Preferences → Safety). Lets Alibi tell VPN from home.
+  home: { ip: '', countryCode: '', savedAt: 0 },
+  connection: {
+    homeMatch: 'country', // 'country' | 'ip' (use ip if your VPN server is in your home country)
+    auto: false, // true: only protect while the exit is not home (VPN on), fully native at home
+    onDrop: 'block', // VPN expected but exit is home: 'block' sites | 'pause' Alibi | 'alert' only
+    onExitChange: 'mark', // open tabs after the exit changed: 'mark' (badge) | 'reload' (background tabs)
+  },
 };
+const BLOCK_RULE = 3001; // session rule while the VPN is down
 
 // ---------------- storage helpers ----------------
 function deepMerge(base, patch) {
@@ -77,6 +109,17 @@ async function getSettings() {
   // v2 (1.2.0): audio and DOMRect noise are off by default (both detectable); old installs had them on.
   if (settings && (settings.settingsVersion || 1) < 2) {
     s = { ...s, settingsVersion: 2, modules: { ...s.modules, audio: false, rects: false } };
+    await chrome.storage.local.set({ settings: s });
+  }
+  // v3 (1.4.0): exit lookups are offline by default (no third-party geo-IP service).
+  if (settings && (s.settingsVersion || 1) < 3) {
+    s = { ...s, settingsVersion: 3, vpn: { ...s.vpn, provider: 'offline' } };
+    await chrome.storage.local.set({ settings: s });
+  }
+  // v4: "new identity each start" switch -> rotation schedule
+  if (settings && (s.settingsVersion || 1) < 4) {
+    const { rotateOnStartup, ...seed } = s.seed || {};
+    s = { ...s, settingsVersion: 4, seed: { ...seed, rotate: rotateOnStartup ? 'startup' : seed.rotate || 'never' } };
     await chrome.storage.local.set({ settings: s });
   }
   if (!s.masterSeed || !s.token) {
@@ -232,7 +275,8 @@ function makeInjectConfig(settings, persona, geo, real) {
   let m = settings.modules;
   const vpnOn = settings.vpn.type !== 'none';
   if (braveDeferral(settings, real)) {
-    m = { ...m, canvas: false, audio: false, webgl: false, screen: false };
+    // Brave also limits fonts to the OS defaults itself
+    m = { ...m, canvas: false, audio: false, webgl: false, screen: false, fonts: false };
     persona = {
       ...persona,
       gpu: null,
@@ -244,6 +288,9 @@ function makeInjectConfig(settings, persona, geo, real) {
     v: 1,
     token: settings.token,
     masterSeed: settings.masterSeed,
+    rotate: settings.seed.rotate === 'load' ? 'load' : null,
+    siteSalts: settings.siteSalts || {},
+    siteRules: settings.siteRules || {},
     marker: 'alibi-core',
     modules: { ...m, timezone: m.timezone && !!persona.timezone, intl: m.intl && !!persona.locale },
     nav: persona.nav,
@@ -256,7 +303,8 @@ function makeInjectConfig(settings, persona, geo, real) {
       mode: m.webrtc ? settings.webrtc.jsMode : 'off',
       // srflx candidates are allowed only if they equal the detected exit IP
       // (with a VPN app, STUN sees the VPN exit; anything else is a leak).
-      exitIp: geo ? geo.ip : null,
+      // Manual country: the exit IP is unknown, so no public candidate can be shown as "the exit".
+      exitIp: geo ? geo.ip || (geo.provider === 'manual' ? 'none' : null) : null,
     },
     geo: {
       mode: !m.geolocation ? 'real' : vpnOn ? settings.vpn.geolocation : settings.vpn.geolocation === 'block' ? 'block' : 'real',
@@ -264,6 +312,7 @@ function makeInjectConfig(settings, persona, geo, real) {
       lon: geo ? geo.lon : null,
     },
     media: { labels: persona.crossOs ? 'generic' : 'keep', os: persona.os },
+    fonts: m.fonts ? fontConfig(persona.os || (real && real.os)) : null,
   };
 }
 
@@ -283,8 +332,25 @@ async function rebuild(reason = '') {
     if (!settings.enabled) {
       await unregisterAll();
       await applyHeaderRules([]);
+      await applyDropBlock(false).catch(() => {});
       status.webrtc = await applyWebRtcPolicy(settings).catch((e) => ({ error: e.message }));
       status.mode = 'disabled';
+      await chrome.storage.local.set({ status, persona: null });
+      await updateBadge(settings, geo, status);
+      return status;
+    }
+
+    // Home / VPN / dropped (P4, P5)
+    const { dropOverride = false } = await chrome.storage.session.get('dropOverride');
+    const conn = connectionState(settings, geo, dropOverride);
+    status.connection = conn;
+    await applyDropBlock(conn.block).catch((e) => status.errors.push(`block: ${e.message}`));
+    if (!conn.spoof) {
+      // at home (auto mode) or VPN dropped with "pause": fully native, consistent with the real IP
+      await unregisterAll();
+      await applyHeaderRules([]);
+      status.webrtc = await applyWebRtcPolicy({ ...settings, enabled: false }).catch((e) => ({ error: e.message }));
+      status.mode = conn.dropped ? 'dropped' : 'home';
       await chrome.storage.local.set({ status, persona: null });
       await updateBadge(settings, geo, status);
       return status;
@@ -327,8 +393,15 @@ async function rebuild(reason = '') {
 async function updateBadge(settings, geo, status) {
   let text = '';
   let color = '#3b82f6';
+  const conn = status.connection || {};
   if (!settings.enabled) {
     text = 'off';
+    color = '#6b7280';
+  } else if (conn.dropped) {
+    text = 'DROP';
+    color = '#ef4444';
+  } else if (conn.state === 'home' && !conn.spoof) {
+    text = 'home';
     color = '#6b7280';
   } else if (status.mode === 'fallback') {
     text = '!';
@@ -344,17 +417,74 @@ async function updateBadge(settings, geo, status) {
   await chrome.action.setBadgeBackgroundColor({ color });
 }
 
+/** Block every request made by tabs while the VPN is down (the extension's own lookups go through). */
+async function applyDropBlock(on) {
+  const rules = await chrome.declarativeNetRequest.getSessionRules();
+  const has = rules.some((r) => r.id === BLOCK_RULE);
+  if (on === has) return;
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [BLOCK_RULE],
+    addRules: on ? [{
+      id: BLOCK_RULE,
+      priority: 1000,
+      action: { type: 'block' },
+      // without resourceTypes a rule skips main_frame, so list every type
+      condition: {
+        urlFilter: '*',
+        excludedTabIds: [chrome.tabs.TAB_ID_NONE],
+        resourceTypes: ['main_frame', 'sub_frame', 'stylesheet', 'script', 'image', 'font', 'object', 'xmlhttprequest',
+          'ping', 'csp_report', 'media', 'websocket', 'webtransport', 'webbundle', 'other'],
+      },
+    }] : [],
+  });
+}
+
+// ---------------- live re-sync of open tabs (P6) ----------------
+// Each exit/connection change bumps a generation. Tabs remember the generation they loaded with,
+// so after a change Alibi knows which open tabs still run the old persona.
+async function bumpGeneration() {
+  const { gen = 0 } = await chrome.storage.session.get('gen');
+  await chrome.storage.session.set({ gen: gen + 1 });
+  return gen + 1;
+}
+
+async function resyncTabs(settings) {
+  const { gen = 0, tabGen = {} } = await chrome.storage.session.get(['gen', 'tabGen']);
+  const tabs = await chrome.tabs.query({});
+  for (const t of tabs) {
+    if (!hostOf(t.url) || (tabGen[t.id] || 0) >= gen) continue;
+    if (settings.connection.onExitChange === 'reload' && !t.active && !t.audible) {
+      chrome.tabs.reload(t.id).catch(() => {});
+    } else {
+      chrome.action.setBadgeText({ tabId: t.id, text: '↻' }).catch(() => {});
+      chrome.action.setBadgeBackgroundColor({ tabId: t.id, color: '#f59e0b' }).catch(() => {});
+      chrome.action.setTitle({ tabId: t.id, title: 'Alibi: your VPN exit changed. Reload this tab to match it.' }).catch(() => {});
+    }
+  }
+}
+
 // ---------------- VPN exit discovery ----------------
 async function refreshGeo({ force = false } = {}) {
   const settings = await getSettings();
   if (!force && settings.vpn.type === 'none') return { changed: false, geo: await getLocal('geo') };
   const prev = await getLocal('geo');
   try {
-    const geo = await lookupExit(settings.vpn.provider);
+    const geo = await lookupExit(settings.vpn.provider, {
+      zoneChoice: settings.vpn.zoneChoice,
+      onlineFallback: settings.vpn.onlineFallback,
+      manualCountry: settings.vpn.manualCountry,
+    });
     await chrome.storage.local.set({ geo });
     const changed =
       !prev || prev.ip !== geo.ip || prev.timezone !== geo.timezone || prev.countryCode !== geo.countryCode || prev.stale;
-    if (changed) await rebuild(`exit changed: ${prev ? prev.ip : 'none'} -> ${geo.ip}`);
+    if (changed) {
+      if (prev && prev.ip !== geo.ip) await chrome.storage.session.remove('dropOverride'); // new exit: ask again
+      await rebuild(`exit changed: ${prev ? prev.ip : 'none'} -> ${geo.ip}`);
+      if (prev && (prev.ip !== geo.ip || prev.timezone !== geo.timezone)) {
+        await bumpGeneration();
+        await resyncTabs(settings);
+      }
+    }
     return { changed, geo };
   } catch (e) {
     // VPN reconnecting / offline: keep the last known exit, mark stale (never silently revert
@@ -369,7 +499,51 @@ async function refreshGeo({ force = false } = {}) {
   }
 }
 
+/** New master seed: new GPU pick, core count, canvas pattern and device IDs everywhere. */
+async function newIdentity(reason) {
+  const s = await getSettings();
+  await saveSettings({ ...s, masterSeed: randomHex(16), token: randomHex(16), persona: { ...s.persona, salt: randomHex(4) } });
+  return rebuild(reason);
+}
+
+/**
+ * New identity for one site: a new per-site salt (new canvas/audio/WebGL patterns there) and the
+ * site's cookies and storage cleared, since old cookies would link the new identity to the old one.
+ */
+async function newSiteIdentity(site) {
+  const s = await getSettings();
+  await saveSettings({ ...s, siteSalts: { ...(s.siteSalts || {}), [site]: randomHex(8) } });
+  const tabs = (await chrome.tabs.query({})).filter((t) => siteOf(hostOf(t.url || '')) === site);
+  const origins = new Set();
+  for (const scheme of ['https', 'http']) for (const h of [site, 'www.' + site]) origins.add(`${scheme}://${h}`);
+  for (const t of tabs) {
+    try { origins.add(new URL(t.url).origin); } catch { /* skip */ }
+  }
+  // cookies are removed for the whole registrable domain; storage per listed origin
+  await chrome.browsingData.remove({ origins: [...origins] }, {
+    cookies: true, localStorage: true, indexedDB: true, cacheStorage: true, serviceWorkers: true, fileSystems: true, cache: true,
+  });
+  const { checks = {} } = await chrome.storage.session.get('checks');
+  delete checks[site];
+  await chrome.storage.session.set({ checks });
+  const r = await rebuild('new site identity');
+  for (const t of tabs) chrome.tabs.reload(t.id, { bypassCache: true }).catch(() => {});
+  return { ...r, cleared: [...origins], reloaded: tabs.length };
+}
+
+async function scheduleRotation() {
+  const s = await getSettings();
+  const minutes = ROTATE_MINUTES[s.seed.rotate];
+  const cur = await chrome.alarms.get(ROTATE_ALARM);
+  if (!minutes || !s.enabled) {
+    if (cur) await chrome.alarms.clear(ROTATE_ALARM);
+  } else if (!cur || cur.periodInMinutes !== minutes) {
+    await chrome.alarms.create(ROTATE_ALARM, { delayInMinutes: minutes, periodInMinutes: minutes });
+  }
+}
+
 async function scheduleAlarm() {
+  await scheduleRotation();
   const settings = await getSettings();
   await chrome.alarms.clear(ALARM);
   await chrome.alarms.clear(LEGACY_ALARM);
@@ -392,8 +566,8 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 chrome.runtime.onStartup.addListener(async () => {
   const s = await getSettings();
-  if (s.seed.rotateOnStartup) {
-    await saveSettings({ ...s, masterSeed: randomHex(16), token: randomHex(16) });
+  if (s.seed.rotate === 'startup') {
+    await saveSettings({ ...s, masterSeed: randomHex(16), token: randomHex(16), persona: { ...s.persona, salt: randomHex(4) } });
   }
   await detectReal();
   await scheduleAlarm();
@@ -403,12 +577,142 @@ chrome.runtime.onStartup.addListener(async () => {
 
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === ALARM) refreshGeo();
+  if (a.name === ROTATE_ALARM) newIdentity('scheduled rotation');
 });
 
 chrome.privacy.network.webRTCIPHandlingPolicy.onChange.addListener(async (details) => {
   const status = (await getLocal('status')) || {};
   status.webrtc = { control: details.levelOfControl, value: details.value };
   await chrome.storage.local.set({ status });
+});
+
+// ---------------- faster exit-change detection (P4, P6) ----------------
+// A VPN connecting or dropping breaks in-flight requests with route errors. Re-check the exit soon
+// after one instead of waiting for the next alarm.
+let recheckTimer = null;
+let lastRecheck = 0;
+function recheckSoon(why) {
+  if (recheckTimer) return;
+  const wait = Math.max(3000, 15000 - (Date.now() - lastRecheck));
+  recheckTimer = setTimeout(async () => {
+    recheckTimer = null;
+    lastRecheck = Date.now();
+    const s = await getSettings();
+    if (s.enabled && s.vpn.type !== 'none') refreshGeo().catch((e) => console.warn('recheck', why, e));
+  }, wait);
+}
+chrome.webRequest.onErrorOccurred.addListener((d) => {
+  if (d.tabId >= 0 && ROUTE_ERRORS.includes(d.error)) recheckSoon(d.error);
+}, { urls: ['<all_urls>'] });
+if (self.navigator && navigator.connection) navigator.connection.addEventListener('change', () => recheckSoon('connection change'));
+
+// ---------------- automatic per-site check ----------------
+const CHECK_DELAY_MS = 1500; // let the page settle (and start its own fingerprinting) first
+const checkTimers = new Map();
+
+async function autoCheck(tabId, url) {
+  const settings = await getSettings();
+  const host = hostOf(url);
+  const site = siteOf(host);
+  if (!host || !settings.enabled || settings.autoCheck.mode === 'off' || settings.excludedSites.includes(site)) return;
+  let probe;
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId, frameIds: [0] },
+      world: 'MAIN',
+      func: auditProbe,
+      args: [{ webrtc: false }], // same on every site; the popup's manual check covers it
+    });
+    probe = res && res.result;
+  } catch {
+    return; // tab closed, navigated away, or a page extensions can't script
+  }
+  if (!probe) return;
+  const [geo, persona, real, status] = await Promise.all([getLocal('geo'), getLocal('persona'), getLocal('real'), getLocal('status')]);
+  const ctx = { ...auditContext({ settings, geo, persona, real, status }, site), acceptLanguage: await effectiveAcceptLanguage(host) };
+  const result = scoreAudit(probe, ctx);
+  const { checks = {} } = await chrome.storage.session.get('checks');
+  checks[site] = { score: result.score, rows: result.rows, at: Date.now() };
+  await chrome.storage.session.set({ checks });
+  await showCheckBadge(tabId, site, result, settings.autoCheck.mode);
+}
+
+// Tabs whose badge shows a consistency problem: that wins over the tracking count.
+const problemTabs = new Set();
+
+/** Per-tab toolbar badge: red count of mismatches, amber "!" for minor ones, green check when clean. */
+async function showCheckBadge(tabId, site, result, mode) {
+  const bad = result.rows.filter((r) => r.status === 'bad').length;
+  const warn = result.rows.filter((r) => r.status === 'warn').length;
+  if (bad || warn) problemTabs.add(tabId);
+  else problemTabs.delete(tabId);
+  let text = '';
+  let color = '#16a34a';
+  if (bad) [text, color] = [String(bad), '#ef4444'];
+  else if (warn) [text, color] = ['!', '#f59e0b'];
+  else if (mode === 'always') text = '✓';
+  const score = result.score === null ? '–' : result.score;
+  const title = `Alibi · ${site}: ${score}/100\n${summarizeAudit(result)}`;
+  try {
+    if (text) {
+      await chrome.action.setBadgeText({ tabId, text });
+      await chrome.action.setBadgeBackgroundColor({ tabId, color });
+    }
+    await chrome.action.setTitle({ tabId, title });
+  } catch { /* tab closed */ }
+}
+
+// ---------------- fingerprinting detector badge (P7) ----------------
+async function trackTab(tabId, url) {
+  const settings = await getSettings();
+  if (!settings.enabled || !settings.modules.detect || settings.tracking.badge === false) return;
+  let frames;
+  try {
+    frames = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: readCounters, args: [settings.token] });
+  } catch {
+    return;
+  }
+  const r = classifyTracking(mergeCounters(frames.map((f) => f.result)));
+  if (!r.count || problemTabs.has(tabId)) return;
+  const site = siteOf(hostOf(url));
+  try {
+    await chrome.action.setBadgeText({ tabId, text: String(r.count) });
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: '#7c3aed' });
+    await chrome.action.setTitle({
+      tabId,
+      title: `Alibi · ${site} tried ${r.count} fingerprinting technique${r.count === 1 ? '' : 's'}:\n` +
+        r.techniques.map((t) => `• ${t.label}`).join('\n') + '\nOpen Alibi for what it got back.',
+    });
+  } catch { /* tab gone */ }
+}
+
+const trackTimers = new Map();
+function scheduleTracking(tabId, url) {
+  for (const t of trackTimers.get(tabId) || []) clearTimeout(t);
+  // fingerprinting scripts often run a few seconds after load
+  trackTimers.set(tabId, [3000, 10000].map((ms) => setTimeout(() => trackTab(tabId, url).catch(() => {}), ms)));
+}
+
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.status === 'loading') {
+    problemTabs.delete(tabId);
+    // a new page: drop the previous page's per-tab result (falls back to the global badge) and
+    // remember which persona generation it loads with
+    chrome.action.setBadgeText({ tabId, text: null }).catch(() => {});
+    chrome.action.setTitle({ tabId, title: '' }).catch(() => {});
+    chrome.storage.session.get(['gen', 'tabGen']).then(({ gen = 0, tabGen = {} }) => {
+      tabGen[tabId] = gen;
+      return chrome.storage.session.set({ tabGen });
+    }).catch(() => {});
+    return;
+  }
+  if (info.status !== 'complete' || !hostOf(tab.url)) return;
+  scheduleTracking(tabId, tab.url);
+  clearTimeout(checkTimers.get(tabId));
+  checkTimers.set(tabId, setTimeout(() => {
+    checkTimers.delete(tabId);
+    autoCheck(tabId, tab.url).catch((e) => console.warn('autoCheck', e));
+  }, CHECK_DELAY_MS));
 });
 
 // ---------------- popup API ----------------
@@ -424,30 +728,40 @@ async function handle(msg) {
       const prev = await getSettings();
       const s = deepMerge(prev, msg.patch || {});
       await saveSettings(s);
+      // Picked a city for a multi-timezone country: re-locate from the table, no lookup needed.
+      const zc = msg.patch && msg.patch.vpn && msg.patch.vpn.zoneChoice;
+      const geo = await getLocal('geo');
+      if (zc && geo && (geo.provider === 'offline' || geo.provider === 'manual') && zc[geo.countryCode]) {
+        const place = locateCountry(geo.countryCode, zc[geo.countryCode]);
+        if (place) await chrome.storage.local.set({ geo: { ...geo, ...place } });
+      }
       const r = await rebuild('settings');
+      if (msg.patch && msg.patch.vpn && (msg.patch.vpn.provider !== undefined || msg.patch.vpn.onlineFallback !== undefined ||
+        msg.patch.vpn.manualCountry !== undefined)) {
+        refreshGeo({ force: true }).catch(() => {});
+      }
       // Network lookup only when the VPN type changed, and never blocking the popup.
       if (msg.patch && msg.patch.vpn && msg.patch.vpn.type !== undefined && msg.patch.vpn.type !== prev.vpn.type) {
         scheduleAlarm().then(() => refreshGeo()).catch(() => {});
       } else if (msg.patch && msg.patch.vpn && msg.patch.vpn.checkMinutes !== undefined) {
         scheduleAlarm().catch(() => {});
       }
+      if (msg.patch && (msg.patch.seed || msg.patch.enabled !== undefined)) scheduleRotation().catch(() => {});
       return r;
     }
     case 'sync': {
       const [status, avail] = await Promise.all([getLocal('status'), userScriptsAvailable()]);
       const s = await getSettings();
       const want = !s.enabled ? 'disabled' : avail ? 'userScripts' : 'fallback';
-      if (!status || status.mode !== want) {
+      const atHome = status && (status.mode === 'home' || status.mode === 'dropped');
+      if (!status || (status.mode !== want && !(atHome && want !== 'disabled'))) {
         await rebuild('sync');
         return { rebuilt: true };
       }
       return { rebuilt: false };
     }
-    case 'regenerateSeed': {
-      const s = await getSettings();
-      await saveSettings({ ...s, masterSeed: randomHex(16), token: randomHex(16), persona: { ...s.persona, salt: randomHex(4) } });
-      return rebuild('seed regenerated');
-    }
+    case 'regenerateSeed':
+      return newIdentity('seed regenerated');
     case 'refreshGeo': {
       const r = await refreshGeo({ force: true });
       if (!r.changed) await rebuild('geo refresh');
@@ -462,6 +776,46 @@ async function handle(msg) {
       if (changed) await rebuild('real facts updated');
       return { changed };
     }
+    case 'setSiteRule': {
+      const s = await getSettings();
+      await saveSettings({ ...s, siteRules: setRule(s.siteRules, msg.site, msg.module, !!msg.on) });
+      return rebuild('site rule');
+    }
+    case 'newSiteIdentity':
+      if (!msg.site) throw new Error('No site');
+      return newSiteIdentity(msg.site);
+    case 'setSiteRules': {
+      const s = await getSettings();
+      const siteRules = { ...(s.siteRules || {}) };
+      if (msg.rule && Object.keys(msg.rule).length) siteRules[msg.site] = msg.rule;
+      else delete siteRules[msg.site];
+      await saveSettings({ ...s, siteRules });
+      return rebuild('site preset');
+    }
+    case 'restoreSettings': {
+      // already checked against the current settings by lib/backup.js (readBackup)
+      const prev = await getSettings();
+      await saveSettings({ ...msg.settings, token: prev.token, settingsVersion: prev.settingsVersion });
+      await scheduleAlarm().catch(() => {});
+      await scheduleRotation().catch(() => {});
+      refreshGeo({ force: true }).catch(() => {});
+      return rebuild('settings imported');
+    }
+    case 'resetSettings': {
+      const prev = await getSettings();
+      await saveSettings({ ...structuredClone(DEFAULT_SETTINGS), token: prev.token, masterSeed: prev.masterSeed,
+        persona: { ...DEFAULT_SETTINGS.persona, salt: prev.persona.salt }, siteSalts: prev.siteSalts, home: prev.home, settingsVersion: DEFAULT_SETTINGS.settingsVersion });
+      await scheduleAlarm().catch(() => {});
+      await scheduleRotation().catch(() => {});
+      return rebuild('settings reset');
+    }
+    case 'clearSiteRules': {
+      const s = await getSettings();
+      const siteRules = { ...(s.siteRules || {}) };
+      delete siteRules[msg.site];
+      await saveSettings({ ...s, siteRules });
+      return rebuild('site rules cleared');
+    }
     case 'toggleSite': {
       const s = await getSettings();
       const set = new Set(s.excludedSites);
@@ -469,6 +823,22 @@ async function handle(msg) {
       else set.add(msg.site);
       await saveSettings({ ...s, excludedSites: [...set] });
       return rebuild('site toggled');
+    }
+    case 'saveHome': {
+      // Run with the VPN off: the IP the echo sees now is the home connection.
+      const echo = await echoIp();
+      const place = locateOffline(await loadGeoDb(), echo.ip, { loc: echo.loc });
+      const s = await getSettings();
+      const home = { ip: echo.ip, countryCode: (place && place.countryCode) || echo.loc || '', savedAt: Date.now() };
+      await saveSettings({ ...s, home });
+      await chrome.storage.session.set({ dropOverride: true }); // VPN is off on purpose right now
+      await chrome.storage.local.set({ geo: { ...(place || {}), ip: echo.ip, checkedAt: Date.now(), stale: false } });
+      await rebuild('home saved');
+      return home;
+    }
+    case 'allowWithoutVpn': {
+      await chrome.storage.session.set({ dropOverride: true });
+      return rebuild('continue without VPN');
     }
     case 'redetect': {
       await detectReal();
@@ -484,8 +854,13 @@ async function handle(msg) {
 // popup is opened or the browser restarts.
 handle({ type: 'sync' }).catch((e) => console.warn('sync on wake', e));
 
+// For the service-worker console and the end-to-end tests (test/e2e). Pages can't reach it.
+globalThis.alibi = { handle, rebuild, refreshGeo, getSettings, resyncTabs };
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || sender.tab) return false; // popup only
+  // the popup and Alibi's own pages (backup.html) only; never content scripts on websites
+  const own = (sender.url || '').startsWith(chrome.runtime.getURL(''));
+  if (sender.id !== chrome.runtime.id || !own) return false;
   handle(msg).then(
     (r) => sendResponse({ ok: true, result: r }),
     (e) => sendResponse({ ok: false, error: String(e && e.message ? e.message : e) }),

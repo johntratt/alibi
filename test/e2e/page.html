@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Alibi e2e page</title>
+<script>
+  // The very first page script: anything real it sees here is an early-load leak.
+  window.__early__ = {
+    offset: new Date(Date.UTC(2026, 0, 15, 12)).getTimezoneOffset(),
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    langs: navigator.languages.join(','),
+    hc: navigator.hardwareConcurrency,
+  };
+</script>
+</head>
+<body>
+<p>Alibi end-to-end test page.</p>
+</body>
+</html>

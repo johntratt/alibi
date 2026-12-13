@@ -1,0 +1,56 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeBackup, readBackup } from '../../lib/backup.js';
+import { presetRule, matchPreset, PRESETS } from '../../lib/presets.js';
+import { SUSPECTS } from '../../lib/siterules.js';
+
+const current = {
+  settingsVersion: 4, token: 'secret', masterSeed: 'seed-1', enabled: true,
+  modules: { canvas: true, webgl: true }, excludedSites: ['a.example'], siteRules: {}, siteSalts: {},
+  home: { ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 }, seed: { rotate: 'never' },
+};
+
+test('export leaves out the token, and the identity unless asked', () => {
+  const b = makeBackup(current);
+  assert.equal(b.kind, 'alibi-settings');
+  assert.equal('token' in b.settings, false);
+  assert.equal('masterSeed' in b.settings, false);
+  assert.equal('home' in b.settings, false);
+  assert.equal(makeBackup(current, { includeIdentity: true }).settings.masterSeed, 'seed-1');
+});
+
+test('import round trip keeps this install\'s token and identity', () => {
+  const other = { ...current, token: 'other', masterSeed: 'seed-2', modules: { canvas: false, webgl: true },
+    excludedSites: ['b.example'], siteRules: { 'c.example': { webgl: false } } };
+  const { settings, identity } = readBackup(JSON.stringify(makeBackup(other)), current);
+  assert.equal(settings.token, 'secret');
+  assert.equal(settings.masterSeed, 'seed-1');
+  assert.equal(identity, false);
+  assert.equal(settings.modules.canvas, false);
+  assert.deepEqual(settings.excludedSites, ['b.example']);
+  assert.deepEqual(settings.siteRules, { 'c.example': { webgl: false } });
+  const withId = readBackup(JSON.stringify(makeBackup(other, { includeIdentity: true })), current);
+  assert.equal(withId.settings.masterSeed, 'seed-2');
+  assert.equal(withId.settings.token, 'secret');
+});
+
+test('import ignores unknown keys and wrong types, rejects other files', () => {
+  const text = JSON.stringify({ kind: 'alibi-settings', settings: { enabled: 'yes', evil: 1, modules: { canvas: false, extra: true } } });
+  const { settings, skipped } = readBackup(text, current);
+  assert.equal(settings.enabled, true);
+  assert.equal('evil' in settings, false);
+  assert.equal(settings.modules.canvas, false);
+  assert.deepEqual(skipped.sort(), ['enabled', 'evil', 'modules.extra']);
+  assert.throws(() => readBackup('{"a":1}', current), /not an Alibi settings file/);
+  assert.throws(() => readBackup('nope', current), /not valid JSON/);
+});
+
+test('presets only use real shields and are recognized again', () => {
+  const known = new Set(SUSPECTS.map((s) => s[0]));
+  for (const [id, p] of Object.entries(PRESETS)) {
+    for (const k of p.off) assert.ok(known.has(k), `${id}: ${k}`);
+    assert.equal(matchPreset(presetRule(id)), id);
+  }
+  assert.equal(matchPreset({ canvas: false }), 'custom');
+  assert.equal(matchPreset({}), '');
+});

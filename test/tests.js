@@ -114,6 +114,40 @@
   ok('Date subclass', (() => { class D extends Date {} const x = new D(2020, 5, 1); return x instanceof Date && x.getMonth() === 5; })());
   ok('instanceof Date', new Date() instanceof Date && Object.prototype.toString.call(new Date()) === '[object Date]');
 
+  // ---- Temporal and Intl.DisplayNames (Chrome 144+) ----
+  if (typeof Temporal === 'object') {
+    ok('Temporal.Now.timeZoneId', Temporal.Now.timeZoneId() === T, Temporal.Now.timeZoneId());
+    const inst = Temporal.Instant.fromEpochMilliseconds(d.getTime());
+    ok('Temporal.Instant.toLocaleString uses tz', inst.toLocaleString('en-US') === d.toLocaleString('en-US'), inst.toLocaleString('en-US'));
+    ok('Temporal default locale', Temporal.Now.plainDateISO().toLocaleString() === new Intl.DateTimeFormat().format(new Date()),
+      Temporal.Now.plainDateISO().toLocaleString());
+    lieTest('Temporal.Instant.toLocaleString', Temporal.Instant.prototype.toLocaleString);
+  }
+  ok('Intl.DisplayNames default locale', new Intl.DisplayNames(undefined, { type: 'region' }).resolvedOptions().locale === 'de-DE',
+    new Intl.DisplayNames(undefined, { type: 'region' }).resolvedOptions().locale);
+
+  // ---- fonts (Arial is "not stock" in this test config) ----
+  {
+    const fd = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'font');
+    lieTest('CanvasRenderingContext2D.font', fd.get, CanvasRenderingContext2D.prototype, true);
+    const x = document.createElement('canvas').getContext('2d');
+    const w = (f) => { x.font = f; return x.measureText('mmmmmmmmmmlliWW@ 123').width; };
+    x.font = 'bold 20px Arial, sans-serif';
+    ok('font getter shows what the page set', x.font === 'bold 20px Arial, sans-serif', x.font);
+    ok('hidden font measures like a missing one', w('20px Arial') === w('20px "No Such Font 123"'), `${w('20px Arial')} vs ${w('20px "No Such Font 123"')}`);
+    ok('stock font still found', w('20px Georgia') !== w('20px "No Such Font 123"'));
+    x.font = '12px Georgia'; x.save(); x.font = '30px Arial'; x.restore();
+    ok('save/restore keeps the reported font', x.font === '12px Georgia', x.font);
+    x.font = '30px Arial'; x.canvas.width = 10;
+    ok('canvas reset reports the default font', x.font === '10px sans-serif', x.font);
+    const hidden = await new FontFace('t1', 'local("Arial")').load().then(() => 'found', () => 'missing');
+    const stock = await new FontFace('t2', 'local("Georgia")').load().then(() => 'found', () => 'missing');
+    ok('FontFace local(): hidden font missing, stock font found', hidden === 'missing' && stock === 'found', `${hidden}/${stock}`);
+    const off = new OffscreenCanvas(10, 10).getContext('2d');
+    off.font = '20px Arial';
+    ok('OffscreenCanvas font getter', off.font === '20px Arial', off.font);
+  }
+
   // ---- iframe coherence ----
   const f2 = document.createElement('iframe');
   document.body.appendChild(f2);

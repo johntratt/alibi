@@ -12,7 +12,7 @@
     token: 'test-token-0123456789abcdef',
     masterSeed: 'seed-abc',
     modules: { navigator: true, canvas: true, webgl: true, audio: true, rects: true, screen: false,
-      timezone: true, intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false },
+      timezone: true, intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false, fonts: true },
     nav: { userAgent: null, appVersion: null, platform: null, uaData: null,
       hardwareConcurrency: navigator.hardwareConcurrency === 6 ? 12 : 6, deviceMemory: 8,
       languages: ['de-DE', 'de', 'en-US', 'en'], maxTouchPoints: null },
@@ -23,6 +23,8 @@
     webrtc: { mode: 'filter', exitIp: '203.0.113.7' },
     geo: { mode: 'vpn', lat: 35.68, lon: 139.69 },
     media: { labels: 'keep', os: 'windows' },
+    // Arial left out on purpose: it stands in for a font the user installed
+    fonts: { allow: ['times new roman', 'segoe ui', 'courier new', 'georgia'], prefixes: [] },
   };
 </script>
 <script src="../inject.js"></script>

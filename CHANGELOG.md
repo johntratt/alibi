@@ -1,6 +1,83 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
+
+**Highlights:** see what each site checks and what it got back, get a red
+DROP badge (and blocked sites) if the VPN drops, fix broken sites with
+one-click per-site rules, and hide installed fonts.
+
+**New permissions:** `webRequest` (only to notice network errors, so the
+VPN exit is re-checked quickly) and `browsingData` (only when you press
+"New identity here" for a site). Nothing is sent anywhere.
+
+### New
+- **What this site sees**: a consistency check in the popup. It runs inside the current page, a
+  fresh iframe and a worker and compares `Date` and `Intl` timezone, locale, `navigator.language(s)`,
+  the `Accept-Language` header, WebRTC addresses and geolocation with the VPN exit. Each row is
+  green, amber or red, with an overall score and a suggested fix. No network requests, no
+  permission prompts.
+- **Check every site I open** (off by default): runs the consistency check after each page load
+  and shows the result on the toolbar icon for that tab (red count, amber !, green ✓). Hover it
+  for the score and what to change.
+
+- **Offline exit lookup** (default). Alibi only asks an IP echo (Cloudflare, or ipify) for the exit
+  IP; the country comes from a bundled DB-IP Lite database and the timezone and location from the
+  IANA tz database. For countries with several timezones, pick your exit city in Preferences, or
+  choose *Device, online if unsure*. ipwho.is and ipapi.co are now opt-in, and existing installs
+  are switched to the offline lookup.
+
+- **New identity** schedule under Identity: only when you ask, each browser start, every hour,
+  every day, or every page load (canvas, audio and device IDs; page, iframes and workers of one load
+  still agree). Replaces the *New identity each start* switch, existing choice is kept.
+
+- **Safety** tab: save your home connection once, then choose what happens when the exit is home.
+  *Only protect when the VPN is on* keeps Alibi fully native at home. Otherwise a dropped VPN turns
+  the badge red (DROP) and blocks all sites, pauses Alibi, or only warns, with an **Allow** button.
+- Faster exit detection: network-change and proxy errors trigger a re-check within seconds (new
+  `webRequest` permission, used only to observe errors). Tabs still running the old persona after
+  the exit changes get a ↻ badge, or are reloaded in the background if you choose.
+
+- **Tracker counter**: counts canvas read-backs, WebGL sweeps and GPU-name reads, offline audio
+  rendering, font probing and mass navigator/screen reads per page, shows the number of techniques
+  on the toolbar icon, and lists them with what Alibi returned under *What this site sees →
+  Tracking*. A consistency problem from the automatic check takes priority on the icon.
+
+- **Site broken?** helper under *What this site sees*: turns shields off for one site only, either
+  one by one with **Try a fix** (most likely culprit first, reloading the tab) or by hand, with a
+  reset. The main screen shows how many shields are off for the current site.
+
+- **Site presets** in the Broken? tab: bank, maps, delivery, video calls, web app.
+- **Back up, restore and reset** settings (Preferences → Safety): JSON export without the internal
+  secret, identity optional; import validates every value; reset keeps the identity.
+
+- **New identity for one site** (Tracking tab): new per-site patterns and that site's cookies,
+  storage, caches and service workers cleared (new `browsingData` permission, used only then).
+
+- **Manual country**: pick the exit country (and city) yourself; Alibi makes no network requests
+  for the exit at all in this mode.
+
+- **Fonts** shield: only a stock OS install's fonts (plus web fonts) can be found through canvas,
+  `FontFace` `local()` and `queryLocalFonts()`. Off in Brave mode (Brave does this itself).
+- **Locale coverage**: `Intl.DisplayNames` and Temporal's `toLocaleString` follow the persona
+  locale; `Temporal.Instant#toLocaleString` no longer formats in the real timezone (a leak in
+  Chromium 144+). The site check has a new *Temporal clock* row. Language matching now knows
+  148 countries (was 60).
+
+### Development
+- Build tools are now plain Node with no dependencies (`tools/build.js`, `tools/make-icons.js`,
+  `tools/release-notes.js`, `tools/check-manifest.js`); Python is no longer needed. The output is
+  identical (same zip contents, pixel-identical icons).
+- `test/creep-local.html` loaded `inject.js` from a hard-coded port (8766), so on the documented
+  port 8765 it silently ran CreepJS without Alibi. It now uses the page's own server.
+- End-to-end tests (`npm run e2e`): Playwright loads the unpacked extension into Chromium, turns on
+  *Allow User Scripts*, and checks early-load leaks, lie tests, iframe/worker coherence, per-site
+  off, the automatic check and the offline exit lookup. Runs in CI. `ALIBI_BROWSER=<path>` runs it
+  in another Chromium build such as Brave.
+- `npm run geoip` builds `data/geoip.bin` from that month's DB-IP Lite file. CI and every release
+  build it fresh, so the binary isn't kept in git.
+- Unit tests for the pure modules (`npm test`, Node 22+, no dependencies), run in CI.
+- `node tools/serve.js` serves the test pages. New `test/audit.html` runs the consistency check
+  against `inject.js`.
 
 - Project docs: `PRIVACY.md` (what's stored and the only network requests), `SECURITY.md`
   (private leak reporting), `CONTRIBUTING.md` (setup, test pages, stealth rules).

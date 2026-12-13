@@ -43,13 +43,19 @@ away your location (timezone, language, WebRTC, geolocation) follow wherever you
 - Keeps patched functions looking native (`toString`, descriptors, stack traces), in iframes and
   workers too.
 - Stays consistent within a site and changes between sites. You can turn it off per site.
+- Gives you a new identity when you want one: on demand, at each browser start, every hour, every
+  day, or (for canvas, audio and device IDs) on every page load. Hourly and daily rotation pick a
+  new GPU model, core count and patterns too. Per-load rotation keeps each page consistent with its
+  iframes and workers, but a site can see its canvas change when you reload, so use it knowingly.
 - Plays along with Brave: let Brave handle hardware randomization, or switch to Alibi's.
 
 ## Install
 
 It's not in the Chrome Web Store yet, so you load it unpacked (Chrome 120+, Brave or Edge):
 
-1. Grab `alibi-<version>.zip` from [Releases](../../releases) and unzip it (or clone the repo).
+1. Grab `alibi-<version>.zip` from [Releases](../../releases) and unzip it. If you clone the repo
+   instead, run `npm run geoip` once to download the offline geo-IP data (without it Alibi uses the
+   country Cloudflare reports for your IP).
 2. Go to `chrome://extensions` (`brave://extensions` / `edge://extensions`) and turn on
    **Developer mode**.
 3. Click **Load unpacked** and pick the folder with `manifest.json` in it.
@@ -78,14 +84,108 @@ A few things worth knowing:
   at all.
 - Language matching is off by default, since plenty of people use a VPN abroad and keep their
   own language.
-- When you switch servers, Alibi notices on its next check (1, 5, 15 or 60 minutes) or when you
-  hit re-check. Reload your tabs after that. If a check fails while the VPN reconnects, it keeps
+- When you switch servers, Alibi notices within seconds (network errors trigger a re-check), on its
+  next timed check (1, 5, 15 or 60 minutes), or when you hit re-check. Tabs that need a reload get a
+  ↻ on the toolbar icon. If a check fails while the VPN reconnects, it keeps
   the last exit instead of falling back to your real timezone.
 - If your VPN extension has its own timezone feature (Windscribe's *Time Warp*, for example),
   turn it off. They usually only patch `Intl`, which CreepJS notices. Alibi still works with it
   on, but one patch is harder to spot than two.
+- Finding the exit happens mostly on your device. Alibi asks an IP echo (Cloudflare's
+  `cdn-cgi/trace`, or ipify if that fails) for your exit IP, which returns nothing else, then
+  looks up the country in a bundled copy of DB-IP's free database and the timezone in the IANA
+  tz database. If the country has several timezones (US, Canada, Russia, Brazil, Australia…),
+  pick your exit city once under **Preferences → Connection**. If you'd rather have it worked
+  out automatically, choose *Device, online if unsure* (asks ipwho.is only in that case) or one
+  of the online services.
 - DNS and IPv6 leaks are your VPN's problem, not Alibi's. Check them at
   [browserleaks.com/dns](https://browserleaks.com/dns) and [/ip](https://browserleaks.com/ip).
+
+## When a site breaks
+
+Open **What this site sees → Broken?**. **Try a fix** turns off the shield most likely to be the
+problem *for this site only* (service-worker blocking first, then canvas, WebGL, WebRTC, media
+devices, geolocation…) and reloads the tab. Still broken? Press it again for the next one. Each shield
+can also be switched by hand; *Reset this site* puts everything back, and *Turn Alibi off here* is
+the last resort. Everywhere else keeps the full protection. Turning off *Browser details* for a
+site also stops Alibi's language header there; the browser-wide WebRTC policy can't be changed per
+site.
+
+**Kind of site** at the top of the list applies a ready-made set for the whole site:
+
+| Preset | Turned off on that site | Why |
+|---|---|---|
+| Bank or payments | Canvas, WebGL, audio, client rects, screen, browser details, workers, service-worker blocking | The bank sees the same real device every visit, so fewer extra checks. Timezone and language still follow the VPN |
+| Maps | WebGL, canvas, workers, service-worker blocking | Smooth map rendering; location stays near the exit |
+| Delivery or store finder | Geolocation, service-worker blocking | Your real location (when you allow it) for nearby results |
+| Video calls | WebRTC, media devices, audio | Real cameras, microphones and direct connections |
+| Web app | Service-worker blocking, workers | Offline mode and notifications |
+
+## Fonts
+
+The *Fonts* shield makes sites see only the fonts a fresh install of your persona's OS has, plus
+their own web fonts, so the extra fonts you installed (Office, Adobe, design tools) don't single
+you out. It covers canvas text, `FontFace` with `local()` sources and the Local Font Access API.
+Text measured in the page layout itself still uses your real fonts: hiding them there would change
+how every page looks. Brave already limits fonts on its own, so in Brave mode the shield is left to
+Brave. If a design tool can't find your fonts, turn *Fonts* off for that site (Broken? tab).
+
+## Picking the country yourself
+
+**Preferences → Connection → Find exit location → I'll pick the country** skips exit detection
+entirely: no IP echo, no lookups. Choose the country (and the city, for countries with several
+timezones) and Alibi matches timezone, language and location to it. Without an IP, two things
+can't work in this mode: VPN-drop detection, and WebRTC's "only show the exit IP" filter, which then
+hides every public address instead.
+
+## A new identity for one site
+
+**What this site sees → Tracking → New identity here** gives just that site a fresh start: new
+canvas, WebGL and audio patterns there, and its cookies, storage, caches and service workers
+cleared (so you'll be signed out). Its open tabs reload. Other sites keep the identity they know.
+The persona itself (GPU, cores, timezone, language) stays the same, because it has to match your
+VPN exit and your real hardware class everywhere.
+
+## Backing up settings
+
+**Preferences → Safety → Back up, restore or reset** opens a page where you can save your settings
+to a JSON file, load one, or reset everything to the defaults. The file is made in the browser and
+never uploaded. Alibi's internal secret is never in it, and your identity and home connection are
+only included if you tick the box (meant for moving to a new browser: two browsers sharing an
+identity look like one device). Importing checks every value against the current settings and
+ignores anything unknown. Reset keeps your identity and home connection.
+
+## Which sites are fingerprinting you
+
+Alibi counts what each page reads to fingerprint you and shows the number of techniques on the
+toolbar icon in purple: canvas images read back, a sweep of WebGL details or the GPU name, audio
+rendered offline, many fonts measured, mass reads of browser/device and screen details. **What this
+site sees → Tracking** lists each one with what the site asked for and what Alibi gave it (the
+per-site canvas pattern, the persona's GPU and core count…). Normal use doesn't count: a site has to
+read canvas pixels back, or ask for the GPU name, or test ten fonts, before it shows up.
+
+The counting happens in the page and never leaves it: the popup reads it with a secret only the
+extension knows. Turn it off with the *Tracker counter* shield or the switch in the Tracking tab.
+
+## When the VPN drops, or isn't needed
+
+Under **Preferences → Safety**, turn your VPN off once and press **Save current**. Alibi now knows
+your home connection (by country, or by exact IP if your VPN server is in your home country) and
+can tell three situations apart:
+
+- **On the VPN**: everything is matched to the exit, as usual.
+- **Home, on purpose**: with *Only protect when the VPN is on*, Alibi stays completely off at
+  home, so sites see one consistent real you, and switches back on as soon as the exit changes.
+- **Home, but the VPN should be on** (it dropped): the badge turns red (**DROP**) and, depending on
+  *If the VPN drops*, Alibi blocks all sites, pauses itself, or only warns. Blocked pages show
+  Chrome's "blocked by an extension" error. Press **Allow** in the popup to carry on without the VPN
+  until the exit changes. Connections a page already has open (WebSockets) aren't cut.
+
+Alibi doesn't only wait for its timer: when requests fail with network-change or proxy errors (what
+happens when a VPN connects or drops), it re-checks the exit within seconds. When the exit really
+changes, tabs that are still running the old persona get a **↻** on the toolbar icon, or, with
+*Open tabs → Reload in background*, get reloaded if you're not looking at them. Pages are never
+changed live, because a clock that jumps mid-page is a giveaway.
 
 ## Brave
 
@@ -110,7 +210,36 @@ hide that.
 
 ## Checking it works
 
-Turn off other fingerprinting extensions first and reload after changing settings.
+The quickest check is built in: open the popup, tap **What this site sees** and run the check.
+It runs inside the current page, a fresh iframe and a worker, the same way a site's scripts
+would, and compares what they report with your VPN exit:
+
+| Row | Green when |
+|---|---|
+| Date timezone | `Date` offsets in winter and summer match the exit's timezone |
+| Intl timezone | `Intl.DateTimeFormat` reports the exit's timezone |
+| Iframe / Worker | They report the same timezone, languages and locale as the page |
+| Accept-Language header | The header Alibi sends lists the same languages as `navigator.languages` |
+| Intl locale | Dates and numbers are formatted in the same language as `navigator.language` |
+| Language vs exit country | The language's region is the exit country (amber if not: normal for travellers) |
+| WebRTC | Only hidden (mDNS) addresses or the exit IP, no local or real IP |
+| Geolocation | Blocked, or within 300 km of the exit (only checked when the site already has permission) |
+
+Every red or amber row says what to change to fix it.
+
+To have this run on its own, set **Check every site I open** (in the same screen) to *Show
+problems* or *Show always*. After each page loads, Alibi runs the check (WebRTC aside, which is the
+same everywhere) and marks the toolbar icon for that tab: a red number for mismatches, an amber
+**!** for minor issues, a green **✓** when everything matches (*Show always* only). Hover the icon
+for the score and the first thing to fix, or open the popup for the full list. No system
+notifications. It's off by default, because a site could notice it: the check adds an iframe and a
+worker to the page for a moment.
+
+The score counts green as 1, amber as ½ and red as 0. The check makes no network requests (WebRTC is
+gathered without a STUN server) and never triggers a permission prompt.
+
+For a second opinion, use the public test sites. Turn off other fingerprinting extensions first
+and reload after changing settings.
 
 - [CreepJS](https://abrahamjuliot.github.io/creepjs/): no lies, 0% stealth, timezone matches the
   VPN, and the Worker section matches the page. Canvas shouldn't show "rgba noise". The audio
@@ -123,6 +252,19 @@ Turn off other fingerprinting extensions first and reload after changing setting
 There's also a local test page (61 checks) and a few others. See
 [CONTRIBUTING.md](CONTRIBUTING.md#testing). The reasoning behind all of this is in
 [RESEARCH.md](RESEARCH.md).
+
+### Latest results
+
+Brave (Chromium 156) on Windows 11, with a VPN browser extension:
+
+| Test | Result |
+|---|---|
+| Unit tests (`npm test`) | 49/49 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 17/17 pass |
+| Lie and coherence harness (`test/harness.html`) | 74/74 pass |
+| Site check on its own test page (`test/audit.html`) | 100/100 |
+| CreepJS (pinned copy, Alibi on) | no lies, 0% stealth, timezone and workers match |
+| Fonts shield vs CreepJS font probe | same result as a stock Windows install |
 
 ## What it can't do
 
@@ -139,9 +281,10 @@ Alibi makes you harder to track. It doesn't make you anonymous.
 
 ## Privacy
 
-No analytics, no account, no server. The only requests Alibi makes are geo-IP lookups to
-ipwho.is (or ipapi.co if that fails) to find your VPN exit, and only when you've picked a VPN.
-Everything else stays in local storage. Full details in [PRIVACY.md](PRIVACY.md).
+No analytics, no account, no server. The only request Alibi makes is asking an IP echo for your
+exit IP (Cloudflare, or ipify as a backup), and only when you've picked a VPN. The location is
+looked up on your device. ipwho.is and ipapi.co are only contacted if you choose them. Everything
+else stays in local storage. Full details in [PRIVACY.md](PRIVACY.md).
 
 If you find a way for a site to see through Alibi, please report it privately. See
 [SECURITY.md](SECURITY.md).
@@ -165,3 +308,8 @@ Lots learned from [CreepJS](https://github.com/abrahamjuliot/creepjs),
 ## License
 
 [MIT](LICENSE)
+
+IP geolocation data: [IP Geolocation by DB-IP](https://db-ip.com), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Release builds include that month's
+*IP to Country Lite* file (`data/geoip.bin`, converted by `tools/update-geoip.js`). Timezone
+locations come from the [IANA tz database](https://www.iana.org/time-zones) (public domain).

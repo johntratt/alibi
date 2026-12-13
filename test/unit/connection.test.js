@@ -1,0 +1,55 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { connectionState, isHome } from '../../lib/connection.js';
+
+const home = { ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 };
+const settings = (over = {}) => ({
+  vpn: { type: 'system' },
+  home,
+  connection: { homeMatch: 'country', auto: false, onDrop: 'block' },
+  ...over,
+  ...(over.connection ? { connection: { homeMatch: 'country', auto: false, onDrop: 'block', ...over.connection } } : {}),
+});
+const vpnExit = { ip: '185.94.192.217', countryCode: 'BG' };
+const homeExit = { ip: '198.51.100.9', countryCode: 'GR' };
+
+test('isHome by country or by IP', () => {
+  assert.equal(isHome(homeExit, home), true);
+  assert.equal(isHome(vpnExit, home), false);
+  assert.equal(isHome({ ip: '203.0.113.1', countryCode: 'GR' }, home, 'country'), true);
+  assert.equal(isHome({ ip: '203.0.113.1', countryCode: 'GR' }, home, 'ip'), false, 'VPN server in the home country');
+  assert.equal(isHome(homeExit, null), false);
+});
+
+test('no home saved or no VPN: nothing changes', () => {
+  assert.deepEqual(connectionState(settings({ home: { ip: '', countryCode: '' } }), homeExit), { state: 'off', spoof: true, dropped: false, block: false });
+  assert.equal(connectionState(settings({ vpn: { type: 'none' } }), homeExit).dropped, false);
+});
+
+test('on the VPN: protect', () => {
+  assert.deepEqual(connectionState(settings(), vpnExit), { state: 'vpn', spoof: true, dropped: false, block: false });
+});
+
+test('auto mode at home: fully native, never "dropped"', () => {
+  const r = connectionState(settings({ connection: { auto: true } }), homeExit);
+  assert.deepEqual(r, { state: 'home', spoof: false, dropped: false, block: false });
+});
+
+test('VPN dropped: block, pause or only warn', () => {
+  assert.deepEqual(connectionState(settings(), homeExit), { state: 'home', spoof: true, dropped: true, block: true });
+  assert.deepEqual(connectionState(settings({ connection: { onDrop: 'pause' } }), homeExit), { state: 'home', spoof: false, dropped: true, block: false });
+  assert.deepEqual(connectionState(settings({ connection: { onDrop: 'alert' } }), homeExit), { state: 'home', spoof: true, dropped: true, block: false });
+});
+
+test('"Allow" lifts the block but keeps the warning', () => {
+  assert.deepEqual(connectionState(settings(), homeExit, true), { state: 'home', spoof: true, dropped: true, block: false });
+});
+
+test('unknown exit (lookup not done yet): keep protecting, never block', () => {
+  assert.equal(connectionState(settings(), null).block, false);
+});
+
+test('manual country: no IP to compare, so never "home" or "dropped"', () => {
+  const geo = { ip: '', countryCode: 'GR', provider: 'manual' };
+  assert.deepEqual(connectionState(settings(), geo), { state: 'unknown', spoof: true, dropped: false, block: false });
+});

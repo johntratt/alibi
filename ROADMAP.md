@@ -7,7 +7,7 @@ depending on what testing turns up.
 |---|---|---|
 | 1.3.0 | Dec 2026 (out) | First public release |
 | 1.3.1 | Dec 2026 | Test on Chrome, Edge, macOS, Linux and fix what breaks |
-| 1.4.0 | Jan 2027 | Font hiding, first-run setup, site rules |
+| 1.4.0 | Dec 2026 (out) | Site checks, VPN-drop protection, site rules, font hiding |
 | 1.5.0 | Feb/Mar 2027 | Automated tests in CI, more consistency checks |
 | 1.6.0 | Q2 2027 | Firefox version |
 | 2.0.0 | Q3 2027 | Chrome Web Store / Edge / Firefox listings, translations |
@@ -56,14 +56,14 @@ So far I've only tested properly on Brave 158 on Windows 11, with a VPN browser 
 
 ## 1.4.0: fonts, setup, site rules
 
-- [ ] Hide fonts that a stock install wouldn't have, through `FontFace`, `document.fonts.check()`
+- [x] Hide fonts that a stock install wouldn't have, through `FontFace`, `document.fonts.check()`
   and `queryLocalFonts()`. Needs a baseline list per OS (Windows 10/11, macOS 14/15, common
   Linux distros). Sites that measure text in the layout will still see real fonts, so this
   needs to be documented honestly.
 - [ ] First-run setup in the popup: turn on User Scripts, pick your VPN type, check the exit
-- [ ] A page listing the sites where Alibi is off, with search and remove. Maybe a per-site
-  "keep my real timezone" for banking and calendar sites
-- [ ] Export / import settings, and a reset button
+- [ ] A page listing the sites where Alibi is off, with search and remove
+- [x] Per-site rules ("Site broken?"), including "keep my real timezone", and presets
+- [x] Export / import settings, and a reset button
 - [ ] Warn when a site already had a service worker from before Alibi was installed (those keep
   real values until they're removed)
 - [ ] Maybe: a keyboard shortcut to toggle Alibi on the current site

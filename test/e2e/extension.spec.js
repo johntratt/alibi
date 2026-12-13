@@ -1,0 +1,347 @@
+// CreepJS-style checks against the real extension: injection timing, lies, iframe/worker
+// coherence, and the background features (consistency check, offline exit lookup).
+import { test, expect, ORIGIN } from './fixtures.js';
+import { auditProbe, tzOffset } from '../../lib/audit.js';
+
+const PAGE = `${ORIGIN}/test/e2e/page.html`;
+const JAN = Date.UTC(2026, 0, 15, 12);
+const realTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const TZ = realTz === 'America/New_York' ? 'Asia/Tokyo' : 'America/New_York';
+const LANGS = 'de-DE, de, en-US, en';
+
+async function spoofTimezone(alibi) {
+  await alibi.set({ vpn: { type: 'none' }, persona: { timezone: TZ, languages: LANGS }, modules: { intl: true } });
+}
+
+test('injects in User Scripts mode', async ({ alibi }) => {
+  const { status } = await alibi.state();
+  expect(status.mode).toBe('userScripts');
+  expect(status.errors).toEqual([]);
+});
+
+test('no early-load leak: the first page script already sees the persona', async ({ alibi, context }) => {
+  await spoofTimezone(alibi);
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const early = await page.evaluate(() => window.__early__);
+  expect(early.tz).toBe(TZ);
+  expect(early.offset).toBe(tzOffset(TZ, JAN));
+  expect(early.langs).toBe('de-DE,de,en-US,en');
+});
+
+test('page, iframe and worker agree (consistency probe)', async ({ alibi, context }) => {
+  await spoofTimezone(alibi);
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const p = await page.evaluate(auditProbe);
+  for (const realm of [p.page, p.iframe, p.worker]) {
+    expect(realm.intlTz).toBe(TZ);
+    expect(realm.jan).toBe(tzOffset(TZ, p.jan));
+    expect(realm.jul).toBe(tzOffset(TZ, p.jul));
+    expect(realm.langs).toEqual(['de-DE', 'de', 'en-US', 'en']);
+  }
+  expect(p.webrtc.addrs.every((a) => a.endsWith('.local'))).toBe(true);
+});
+
+test('hooked functions pass CreepJS lie tests', async ({ alibi, context }) => {
+  await spoofTimezone(alibi);
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const fails = await page.evaluate(() => {
+    const out = [];
+    const f = document.createElement('iframe');
+    document.body.append(f);
+    const pToString = f.contentWindow.Function.prototype.toString;
+    const g = (o, k) => Object.getOwnPropertyDescriptor(o, k).get;
+    const fns = {
+      'Function.prototype.toString': Function.prototype.toString,
+      'Date.prototype.getTimezoneOffset': Date.prototype.getTimezoneOffset,
+      'Intl.DateTimeFormat': Intl.DateTimeFormat,
+      'Navigator.languages': g(Navigator.prototype, 'languages'),
+      'HTMLCanvasElement.toDataURL': HTMLCanvasElement.prototype.toDataURL,
+    };
+    for (const [name, fn] of Object.entries(fns)) {
+      const src = pToString.call(fn);
+      if (!/\{\s*\[native code\]\s*\}$/.test(src)) out.push(`${name}: toString ${src.slice(0, 40)}`);
+      if (Function.prototype.toString.call(fn) !== src) out.push(`${name}: toString differs across realms`);
+      if (name !== 'Intl.DateTimeFormat' && 'prototype' in fn) out.push(`${name}: has prototype`);
+      try {
+        Object.create(fn).toString();
+        out.push(`${name}: Object.create toString did not throw`);
+      } catch (e) {
+        if (String(e.stack).includes('alibi')) out.push(`${name}: stack mentions alibi`);
+      }
+    }
+    try {
+      Date.prototype.getTimezoneOffset.call({});
+    } catch (e) {
+      if (!(e instanceof TypeError)) out.push('getTimezoneOffset: wrong error type');
+      if (String(e.stack).includes('alibi')) out.push('getTimezoneOffset: stack mentions alibi');
+    }
+    return out;
+  });
+  expect(fails).toEqual([]);
+});
+
+test('turning a site off leaves it fully native', async ({ alibi, context }) => {
+  await spoofTimezone(alibi);
+  await alibi.call({ type: 'toggleSite', site: 'localhost' });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  expect((await page.evaluate(() => window.__early__)).tz).toBe(realTz);
+});
+
+test('automatic check stores a result for each site', async ({ alibi, context }) => {
+  await spoofTimezone(alibi);
+  await alibi.set({ autoCheck: { mode: 'always' } });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  await expect.poll(async () => ((await alibi.session('checks')) || {}).localhost, { timeout: 10_000 }).toBeTruthy();
+  const r = (await alibi.session('checks')).localhost;
+  const date = r.rows.find((x) => x.id === 'date');
+  expect(date.status).toBe('ok');
+  expect(r.rows.find((x) => x.id === 'worker').status).toBe('ok');
+  // the result is shown on the toolbar icon for that tab, not as a system notification
+  const badge = await alibi.worker.evaluate(async (url) => {
+    const [t] = await chrome.tabs.query({ url });
+    return { text: await chrome.action.getBadgeText({ tabId: t.id }), title: await chrome.action.getTitle({ tabId: t.id }) };
+  }, PAGE);
+  expect(badge.text).toBe('✓');
+  expect(badge.title).toMatch(/localhost: 100\/100/);
+});
+
+test('offline exit lookup (network)', async ({ alibi }) => {
+  test.skip(!!process.env.ALIBI_OFFLINE, 'needs network');
+  await alibi.set({ vpn: { type: 'system' } });
+  const r = await alibi.call({ type: 'refreshGeo' });
+  expect(r.error).toBeUndefined();
+  expect(r.geo.provider).toBe('offline');
+  expect(r.geo.countryCode).toMatch(/^[A-Z]{2}$/);
+  expect(() => new Intl.DateTimeFormat('en', { timeZone: r.geo.timezone })).not.toThrow();
+});
+
+// Canvas hash as a page reads it, plus the same drawing in a same-origin iframe and a worker.
+async function canvasHashes(page) {
+  return page.evaluate(async () => {
+    const draw = (doc) => {
+      const c = doc.createElement('canvas');
+      c.width = 220;
+      c.height = 40;
+      const x = c.getContext('2d');
+      x.font = '18px Arial';
+      x.fillStyle = '#f60';
+      x.fillText('Alibi rotation 😃', 4, 26);
+      return c.toDataURL();
+    };
+    const f = document.createElement('iframe');
+    document.body.append(f);
+    const src = `const c=new OffscreenCanvas(220,40);const x=c.getContext('2d');x.font='18px Arial';x.fillStyle='#f60';
+      x.fillText('Alibi rotation 😃',4,26);c.convertToBlob().then(b=>b.arrayBuffer()).then(a=>postMessage(new Uint8Array(a).join()))`;
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    const worker = await new Promise((r) => { w.onmessage = (e) => r(e.data); });
+    return { page: draw(document), iframe: draw(f.contentDocument), worker };
+  });
+}
+
+test('rotation: stable by default, new canvas on every load with "every page load"', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, modules: { canvas: true }, seed: { rotate: 'never' } });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const a = await canvasHashes(page);
+  await page.reload();
+  const b = await canvasHashes(page);
+  expect(a.page).toBe(a.iframe);
+  expect(b.page).toBe(a.page);
+  expect(b.worker).toBe(a.worker);
+
+  await alibi.set({ seed: { rotate: 'load' } });
+  await page.reload();
+  const c = await canvasHashes(page);
+  await page.reload();
+  const d = await canvasHashes(page);
+  expect(c.page).toBe(c.iframe); // one load is internally consistent
+  expect(c.page).not.toBe(d.page); // but each load is new
+  expect(c.worker).not.toBe(d.worker);
+});
+
+test('rotation schedule sets an alarm, and per-site salt changes only that site', async ({ alibi, context }) => {
+  await alibi.set({ seed: { rotate: 'hour' } });
+  await expect.poll(() => alibi.worker.evaluate(() => chrome.alarms.get('alibi-rotate').then((a) => a && a.periodInMinutes))).toBe(60);
+  await alibi.set({ seed: { rotate: 'never' } });
+  await expect.poll(() => alibi.worker.evaluate(() => chrome.alarms.get('alibi-rotate').then((a) => !!a))).toBe(false);
+
+  await alibi.set({ deferToBrave: false, modules: { canvas: true } });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const before = await canvasHashes(page);
+  await alibi.set({ siteSalts: { localhost: 'fresh' } });
+  await page.reload();
+  const after = await canvasHashes(page);
+  expect(after.page).not.toBe(before.page);
+  await alibi.set({ siteSalts: { localhost: '' } });
+  await page.reload();
+  expect((await canvasHashes(page)).page).toBe(before.page);
+});
+
+// "Home" = the connection the tests run on. Needs network for the IP echo.
+async function saveCurrentAsHome(alibi, connection) {
+  await alibi.set({ vpn: { type: 'system' }, persona: { timezone: TZ }, connection });
+  await alibi.call({ type: 'saveHome' });
+  await alibi.worker.evaluate(() => chrome.storage.session.remove('dropOverride'));
+  return alibi.call({ type: 'refreshGeo' });
+}
+
+test('auto on/off: at home Alibi stays fully native', async ({ alibi, context }) => {
+  test.skip(!!process.env.ALIBI_OFFLINE, 'needs network');
+  await saveCurrentAsHome(alibi, { auto: true });
+  const { status } = await alibi.state();
+  expect(status.mode).toBe('home');
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  expect((await page.evaluate(() => window.__early__)).tz).toBe(realTz);
+});
+
+test('VPN drop: sites are blocked until "Allow", the badge says DROP', async ({ alibi, context }) => {
+  test.skip(!!process.env.ALIBI_OFFLINE, 'needs network');
+  await saveCurrentAsHome(alibi, { auto: false, onDrop: 'block' });
+  const { status } = await alibi.state();
+  expect(status.connection.dropped).toBe(true);
+  expect(await alibi.worker.evaluate(() => chrome.action.getBadgeText({}))).toBe('DROP');
+  const page = await context.newPage();
+  const err = await page.goto(PAGE).then(() => null, (e) => e.message);
+  expect(err).toMatch(/ERR_BLOCKED_BY_CLIENT/);
+
+  await alibi.call({ type: 'allowWithoutVpn' });
+  const again = await context.newPage();
+  await again.goto(PAGE);
+  expect(await again.evaluate(() => document.title)).toBe('Alibi e2e page');
+});
+
+test('exit change marks tabs that still run the old persona', async ({ alibi, context }) => {
+  await spoofTimezone(alibi);
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  // simulate the exit moving: bump the generation and re-sync like refreshGeo does
+  const badge = await alibi.worker.evaluate(async (url) => {
+    const { gen = 0 } = await chrome.storage.session.get('gen');
+    await chrome.storage.session.set({ gen: gen + 1 });
+    const [t] = await chrome.tabs.query({ url });
+    await globalThis.alibi.resyncTabs(await globalThis.alibi.getSettings());
+    return chrome.action.getBadgeText({ tabId: t.id });
+  }, PAGE);
+  expect(badge).toBe('↻');
+  await page.reload();
+  await expect.poll(() => alibi.worker.evaluate(async (url) => {
+    const [t] = await chrome.tabs.query({ url });
+    return chrome.action.getBadgeText({ tabId: t.id });
+  }, PAGE)).not.toBe('↻');
+});
+
+test('tracker counter: badge shows the techniques a site used, popup data says what it got', async ({ alibi, context }) => {
+  await alibi.set({ modules: { detect: true }, tracking: { badge: true }, autoCheck: { mode: 'off' } });
+  const page = await context.newPage();
+  await page.goto(`${ORIGIN}/test/e2e/fingerprinter.html`);
+  await expect(page).toHaveTitle('fingerprinted');
+  const url = `${ORIGIN}/test/e2e/fingerprinter.html`;
+  await expect.poll(() => alibi.worker.evaluate(async (u) => {
+    const [t] = await chrome.tabs.query({ url: u });
+    return chrome.action.getBadgeText({ tabId: t.id });
+  }, url), { timeout: 15_000 }).toBe('5'); // canvas, webgl, audio, navigator, screen
+  const counters = await alibi.worker.evaluate(async (u) => {
+    const [t] = await chrome.tabs.query({ url: u });
+    const { token } = (await chrome.storage.local.get('settings')).settings;
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', args: [token],
+      func: (tk) => JSON.parse(JSON.stringify(Function.prototype.toString.call(undefined, tk).counters)) });
+    return r.result;
+  }, url);
+  expect(counters.webgl.ret.UNMASKED_RENDERER).toBeTruthy();
+  expect(Number(counters.navigator.ret.hardwareConcurrency)).toBeGreaterThan(0);
+  // the page itself can't get at the counters without the token
+  expect(await page.evaluate(() => { try { return typeof Function.prototype.toString.call(undefined, 'guess'); } catch (e) { return e.constructor.name; } })).toBe('TypeError');
+});
+
+test('site broken? a shield turned off for one site stays on everywhere else', async ({ alibi, context }) => {
+  await spoofTimezone(alibi);
+  await alibi.call({ type: 'setSiteRule', site: 'localhost', module: 'timezone', on: false });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  expect((await page.evaluate(() => window.__early__)).tz).toBe(realTz);
+  // the same page on another host (127.0.0.1) is still spoofed
+  await page.goto(PAGE.replace('localhost', '127.0.0.1'));
+  expect((await page.evaluate(() => window.__early__)).tz).toBe(TZ);
+  // "Reset this site" brings the shield back
+  await alibi.call({ type: 'clearSiteRules', site: 'localhost' });
+  await page.goto(PAGE);
+  expect((await page.evaluate(() => window.__early__)).tz).toBe(TZ);
+});
+
+test('presets, backup page: export, import into a changed setup, reset', async ({ alibi, context, extensionId }) => {
+  await alibi.call({ type: 'setSiteRules', site: 'maps.example', rule: { webgl: false, canvas: false } });
+  await alibi.set({ modules: { audio: true }, excludedSites: ['off.example'] });
+  const before = (await alibi.state()).settings;
+
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/backup.html`);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
+  const file = await download.path();
+  const text = (await import('node:fs')).readFileSync(file, 'utf8');
+  expect(text).not.toContain(before.token);
+  expect(text).not.toContain(before.masterSeed);
+
+  // reset (two clicks), then import the file back
+  await page.click('#reset');
+  await page.click('#reset');
+  await expect(page.locator('#msg')).toContainText('reset');
+  let s = (await alibi.state()).settings;
+  expect(s.siteRules).toEqual({});
+  expect(s.modules.audio).toBe(false);
+  expect(s.masterSeed).toBe(before.masterSeed); // identity survives a reset
+
+  await page.setInputFiles('#file', file);
+  await expect(page.locator('#msg')).toContainText('Imported');
+  s = (await alibi.state()).settings;
+  expect(s.siteRules).toEqual({ 'maps.example': { webgl: false, canvas: false } });
+  expect(s.modules.audio).toBe(true);
+  expect(s.excludedSites).toContain('off.example');
+  expect(s.token).toBe(before.token);
+
+  // a website can't send these messages
+  const web = await context.newPage();
+  await web.goto(PAGE);
+  expect(await web.evaluate(() => typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage)).toBe(true);
+});
+
+test('new identity for one site: new canvas there, its cookies and storage gone, other sites untouched', async ({ alibi, context }) => {
+  await alibi.set({ modules: { canvas: true }, deferToBrave: false, seed: { rotate: 'never' } });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const before = await canvasHashes(page);
+  await page.evaluate(() => { document.cookie = 'track=1; max-age=3600'; localStorage.setItem('track', '1'); });
+  const other = await context.newPage();
+  await other.goto(PAGE.replace('localhost', '127.0.0.1'));
+  const otherBefore = await canvasHashes(other);
+
+  const r = await alibi.call({ type: 'newSiteIdentity', site: 'localhost' });
+  expect(r.reloaded).toBeGreaterThan(0);
+  await page.waitForLoadState('load');
+  await page.goto(PAGE);
+  expect(await page.evaluate(() => [document.cookie, localStorage.getItem('track')])).toEqual(['', null]);
+  const after = await canvasHashes(page);
+  expect(after.page).not.toBe(before.page);
+  expect(after.iframe).toBe(after.page);
+
+  await other.reload();
+  expect((await canvasHashes(other)).page).toBe(otherBefore.page);
+});
+
+test('manual country: the exit is what you pick, without any lookup', async ({ alibi, context }) => {
+  const cc = realTz === 'Asia/Tokyo' ? 'BR' : 'JP';
+  const tz = cc === 'JP' ? 'Asia/Tokyo' : 'America/Sao_Paulo';
+  await alibi.set({ vpn: { type: 'system', provider: 'manual', manualCountry: cc, syncTimezone: true }, persona: { timezone: '' } });
+  const { geo } = await alibi.call({ type: 'refreshGeo' });
+  expect(geo).toMatchObject({ provider: 'manual', countryCode: cc, timezone: tz, ip: '' });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  expect((await page.evaluate(() => window.__early__)).tz).toBe(tz);
+  expect((await alibi.state()).status.connection.dropped).toBe(false);
+});

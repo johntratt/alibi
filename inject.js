@@ -33,6 +33,8 @@
   const FnCall = Function.prototype.call;
   const uncurry = (f) => rApply(FnBind, FnCall, [f]);
   const OUR_TOSTRING = Function.prototype.toString; // native, captured before any hook
+  const cryptoObj = typeof crypto !== 'undefined' ? crypto : null;
+  const getRandomValues = cryptoObj && cryptoObj.getRandomValues;
 
   const wmGet = uncurry(WeakMap.prototype.get);
   const wmSet = uncurry(WeakMap.prototype.set);
@@ -49,6 +51,7 @@
   const strToLower = uncurry(String.prototype.toLowerCase);
   const strPad = uncurry(String.prototype.padStart);
   const strCharCodeAt = uncurry(String.prototype.charCodeAt);
+  const strTrim = uncurry(String.prototype.trim);
   const arrJoin = uncurry(Array.prototype.join);
   const arrPush = uncurry(Array.prototype.push);
   const reExec = uncurry(RegExp.prototype.exec);
@@ -168,7 +171,7 @@
 
     const api = ctx.api || makeApi(cfg.token);
     const registry = api.registries[0];
-    const M = cfg.modules || {};
+    let M = cfg.modules || {};
     const isWorker = typeof G.document === 'undefined';
 
     // ---------- per-site seed ----------
@@ -185,7 +188,24 @@
         }
       }
     }
-    const SEED = hashStr(cfg.masterSeed + '|' + site);
+    // Per-site seed. A per-site salt gives one site a new identity (P10). 'load' rotation adds a
+    // random salt once per page instance: same-origin frames share this cfg object and workers
+    // inherit it, so a page stays internally consistent while every load gets a new pattern.
+    if (cfg.rotate === 'load' && !cfg.loadSalt && getRandomValues) {
+      const r = new Uint32Array(2);
+      rApply(getRandomValues, cryptoObj, [r]);
+      cfg.loadSalt = r[0].toString(36) + r[1].toString(36);
+    }
+    const siteSalt = cfg.siteSalts ? cfg.siteSalts[site] : undefined;
+    // "Site broken?" rules: shields turned off for this site only (values are always false).
+    const siteRule = cfg.siteRules ? cfg.siteRules[site] : undefined;
+    if (siteRule) {
+      const m = ObjCreate(null);
+      for (const k in M) m[k] = M[k];
+      for (const k in siteRule) if (siteRule[k] === false) m[k] = false;
+      M = m;
+    }
+    const SEED = hashStr(cfg.masterSeed + '|' + site + (siteSalt ? '|' + siteSalt : '') + (cfg.loadSalt ? '|' + cfg.loadSalt : ''));
 
     // ---------- realm-native helpers ----------
     const realmToString = FP.toString;
@@ -194,6 +214,12 @@
     const realmFreeze = G.Object.freeze;
 
     function nativeSrc(fn) {
+      // A function we already wrapped (hooks can stack): report the original native source.
+      const regs = api.registries;
+      for (let i = 0; i < regs.length; i++) {
+        const s = wmGet(regs[i], fn);
+        if (s !== undefined) return s;
+      }
       return rApply(realmToString, fn, []);
     }
     function finalize(wrapper, orig) {
@@ -1020,7 +1046,7 @@
         });
       }
       const I = G.Intl;
-      const names = ['DateTimeFormat', 'NumberFormat', 'Collator', 'PluralRules', 'RelativeTimeFormat', 'ListFormat', 'Segmenter', 'DurationFormat'];
+      const names = ['DateTimeFormat', 'NumberFormat', 'Collator', 'PluralRules', 'RelativeTimeFormat', 'ListFormat', 'Segmenter', 'DurationFormat', 'DisplayNames'];
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
         const useTz = !!T && name === 'DateTimeFormat';
@@ -1035,6 +1061,18 @@
           construct: (t, args, nt) => rConstruct(t, mapArgs(args), nt),
           apply: (t, self, args) => rApply(t, self, mapArgs(args)),
         });
+      }
+      // Temporal objects format like Intl: default locale, and Instant also the default timezone
+      // (ZonedDateTime carries its own zone and throws on a timeZone option; Plain* ignore it).
+      const TP = G.Temporal;
+      if (TP) {
+        for (const k of ['Instant', 'ZonedDateTime', 'PlainDateTime', 'PlainDate', 'PlainTime', 'PlainYearMonth', 'PlainMonthDay', 'Duration']) {
+          const P = TP[k] && TP[k].prototype;
+          const zoneArg = k === 'Instant' && !!T;
+          if (!P || typeof P.toLocaleString !== 'function' || (!L && !zoneArg)) continue;
+          hookMethod(P, 'toLocaleString', (self, args, orig) =>
+            rApply(orig, self, [args[0] === undefined && L ? L : args[0], zoneArg ? withTz(args[1]) : args[1]]));
+        }
       }
       if (L) {
         hookMethod(G.Number.prototype, 'toLocaleString', (self, args, orig) =>
@@ -1316,6 +1354,148 @@
     }
 
     // ==================================================================
+    // 15. Fonts — only a stock install's fonts (plus the page's web fonts) can be found
+    // ==================================================================
+    // Covers canvas text (the font setter), FontFace local() sources and queryLocalFonts().
+    // Text measured in the page layout still uses real fonts: hiding them there would change how
+    // every page looks.
+    const FC = cfg.fonts;
+    if (M.fonts && FC && FC.allow) {
+      const allowSet = ObjCreate(null);
+      for (let i = 0; i < FC.allow.length; i++) allowSet[FC.allow[i]] = 1;
+      const prefixes = FC.prefixes || [];
+      const GENERIC = ObjCreate(null);
+      for (const g of ['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif',
+        'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong', '-apple-system', 'blinkmacsystemfont', 'inherit', 'initial']) GENERIC[g] = 1;
+      // "Segoe UI Semibold", "Sitka Text": a stock family plus style words
+      const STYLE = ObjCreate(null);
+      for (const w of ['thin', 'hairline', 'extralight', 'ultralight', 'light', 'semilight', 'regular', 'normal', 'book', 'medium',
+        'semibold', 'demibold', 'demi', 'bold', 'extrabold', 'ultrabold', 'heavy', 'black', 'italic', 'oblique', 'narrow',
+        'condensed', 'semicondensed', 'extended', 'small', 'text', 'subheading', 'heading', 'display', 'banner', 'variable',
+        'caption', 'mono', 'ui']) STYLE[w] = 1;
+      const MISSING = '"alibi-missing-font"';
+      const FFS = G.FontFaceSet && G.FontFaceSet.prototype;
+      const ffsForEach = FFS && FFS.forEach;
+      const familyGet = G.FontFace && rGOPD(G.FontFace.prototype, 'family');
+      const fontSet = isWorker ? G.fonts : G.document && G.document.fonts;
+      const unquote = (s) => {
+        s = strTrim(s);
+        const c = strSlice(s, 0, 1);
+        return (c === '"' || c === "'") && strSlice(s, -1) === c ? strSlice(s, 1, -1) : s;
+      };
+      const webFont = (name) => {
+        if (!fontSet || !ffsForEach || !familyGet) return false;
+        let hit = false;
+        try {
+          rApply(ffsForEach, fontSet, [(ff) => {
+            if (!hit && strToLower(unquote(rApply(familyGet.get, ff, []))) === name) hit = true;
+          }]);
+        } catch (_) { /* ignore */ }
+        return hit;
+      };
+      const fontAllowed = (raw) => {
+        const name = strToLower(unquote(raw));
+        if (!name || GENERIC[name] || allowSet[name]) return true;
+        for (let i = 0; i < prefixes.length; i++) if (strSlice(name, 0, prefixes[i].length) === prefixes[i]) return true;
+        const parts = strSplit(name, ' ');
+        while (parts.length > 1 && STYLE[parts[parts.length - 1]]) {
+          parts.length--;
+          if (allowSet[arrJoin(parts, ' ')]) return true;
+        }
+        return webFont(name);
+      };
+      // Families of a canonical canvas font string ("italic bold 12px Foo, serif"), commas outside quotes.
+      const SIZE_RE = /^(.*?\d*\.?\d+px(?:\s*\/\s*\S+)?\s+)(.+)$/;
+      const maskFont = (canon) => {
+        const m = reExec(SIZE_RE, canon);
+        if (!m) return null;
+        const fams = [];
+        let cur = '';
+        let q = '';
+        const list = m[2];
+        for (let i = 0; i < list.length; i++) {
+          const ch = list[i];
+          if (q) {
+            if (ch === q) q = '';
+          } else if (ch === '"' || ch === "'") q = ch;
+          else if (ch === ',') {
+            arrPush(fams, cur);
+            cur = '';
+            continue;
+          }
+          cur += ch;
+        }
+        arrPush(fams, cur);
+        let changed = false;
+        for (let i = 0; i < fams.length; i++) {
+          if (!fontAllowed(fams[i])) {
+            fams[i] = MISSING;
+            changed = true;
+          }
+        }
+        return changed ? m[1] + arrJoin(fams, ', ') : null;
+      };
+
+      // Canvas: draw and measure with the masked font, but report the font the page set.
+      const shown = new WeakMap(); // ctx -> { maskedCanon: requestedCanon }
+      for (const name of ['CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D']) {
+        const P = G[name] && G[name].prototype;
+        const d = P && rGOPD(P, 'font');
+        if (!d || !d.get || !d.set) continue;
+        hookAccessor(P, 'font', (self, og) => {
+          const cur = rApply(og, self, []);
+          const map = wmGet(shown, self);
+          return map && map[cur] !== undefined ? map[cur] : cur;
+        }, (self, v, os) => {
+          rApply(os, self, [v]);
+          const canon = rApply(d.get, self, []);
+          const masked = maskFont(canon);
+          if (masked === null) return;
+          rApply(os, self, [masked]);
+          const now = rApply(d.get, self, []);
+          let map = wmGet(shown, self);
+          if (!map) {
+            map = ObjCreate(null);
+            wmSet(shown, self, map);
+          }
+          map[now] = canon;
+        });
+      }
+
+      // FontFace('X', 'local("Some Installed Font")') resolves only for stock fonts.
+      if (G.FontFace) {
+        const LOCAL_RE = /local\(\s*(["']?)([^"')]*)\1\s*\)/g;
+        const maskSrc = (src) => {
+          if (typeof src !== 'string') return src;
+          let out = '';
+          let last = 0;
+          LOCAL_RE.lastIndex = 0;
+          let m;
+          while ((m = reExec(LOCAL_RE, src))) {
+            const ok = fontAllowed(m[2]) || fontAllowed(arrJoin(strSplit(m[2], '-'), ' '));
+            out += strSlice(src, last, m.index) + (ok ? m[0] : `local(${MISSING})`);
+            last = m.index + m[0].length;
+          }
+          return last ? out + strSlice(src, last) : src;
+        };
+        hookCtor(G, 'FontFace', {
+          construct: (t, args, nt) => rConstruct(t, [args[0], maskSrc(args[1]), args[2]], nt),
+        });
+      }
+
+      // queryLocalFonts(): drop what a stock install wouldn't list.
+      const qlfOwner = G.queryLocalFonts && findOwner(G, 'queryLocalFonts');
+      const pThen = G.Promise.prototype.then;
+      if (qlfOwner) {
+        hookMethod(qlfOwner, 'queryLocalFonts', (self, args, orig) => rApply(pThen, rApply(orig, self, args), [(list) => {
+          const out = [];
+          for (let i = 0; i < list.length; i++) if (fontAllowed(list[i].family)) arrPush(out, list[i]);
+          return out;
+        }]));
+      }
+    }
+
+    // ==================================================================
     // 12. Same-origin frame propagation (synchronous)
     // ==================================================================
     function patchWindow(w) {
@@ -1520,6 +1700,97 @@
       }
     }
 
+    // ==================================================================
+    // 14. Fingerprinting detector — counts what the page reads and what it got back
+    // ==================================================================
+    // Pure pass-through wrappers stacked on top of the modules above (so the "returned" value is
+    // what Alibi answered). Nothing leaves the page: the extension reads the counters with the
+    // secret token when it wants to show them.
+    if (M.detect !== false && !isWorker) {
+      const counters = api.counters;
+      const MAX_KEYS = 200;
+      const numToString = uncurry(Number.prototype.toString);
+      const short = (v) => {
+        const t = typeof v;
+        if (t === 'string') return strSlice(v, 0, 90);
+        if (t === 'number' || t === 'boolean' || v === null || v === undefined) return '' + v;
+        if (isView(v)) return 'array';
+        return 'object';
+      };
+      const note = (cat, key, val) => {
+        let c = counters[cat];
+        if (!c) {
+          c = ObjCreate(null);
+          c.n = 0;
+          c.k = 0;
+          c.keys = ObjCreate(null);
+          c.ret = ObjCreate(null);
+          counters[cat] = c;
+        }
+        c.n++;
+        if (c.keys[key] === undefined) {
+          if (c.k >= MAX_KEYS) return;
+          c.k++;
+          c.keys[key] = 0;
+          if (val !== undefined) c.ret[key] = short(val);
+        }
+        c.keys[key]++;
+      };
+      const passMethod = (P, k, cat, label, valueOf) => {
+        if (P && rGOPD(P, k) && typeof rGOPD(P, k).value === 'function') {
+          hookMethod(P, k, (self, args, orig) => {
+            const r = rApply(orig, self, args);
+            note(cat, label ? label(self, args, r) : k, valueOf ? valueOf(self, args, r) : undefined);
+            return r;
+          });
+        }
+      };
+      const passGetter = (P, k, cat) => {
+        const d = P && rGOPD(P, k);
+        if (d && typeof d.get === 'function') {
+          hookAccessor(P, k, (self, og) => {
+            const r = rApply(og, self, []);
+            note(cat, k, r);
+            return r;
+          });
+        }
+      };
+      const canvasNote = M.canvas ? 'per-site pattern' : 'browser pixels';
+      const CP = (n) => G[n] && G[n].prototype;
+      for (const [P, ks] of [
+        [CP('HTMLCanvasElement'), ['toDataURL', 'toBlob']],
+        [CP('CanvasRenderingContext2D'), ['getImageData']],
+        [CP('OffscreenCanvas'), ['convertToBlob']],
+        [CP('OffscreenCanvasRenderingContext2D'), ['getImageData']],
+      ]) {
+        for (const k of ks) passMethod(P, k, 'canvas', null, () => canvasNote);
+      }
+      for (const name of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
+        const P = CP(name);
+        passMethod(P, 'getParameter', 'webgl', (self, args) => {
+          const p = args[0] >>> 0;
+          return p === 0x9245 ? 'UNMASKED_VENDOR' : p === 0x9246 ? 'UNMASKED_RENDERER' : '0x' + numToString(p, 16);
+        }, (self, args, r) => ((args[0] >>> 0) === 0x9246 || (args[0] >>> 0) === 0x9245 ? r : undefined));
+        passMethod(P, 'getSupportedExtensions', 'webgl');
+        passMethod(P, 'getShaderPrecisionFormat', 'webgl');
+      }
+      passMethod(CP('OfflineAudioContext'), 'startRendering', 'audio', null, () => (M.audio ? 'per-site noise' : 'real audio'));
+      passMethod(CP('BaseAudioContext'), 'createDynamicsCompressor', 'audio');
+      passMethod(CP('BaseAudioContext'), 'createOscillator', 'audio');
+      const fontGet = CP('CanvasRenderingContext2D') && rGOPD(CP('CanvasRenderingContext2D'), 'font');
+      passMethod(CP('CanvasRenderingContext2D'), 'measureText', 'fonts', (self) => 'measure ' + rApply(fontGet.get, self, []));
+      passMethod(CP('FontFaceSet'), 'check', 'fonts', (self, args) => 'check ' + short(args[0]));
+      if (G.queryLocalFonts) passMethod(findOwner(G, 'queryLocalFonts'), 'queryLocalFonts', 'fonts');
+      if (NAVP) {
+        for (const k of ['userAgent', 'appVersion', 'platform', 'language', 'languages', 'hardwareConcurrency', 'deviceMemory',
+          'plugins', 'mimeTypes', 'maxTouchPoints', 'vendor', 'webdriver', 'doNotTrack', 'cookieEnabled', 'connection',
+          'pdfViewerEnabled', 'userAgentData', 'mediaDevices', 'keyboard', 'gpu']) passGetter(NAVP, k, 'navigator');
+      }
+      const SCP = CP('Screen');
+      if (SCP) for (const k of ['width', 'height', 'availWidth', 'availHeight', 'availLeft', 'availTop', 'colorDepth', 'pixelDepth', 'orientation']) passGetter(SCP, k, 'screen');
+      passGetter(findOwner(G, 'devicePixelRatio'), 'devicePixelRatio', 'screen');
+    }
+
     return api;
   }
 
@@ -1527,6 +1798,8 @@
     const api = {
       __alibi: token,
       registries: [new WeakMap()],
+      // Fingerprinting-detector counters (module 14), shared by this instance's realms.
+      counters: ObjCreate(null),
       adopt(list) {
         for (let i = 0; i < list.length; i++) {
           let found = false;

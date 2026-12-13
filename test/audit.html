@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Alibi consistency-check test</title>
+<script>
+  // Same shape as the config background.js bakes into the user script.
+  const q = new URLSearchParams(location.search);
+  window.__REAL_TZ__ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  var __ALIBI_CFG__ = {
+    v: 1, token: 'audit-token-0123456789', masterSeed: 'seed-audit',
+    modules: { navigator: true, canvas: false, webgl: false, audio: false, rects: false, screen: false,
+      timezone: true, intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false },
+    nav: { languages: ['de-DE', 'de', 'en-US', 'en'] },
+    timezone: q.get('tz') || (window.__REAL_TZ__ === 'Asia/Tokyo' ? 'Europe/Berlin' : 'Asia/Tokyo'),
+    realTimezone: window.__REAL_TZ__,
+    locale: 'de-DE',
+    webrtc: { mode: 'filter', exitIp: '203.0.113.7' },
+    geo: { mode: 'vpn', lat: 35.68, lon: 139.69 },
+    media: { labels: 'keep', os: 'windows' },
+  };
+</script>
+<script src="../inject.js"></script>
+<style>body{font:13px/1.4 system-ui,sans-serif;margin:16px}.ok{color:#15803d}.warn{color:#b45309}.bad{color:#b91c1c;font-weight:bold}.info{color:#555}</style>
+</head>
+<body>
+<h1>Consistency check against inject.js</h1>
+<p>Runs the popup's <code>auditProbe()</code> in this page (with Alibi's core) and scores it against the configured timezone.
+Expected: score 100 apart from the language-vs-country row. <code>?tz=America/New_York</code> tries another zone.</p>
+<div id="summary">running…</div>
+<ul id="out"></ul>
+<script type="module">
+  import { auditProbe, scoreAudit } from '../lib/audit.js';
+  const cfg = window.__ALIBI_CFG__;
+  const probe = await auditProbe();
+  const r = scoreAudit(probe, {
+    exit: { ip: '203.0.113.7', countryCode: 'DE', timezone: cfg.timezone, lat: 35.68, lon: 139.69 },
+    expectTz: cfg.timezone, syncLanguage: false, geoMode: 'vpn', acceptLanguage: cfg.nav.languages.join(','),
+  });
+  const bad = r.rows.filter((x) => x.status === 'bad');
+  document.getElementById('summary').textContent = `score ${r.score} · ${bad.length ? 'FAIL: ' + bad.map((x) => x.id).join(', ') : 'PASS'}`;
+  for (const row of r.rows) {
+    const li = document.createElement('li');
+    li.className = row.status;
+    li.textContent = `${row.label}: ${row.detail}`;
+    document.getElementById('out').append(li);
+  }
+  window.__AUDIT__ = { ...r, probe };
+</script>
+</body>
+</html>

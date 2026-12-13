@@ -10,7 +10,7 @@
     token: 'test-token-0123456789abcdef',
     masterSeed: 'seed-abc',
     modules: { navigator: true, canvas: true, webgl: true, audio: true, rects: true, screen: false,
-      timezone: true, intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false },
+      timezone: true, intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false, fonts: true },
     nav: { userAgent: null, appVersion: null, platform: null, uaData: null,
       hardwareConcurrency: navigator.hardwareConcurrency === 6 ? 12 : 6, deviceMemory: 8,
       languages: ['de-DE', 'de', 'en-US', 'en'], maxTouchPoints: null },
@@ -21,6 +21,12 @@
     webrtc: { mode: 'filter', exitIp: '203.0.113.7' },
     geo: { mode: 'vpn', lat: 35.68, lon: 139.69 },
     media: { labels: 'keep', os: 'windows' },
+    // the real Windows baseline from lib/fonts.js (what background.js passes for a Windows persona)
+    fonts: (function () {
+      var x = new XMLHttpRequest(); x.open('GET', location.origin + '/lib/fonts.js', false); x.send();
+      var m = /const WINDOWS = (\[[\s\S]*?\]);/.exec(x.responseText);
+      return { allow: JSON.parse(m[1].replace(/'/g, '"').replace(/,\s*\]/, ']')), prefixes: [] };
+    })(),
   };
 </script>
 <script>
@@ -32,7 +38,7 @@
   })();
   // Mimic background.js: userScripts code string = wrapper(inject.js)(cfg)
   (function(){
-    var x = new XMLHttpRequest(); x.open('GET', 'http://127.0.0.1:8766/inject.js?' + Date.now(), false); x.send();
+    var x = new XMLHttpRequest(); x.open('GET', location.origin + '/inject.js?' + Date.now(), false); /* same server as this page */ x.send();
     var cfg = window.__ALIBI_CFG__; delete window.__ALIBI_CFG__;
     cfg.marker = 'alibi-core';
     (new URLSearchParams(location.search).get('off') || '').split(',').filter(Boolean).forEach(function (m) { cfg.modules[m] = false; });

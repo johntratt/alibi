@@ -18,6 +18,7 @@
     <symbol id="i-mask" viewBox="0 0 24 24"><path d="M3.6 10.2c.9-2 3.4-2 5.9-.6.9.5 1.7.8 2.5.8s1.6-.3 2.5-.8c2.5-1.4 5-1.4 5.9.6.8 1.6.2 3.6-1.5 4-1.7.4-3-.6-4.4-1.2-.9-.4-1.7-.6-2.5-.6s-1.6.2-2.5.6c-1.4.6-2.7 1.6-4.4 1.2-1.7-.4-2.3-2.4-1.5-4Z" fill="currentColor"/></symbol>
     <symbol id="i-site" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9h17" stroke="currentColor" stroke-width="1.8"/><circle cx="6.5" cy="7" r=".9" fill="currentColor"/><circle cx="9" cy="7" r=".9" fill="currentColor"/></symbol>
     <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c2.4 2.5 3.5 5.3 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.3-3.5-8.5S9.6 6 12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4h2M15.5 4h2A2.5 2.5 0 0 1 20 6.5v2M20 15.5v2a2.5 2.5 0 0 1-2.5 2.5h-2M8.5 20h-2A2.5 2.5 0 0 1 4 17.5v-2M8 12h8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
   </svg>
 
   <!-- ===================== MAIN ===================== -->
@@ -71,6 +72,11 @@
         <span class="row-text"><b>Your alibi</b><small id="alibi-summary">—</small></span>
         <svg class="chev"><use href="#i-chev"/></svg>
       </button>
+      <button class="row link" id="open-site">
+        <span class="row-icon"><svg><use href="#i-scan"/></svg></span>
+        <span class="row-text"><b>What this site sees</b><small id="site-summary">Check, tracking and fixes</small></span>
+        <svg class="chev"><use href="#i-chev"/></svg>
+      </button>
       <label class="row">
         <span class="row-icon"><svg><use href="#i-site"/></svg></span>
         <span class="row-text"><b id="site">—</b><small id="site-note">Protected on this site</small></span>
@@ -94,6 +100,7 @@
       <button role="tab" data-tab="vpn" class="on">Connection</button>
       <button role="tab" data-tab="protection">Protection</button>
       <button role="tab" data-tab="persona">Identity</button>
+      <button role="tab" data-tab="safety">Safety</button>
     </nav>
 
     <main>
@@ -110,12 +117,12 @@
         <div id="vpn-box">
           <h3>Match my VPN</h3>
           <div class="group">
-            <label class="item">
-              <span>Timezone<small>Clock and dates follow the VPN exit</small></span>
+            <label class="item" title="Clock and dates follow the VPN exit">
+              <span>Timezone</span>
               <span class="switch"><input type="checkbox" id="sync-tz" /><span></span></span>
             </label>
-            <label class="item">
-              <span>Language<small>Use the VPN country's language</small></span>
+            <label class="item" title="Use the VPN country's language">
+              <span>Language</span>
               <span class="switch"><input type="checkbox" id="sync-lang" /><span></span></span>
             </label>
             <label class="item">
@@ -127,6 +134,24 @@
               </select>
             </label>
             <label class="item">
+              <span>Find exit location</span>
+              <select id="geo-source">
+                <option value="offline">On this device</option>
+                <option value="offline+">Device, online if unsure</option>
+                <option value="ipwhois">Online: ipwho.is</option>
+                <option value="ipapico">Online: ipapi.co</option>
+                <option value="manual">I'll pick the country</option>
+              </select>
+            </label>
+            <label class="item" id="manual-row" hidden title="No lookups at all: Alibi uses this country's timezone, language and location">
+              <span>Exit country</span>
+              <select id="manual-country"></select>
+            </label>
+            <label class="item" id="zone-row" hidden title="This country has several timezones: pick where your VPN server is">
+              <span>Exit city</span>
+              <select id="zone-choice"></select>
+            </label>
+            <label class="item" id="check-row">
               <span>Check exit every</span>
               <select id="check-min">
                 <option value="1">1 minute</option>
@@ -138,6 +163,7 @@
           </div>
         </div>
         <p id="webrtc-status" class="note"></p>
+        <p id="geo-credit" class="note credit" hidden>IP location data by <a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a> (CC BY 4.0)</p>
       </section>
 
       <!-- Protection -->
@@ -168,6 +194,57 @@
               <option value="leave">Don't touch</option>
             </select>
           </label>
+        </div>
+      </section>
+
+      <!-- Safety -->
+      <section class="panel" data-panel="safety">
+        <h3>Home connection</h3>
+        <div class="group">
+          <div class="item">
+            <span>Home<small id="home-info">Not saved yet</small></span>
+            <button class="pill-btn" id="save-home">Save current</button>
+          </div>
+          <label class="item">
+            <span>Recognize home by</span>
+            <select id="home-match">
+              <option value="country">Country</option>
+              <option value="ip">IP address</option>
+            </select>
+          </label>
+        </div>
+        <p class="note">Turn your VPN off, then save. Pick “IP address” if your VPN server is in your home country.</p>
+        <h3>When I'm home</h3>
+        <div class="group">
+          <label class="item" title="At home Alibi stays completely off, so sites see one consistent real you">
+            <span>Only protect when the VPN is on</span>
+            <span class="switch"><input type="checkbox" id="conn-auto" /><span></span></span>
+          </label>
+          <label class="item" id="drop-row">
+            <span>If the VPN drops</span>
+            <select id="on-drop">
+              <option value="block">Block all sites</option>
+              <option value="pause">Pause Alibi</option>
+              <option value="alert">Only warn</option>
+            </select>
+          </label>
+        </div>
+        <h3>When the VPN exit changes</h3>
+        <div class="group">
+          <label class="item">
+            <span>Open tabs</span>
+            <select id="on-exit">
+              <option value="mark">Mark for reload</option>
+              <option value="reload">Reload in background</option>
+            </select>
+          </label>
+        </div>
+        <h3>Settings</h3>
+        <div class="group">
+          <div class="item">
+            <span>Back up, restore or reset</span>
+            <button class="pill-btn" id="open-backup">Open</button>
+          </div>
         </div>
       </section>
 
@@ -206,12 +283,19 @@
               <option value="high">High</option>
             </select>
           </label>
-          <label class="item">
-            <span>New identity each start</span>
-            <span class="switch"><input type="checkbox" id="rotate" /><span></span></span>
+          <label class="item" id="rotate-row">
+            <span>New identity</span>
+            <select id="rotate">
+              <option value="never">Only when I ask</option>
+              <option value="startup">Each browser start</option>
+              <option value="hour">Every hour</option>
+              <option value="day">Every day</option>
+              <option value="load">Every page load</option>
+            </select>
           </label>
         </div>
         <p id="cross-os-warn" class="note warn" hidden>Fonts, emoji and CSS still show your real OS. Easier to detect.</p>
+        <p id="rotate-warn" class="note warn" hidden title="GPU and cores stay until the next new identity">Sites can see canvas and device IDs change on each reload.</p>
 
         <h3>Overrides <small>when not matching the VPN</small></h3>
         <div class="group">
@@ -223,6 +307,79 @@
             <span>Languages</span>
             <input id="manual-lang" type="text" placeholder="en-GB, en" />
           </label>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===================== THIS SITE ===================== -->
+  <div class="view" id="view-site">
+    <header class="bar prefs-bar">
+      <button class="icon-btn" id="close-site" title="Back"><svg><use href="#i-back"/></svg></button>
+      <span class="bar-title ellipsis" id="site-title">This site</span>
+      <button class="icon-btn" id="reload-tab-3" title="Reload tab"><svg><use href="#i-refresh"/></svg></button>
+    </header>
+    <nav class="tabs" role="tablist" id="site-tabs">
+      <button role="tab" data-stab="audit" class="on">Check</button>
+      <button role="tab" data-stab="tracking">Tracking</button>
+      <button role="tab" data-stab="broken">Broken?</button>
+    </nav>
+    <main>
+      <section class="spanel on" data-spanel="audit">
+        <div class="score">
+          <div class="score-num" id="audit-score">—</div>
+          <div class="score-text">
+            <b id="audit-title">Consistency check</b>
+            <small id="audit-sub">Reads this page, an iframe and a worker, the way the site does</small>
+          </div>
+          <button class="pill-btn" id="audit-run">Run</button>
+        </div>
+        <div class="group auto-check">
+          <label class="item" title="Runs this check on each page after it loads. Problems show on the toolbar icon (hover it for the fix). Sites could notice it: it adds an iframe and a worker for a moment.">
+            <span>Check every site I open</span>
+            <select id="auto-check">
+              <option value="off">Off</option>
+              <option value="problems">Show problems</option>
+              <option value="always">Show always</option>
+            </select>
+          </label>
+        </div>
+        <ul class="checks" id="audit-list"></ul>
+      </section>
+      <section class="spanel" data-spanel="tracking">
+        <div class="score">
+          <div class="score-num" id="track-count">—</div>
+          <div class="score-text">
+            <b id="track-title">Fingerprinting on this page</b>
+            <small id="track-sub">What the site read, and what Alibi answered</small>
+          </div>
+          <button class="pill-btn" id="track-run">Refresh</button>
+        </div>
+        <div class="group auto-check">
+          <label class="item">
+            <span>Show count on the toolbar icon</span>
+            <span class="switch"><input type="checkbox" id="track-badge" /><span></span></span>
+          </label>
+        </div>
+        <ul class="checks" id="track-list"></ul>
+        <div class="rule-foot">
+          <small class="foot-note" id="site-id-note">Seen too much? Start over on this site.</small>
+          <button class="link-btn" id="site-identity">New identity here</button>
+        </div>
+      </section>
+      <section class="spanel" data-spanel="broken">
+        <div class="score">
+          <div class="score-num" id="fix-count">0</div>
+          <div class="score-text">
+            <b id="fix-title">Site not working?</b>
+            <small id="fix-sub">Turn shields off for this site only. The rest stays protected.</small>
+          </div>
+          <button class="pill-btn" id="fix-next">Try a fix</button>
+        </div>
+        <ul class="checks rules" id="rule-list"></ul>
+        <div class="rule-foot">
+          <button class="link-btn" id="fix-reset">Reset this site</button>
+          <button class="link-btn" id="fix-off">Turn Alibi off here</button>
         </div>
       </section>
     </main>

@@ -1,5 +1,12 @@
 // Alibi popup. Extension pages are never spoofed, so this page can read REAL GPU/screen facts.
 import { shortGpu } from './lib/personas.js';
+import { auditProbe, scoreAudit, auditContext, effectiveAcceptLanguage } from './lib/audit.js';
+import { zonesFor } from './lib/geoip.js';
+import { ZONES } from './lib/zones-data.js';
+import { siteOf } from './lib/site.js';
+import { readCounters, mergeCounters, classifyTracking } from './lib/tracking.js';
+import { SUSPECTS, candidates } from './lib/siterules.js';
+import { PRESETS, presetRule, matchPreset } from './lib/presets.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -14,10 +21,12 @@ const MODULES = [
   ['webgl', 'WebGL'],
   ['audio', 'Audio'],
   ['rects', 'Client rects'],
+  ['fonts', 'Fonts'],
   ['workers', 'Workers'],
   ['sharedWorkers', 'Shared workers'],
   ['screen', 'Screen'],
   ['serviceWorkers', 'Service workers'],
+  ['detect', 'Tracker counter'],
 ];
 
 const MODULE_TIPS = {
@@ -26,14 +35,16 @@ const MODULE_TIPS = {
   audio: 'Off recommended: any audio noise is detectable, and real audio values are shared by most users of your OS and browser.',
   rects: 'Off recommended: DOMRect noise is detectable. Real values already match your real OS and fonts.',
   canvas: 'Adds a per-site pattern to rendered text, images and shapes. Plain solid fills stay exact, like on real hardware.',
+  fonts: 'Sites only find the fonts a fresh install of your OS has, plus their own web fonts. Covers canvas, FontFace and the Local Font Access API; text measured in the page layout still uses real fonts. Brave already does this.',
+  detect: 'Counts what each site reads to fingerprint you (canvas, WebGL, audio, fonts…). Shown under “What this site sees”. Nothing leaves the page.',
 };
 
 const SHIELDS_URL = 'chrome://settings/shields';
 
 const VPN_HINTS = {
   none: 'Timezone, language and location stay as they really are.',
-  system: 'WireGuard, OpenVPN, Proton, Mullvad, NordVPN apps… WebRTC is kept on the tunnel.',
-  extension: 'Windscribe, Proton or similar browser extensions. WebRTC UDP is kept inside the proxy.',
+  system: 'WireGuard, OpenVPN, Mullvad, NordVPN apps… WebRTC stays on the tunnel.',
+  extension: 'Windscribe, Proton and similar. WebRTC UDP stays in the proxy.',
 };
 
 async function send(type, extra = {}) {
@@ -92,14 +103,6 @@ async function realScreen() {
 const sameScreen = (a, b) => !!a && !!b && a.width === b.width && a.height === b.height &&
   a.availWidth === b.availWidth && a.availHeight === b.availHeight && a.dpr === b.dpr;
 
-function siteOf(host) {
-  host = (host || '').toLowerCase();
-  if (!host || /^[\d.]+$|:/.test(host)) return host;
-  const parts = host.split('.');
-  // keep in sync with TWO_LEVEL in inject.js
-  const n = /\.(?:(?:co|com|net|org|gov|edu|ac|or|ne|go)\.[a-z]{2}|github\.io|gitlab\.io|netlify\.app|vercel\.app|pages\.dev|workers\.dev|web\.app|firebaseapp\.com|appspot\.com|herokuapp\.com|onrender\.com|fly\.dev|glitch\.me|blogspot\.com|wordpress\.com|azurewebsites\.net|cloudfront\.net|ngrok\.io|ngrok-free\.app)$/.test(host) ? 3 : 2;
-  return parts.slice(-n).join('.');
-}
 
 let state = null;
 let tab = null;
@@ -158,6 +161,7 @@ function render() {
   const { settings: s, geo, persona, status, real } = state;
   const mode = status && status.mode;
   const errs = (status && status.errors) || [];
+  const conn = (s.enabled && status && status.connection) || {};
 
   // header + hero
   $('enabled').checked = s.enabled;
@@ -166,6 +170,8 @@ function render() {
   let tone, title, pillText, mark;
   if (!s.enabled) [tone, title, pillText, mark] = ['off', 'Paused', '', 'i-pause'];
   else if (mode === 'error' || errs.length) [tone, title, pillText, mark] = ['err', 'Error', '', 'i-alert'];
+  else if (conn.dropped) [tone, title, pillText, mark] = ['err', 'VPN dropped', '', 'i-alert'];
+  else if (mode === 'home') [tone, title, pillText, mark] = ['off', 'Home: not needed', '', 'i-pause'];
   else if (mode === 'fallback') [tone, title, pillText, mark] = ['warn', 'Partly protected', '', 'i-alert'];
   else if (mode === 'userScripts' && braveConflict()) [tone, title, pillText, mark] = ['warn', 'Brave in the way', '', 'i-alert'];
   else if (mode === 'userScripts') [tone, title, pillText, mark] = ['ok', 'Protected', '', 'i-check'];
@@ -175,13 +181,18 @@ function render() {
   $('hero-title').textContent = title;
   $('hero-mark').setAttribute('href', '#' + mark);
   let alertText = '';
+  const dropAction = s.connection && s.connection.onDrop;
   if (s.enabled && errs.length) alertText = errs.join(' · ');
+  else if (s.enabled && conn.dropped && conn.block) alertText = 'You’re on your home connection: sites are blocked until the VPN is back.';
+  else if (s.enabled && conn.dropped) alertText = dropAction === 'pause' ? 'You’re on your home connection: Alibi is paused.' : 'You’re on your home connection, not the VPN.';
   else if (s.enabled && mode === 'fallback') alertText = 'Turn on “Allow User Scripts” so Alibi starts before page scripts.';
   else if (s.enabled && braveConflict()) alertText = 'Brave’s fingerprint blocking is on for this site.';
   $('alert').hidden = !alertText;
   $('persona-label').textContent = alertText;
-  const fix = !s.enabled ? null : mode === 'fallback' ? 'details' : mode === 'userScripts' && braveConflict() ? 'shields' : null;
+  let fix = !s.enabled ? null : mode === 'fallback' ? 'details' : mode === 'userScripts' && braveConflict() ? 'shields' : null;
+  if (s.enabled && conn.block) fix = 'allow';
   $('open-details').hidden = !fix;
+  $('open-details').textContent = fix === 'allow' ? 'Allow' : 'Fix';
   $('open-details').dataset.fix = fix || '';
 
   // VPN exit card
@@ -196,8 +207,9 @@ function render() {
     $('exit-city').textContent = geo.city || countryName(geo.countryCode) || geo.ip;
     $('exit-city').title = [geo.city, countryName(geo.countryCode)].filter(Boolean).join(', ');
     cc.textContent = geo.countryCode || '';
-    $('exit-ip').textContent = geo.ip + (geo.stale ? ' · offline' : '');
-    $('exit-meta').textContent = geo.org || geo.timezone || '';
+    $('exit-ip').textContent = geo.provider === 'manual' ? 'Picked by you' : geo.ip + (geo.stale ? ' · offline' : '');
+    $('exit-meta').textContent = geo.timezoneGuess ? `${geo.timezone}? Pick your exit city in Preferences`
+      : geo.org || geo.timezone || '';
     $('exit-meta').title = [geo.org, geo.timezone].filter(Boolean).join(' · ');
   } else {
     $('exit-city').textContent = 'Locating…';
@@ -229,10 +241,31 @@ function render() {
   const site = siteOf(host);
   $('site').textContent = site || 'Not a website';
   $('site-note').textContent = !site ? 'Alibi only runs on web pages' : !s.enabled ? 'Alibi is paused'
-    : s.excludedSites.includes(site) ? 'Off for this site' : 'Protected on this site';
+    : s.excludedSites.includes(site) ? 'Off for this site'
+    : (() => {
+      const r = (s.siteRules && s.siteRules[site]) || {};
+      const n = Object.keys(r).filter((k) => r[k] === false && s.modules[k]).length;
+      return n ? `Protected · ${n} shield${n === 1 ? '' : 's'} off here` : 'Protected on this site';
+    })();
   $('site-protect').disabled = !site || !s.enabled;
   $('site-protect').checked = !!site && !s.excludedSites.includes(site);
   $('site-protect').dataset.site = site;
+
+  $('auto-check').value = (s.autoCheck && s.autoCheck.mode) || 'off';
+  $('track-badge').checked = !s.tracking || s.tracking.badge !== false;
+
+  // Safety tab
+  const home = s.home || {};
+  $('home-info').textContent = home.savedAt
+    ? `${countryName(home.countryCode) || home.countryCode || '?'} · ${home.ip}`
+    : 'Not saved yet';
+  const c = s.connection || {};
+  $('home-match').value = c.homeMatch || 'country';
+  $('conn-auto').checked = !!c.auto;
+  $('on-drop').value = c.onDrop || 'block';
+  $('drop-row').classList.toggle('locked', !!c.auto);
+  $('on-drop').disabled = !!c.auto;
+  $('on-exit').value = c.onExitChange || 'mark';
 
   // VPN tab
   for (const b of $('vpn-type').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === s.vpn.type);
@@ -242,6 +275,33 @@ function render() {
   $('sync-lang').checked = s.vpn.syncLanguage;
   $('geo-mode').value = s.vpn.geolocation;
   $('check-min').value = String(s.vpn.checkMinutes);
+  const provider = s.vpn.provider || 'offline';
+  $('geo-source').value = provider === 'offline' && s.vpn.onlineFallback ? 'offline+' : provider;
+  $('geo-credit').hidden = !vpnOn || provider !== 'offline';
+  const manual = provider === 'manual';
+  $('manual-row').hidden = !manual;
+  $('check-row').hidden = manual; // nothing to check: no lookups
+  if (manual) {
+    const sel = $('manual-country');
+    if (!sel.options.length) {
+      sel.append(new Option('Pick a country', ''));
+      const names = Object.keys(ZONES).map((cc) => [cc, countryName(cc) || cc]).sort((a, b) => a[1].localeCompare(b[1]));
+      for (const [cc, name] of names) sel.append(new Option(name, cc));
+    }
+    sel.value = s.vpn.manualCountry || '';
+  }
+  const zones = geo && (geo.provider === 'offline' || geo.provider === 'manual') ? zonesFor(geo.countryCode) : [];
+  $('zone-row').hidden = zones.length < 2;
+  if (zones.length > 1) {
+    const sel = $('zone-choice');
+    const key = zones.map((z) => z.zone).join();
+    if (sel.dataset.key !== key) {
+      sel.textContent = '';
+      for (const z of zones) sel.append(new Option(z.city, z.zone));
+      sel.dataset.key = key;
+    }
+    sel.value = geo.timezone;
+  }
   const ws = $('webrtc-status');
   ws.className = 'hint';
   if (w && w.control === 'controlled_by_other_extensions') {
@@ -263,7 +323,7 @@ function render() {
   if (farbling === true) { fs.textContent = 'Brave on here'; fs.classList.add(engine === 'alibi' ? 'warn' : 'ok'); }
   else if (farbling === false) { fs.textContent = 'Brave off here'; fs.classList.add(engine === 'alibi' ? 'ok' : 'warn'); }
   else fs.textContent = '';
-  const braveOwned = isBrave && s.deferToBrave !== false ? ['canvas', 'audio', 'webgl', 'screen'] : [];
+  const braveOwned = isBrave && s.deferToBrave !== false ? ['canvas', 'audio', 'webgl', 'screen', 'fonts'] : [];
   const box = $('toggles');
   box.textContent = '';
   for (const [key, label] of MODULES) {
@@ -293,7 +353,8 @@ function render() {
   $('persona-os').value = s.persona.os;
   $('persona-tier').value = s.persona.tier;
   $('cross-os-warn').hidden = !(persona && persona.crossOs);
-  $('rotate').checked = s.seed.rotateOnStartup;
+  $('rotate').value = s.seed.rotate || (s.seed.rotateOnStartup ? 'startup' : 'never');
+  $('rotate-warn').hidden = $('rotate').value !== 'load';
   if (document.activeElement !== $('manual-tz')) $('manual-tz').value = s.persona.timezone || '';
   if (document.activeElement !== $('manual-lang')) $('manual-lang').value = s.persona.languages || '';
   renderDevice(s, persona, real);
@@ -357,7 +418,7 @@ function countryName(cc) {
   }
 }
 
-const PREF_TABS = ['vpn', 'protection', 'persona'];
+const PREF_TABS = ['vpn', 'protection', 'persona', 'safety'];
 function showTab(name) {
   if (!PREF_TABS.includes(name)) name = 'vpn';
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === name);
@@ -367,6 +428,244 @@ function showTab(name) {
 function openPrefs(tabName) {
   if (tabName) showTab(tabName);
   document.body.classList.add('prefs');
+}
+
+// ---------------- this site: consistency check (P2) ----------------
+function tabHost() {
+  try {
+    return tab && /^https?:/.test(tab.url || '') ? new URL(tab.url).hostname : '';
+  } catch {
+    return '';
+  }
+}
+
+function renderAudit(result, err) {
+  const num = $('audit-score');
+  const list = $('audit-list');
+  list.textContent = '';
+  num.className = 'score-num';
+  if (err) {
+    num.textContent = '—';
+    $('audit-title').textContent = 'Could not run the check';
+    $('audit-sub').textContent = err;
+    return;
+  }
+  const { rows, score } = result;
+  num.textContent = score === null ? '—' : String(score);
+  num.classList.add(score === null ? 'off' : score >= 90 ? 'ok' : score >= 60 ? 'warn' : 'err');
+  const bad = rows.filter((r) => r.status === 'bad').length;
+  $('audit-title').textContent = bad ? `${bad} mismatch${bad > 1 ? 'es' : ''} found` : 'Everything matches';
+  $('audit-sub').textContent = 'Score out of 100. Reload the tab after changing settings.';
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.className = r.status;
+    const b = document.createElement('b');
+    b.textContent = r.label;
+    const sm = document.createElement('small');
+    sm.textContent = r.detail;
+    li.append(b, sm);
+    if (r.fix) {
+      const fx = document.createElement('small');
+      fx.className = 'fix';
+      fx.textContent = r.fix;
+      li.append(fx);
+    }
+    list.append(li);
+  }
+  $('site-summary').textContent = score === null ? 'Check, tracking and fixes' : `Consistency ${score}/100`;
+}
+
+async function runAudit() {
+  const host = tabHost();
+  if (!host) return renderAudit(null, 'Open a website first (not a browser or store page).');
+  const btn = $('audit-run');
+  btn.disabled = true;
+  btn.textContent = '…';
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: auditProbe });
+    if (!res || !res.result) throw new Error('No answer from the page');
+    const ctx = { ...auditContext(state, siteOf(host)), acceptLanguage: await effectiveAcceptLanguage(host) };
+    renderAudit(scoreAudit(res.result, ctx));
+  } catch (e) {
+    renderAudit(null, e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Run';
+  }
+}
+
+function renderTracking(r, err) {
+  const list = $('track-list');
+  list.textContent = '';
+  const num = $('track-count');
+  num.className = 'score-num';
+  if (err) {
+    num.textContent = '—';
+    $('track-title').textContent = 'Nothing to show';
+    $('track-sub').textContent = err;
+    return;
+  }
+  num.textContent = String(r.count);
+  num.classList.add(r.count === 0 ? 'ok' : r.count >= 3 ? 'err' : 'warn');
+  $('track-title').textContent = r.count === 0 ? 'No fingerprinting seen'
+    : `${r.count} fingerprinting technique${r.count === 1 ? '' : 's'}`;
+  $('track-sub').textContent = 'Counted since this page loaded. Refresh after using the site.';
+  for (const t of r.techniques) {
+    const li = document.createElement('li');
+    li.className = 'bad';
+    const b = document.createElement('b');
+    b.textContent = t.label;
+    const sm = document.createElement('small');
+    sm.textContent = t.detail;
+    li.append(b, sm);
+    if (t.returned.length) {
+      const fx = document.createElement('small');
+      fx.className = 'fix';
+      fx.textContent = 'Got: ' + t.returned.map(([k, v]) => `${k} → ${v}`).join(' · ');
+      li.append(fx);
+    }
+    list.append(li);
+  }
+}
+
+async function runTracking() {
+  if (!tabHost()) return renderTracking(null, 'Open a website first.');
+  if (!state.settings.modules.detect) return renderTracking(null, 'The tracker counter is off (Preferences → Protection).');
+  if (!state.settings.enabled || state.settings.excludedSites.includes(siteOf(tabHost()))) {
+    return renderTracking(null, 'Alibi is off for this site.');
+  }
+  try {
+    const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, world: 'MAIN', func: readCounters, args: [state.settings.token] });
+    const merged = mergeCounters(frames.map((f) => f.result));
+    if (!frames.some((f) => f.result)) return renderTracking(null, 'Reload the tab: it was opened before Alibi was running.');
+    renderTracking(classifyTracking(merged));
+  } catch (e) {
+    renderTracking(null, e.message);
+  }
+}
+
+// ---------------- "Site broken?" ----------------
+let lastFix = null; // module the "Try a fix" button turned off last, for the status text
+
+function renderRules() {
+  const s = state.settings;
+  const site = siteOf(tabHost());
+  const list = $('rule-list');
+  list.textContent = '';
+  const rule = (s.siteRules && s.siteRules[site]) || {};
+  const offHere = Object.keys(rule).filter((k) => rule[k] === false && s.modules[k]);
+  const excluded = s.excludedSites.includes(site);
+  $('fix-count').textContent = String(offHere.length);
+  $('fix-count').className = 'score-num' + (offHere.length ? ' warn' : '');
+  const usable = site && s.enabled && !excluded;
+  const left = usable ? candidates(s.modules, s.siteRules, site) : [];
+  $('fix-next').disabled = !usable;
+  $('fix-next').textContent = lastFix ? 'Still broken' : 'Try a fix';
+  $('fix-reset').hidden = !offHere.length;
+  $('fix-off').textContent = excluded ? 'Turn Alibi back on here' : 'Turn Alibi off here';
+  $('fix-off').disabled = !site || !s.enabled;
+  if (!site) {
+    $('fix-title').textContent = 'Not a website';
+    $('fix-sub').textContent = 'Open the site that is not working.';
+  } else if (excluded) {
+    $('fix-title').textContent = 'Alibi is off here';
+    $('fix-sub').textContent = 'This site sees your real browser.';
+  } else if (lastFix) {
+    const label = (SUSPECTS.find(([k]) => k === lastFix) || [, lastFix])[1];
+    $('fix-title').textContent = `${label} is off here, tab reloaded`;
+    $('fix-sub').textContent = left.length ? 'Works now? You are done. Still broken? Try the next one.'
+      : 'Nothing left to try: turn Alibi off here, or reset.';
+  } else {
+    $('fix-title').textContent = offHere.length ? `${offHere.length} shield${offHere.length === 1 ? '' : 's'} off for this site` : 'Site not working?';
+    $('fix-sub').textContent = 'Turn shields off for this site only. The rest stays protected.';
+  }
+  if (!left.length) $('fix-next').disabled = true;
+
+  // preset picker: first row of the list
+  const pli = document.createElement('li');
+  pli.className = 'rule';
+  const ptext = document.createElement('div');
+  const pb = document.createElement('b');
+  pb.textContent = 'Kind of site';
+  const psm = document.createElement('small');
+  const current = matchPreset(rule);
+  psm.textContent = PRESETS[current] ? PRESETS[current].note : 'Pick one to turn off what such sites need';
+  ptext.append(pb, psm);
+  const sel = document.createElement('select');
+  sel.id = 'site-preset';
+  sel.disabled = !usable;
+  const opt = (v, t) => {
+    const o = document.createElement('option');
+    o.value = v;
+    o.textContent = t;
+    sel.append(o);
+  };
+  opt('', 'None');
+  for (const [id, p] of Object.entries(PRESETS)) opt(id, p.label);
+  if (current === 'custom') opt('custom', 'Custom');
+  sel.value = current;
+  sel.addEventListener('change', async () => {
+    if (sel.value === 'custom') return;
+    lastFix = null;
+    await send('setSiteRules', { site, rule: presetRule(sel.value) });
+    await refresh();
+    if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
+    renderRules();
+  });
+  pli.append(ptext, sel);
+  list.append(pli);
+
+  for (const [k, label, breaks] of SUSPECTS) {
+    const li = document.createElement('li');
+    li.className = 'rule';
+    const text = document.createElement('div');
+    const b = document.createElement('b');
+    b.textContent = label;
+    const sm = document.createElement('small');
+    sm.textContent = s.modules[k] ? breaks : 'Already off everywhere';
+    text.append(b, sm);
+    const sw = document.createElement('label');
+    sw.className = 'switch';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !!s.modules[k] && rule[k] !== false;
+    input.disabled = !usable || !s.modules[k];
+    input.addEventListener('change', async () => {
+      lastFix = null;
+      await send('setSiteRule', { site, module: k, on: input.checked });
+      await refresh();
+      renderRules();
+    });
+    sw.append(input, document.createElement('span'));
+    li.append(text, sw);
+    list.append(li);
+  }
+}
+
+async function tryNextFix() {
+  const s = state.settings;
+  const site = siteOf(tabHost());
+  const [next] = candidates(s.modules, s.siteRules, site);
+  if (!next) return;
+  lastFix = next;
+  await send('setSiteRule', { site, module: next, on: false });
+  await refresh();
+  if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
+  renderRules();
+}
+
+function showSiteTab(name) {
+  for (const b of document.querySelectorAll('#site-tabs button')) b.classList.toggle('on', b.dataset.stab === name);
+  for (const p of document.querySelectorAll('.spanel')) p.classList.toggle('on', p.dataset.spanel === name);
+  if (name === 'tracking') runTracking();
+  if (name === 'broken') renderRules();
+}
+
+function openSite() {
+  const host = tabHost();
+  $('site-title').textContent = siteOf(host) || 'Not a website';
+  document.body.classList.add('site');
+  if (host && !$('audit-list').children.length) runAudit();
 }
 
 async function refresh() {
@@ -409,6 +708,55 @@ function bind() {
   $('open-prefs').addEventListener('click', () => openPrefs());
   $('open-identity').addEventListener('click', () => openPrefs('persona'));
   $('close-prefs').addEventListener('click', () => document.body.classList.remove('prefs'));
+  $('open-site').addEventListener('click', openSite);
+  $('close-site').addEventListener('click', () => document.body.classList.remove('site'));
+  $('audit-run').addEventListener('click', runAudit);
+  $('auto-check').addEventListener('change', (e) => save({ autoCheck: { mode: e.target.value } }));
+  for (const b of document.querySelectorAll('#site-tabs button')) b.addEventListener('click', () => showSiteTab(b.dataset.stab));
+  $('track-run').addEventListener('click', runTracking);
+  $('fix-next').addEventListener('click', tryNextFix);
+  let idArmed = false;
+  $('site-identity').addEventListener('click', async () => {
+    const site = siteOf(tabHost());
+    if (!site) return;
+    if (!idArmed) {
+      idArmed = true;
+      $('site-id-note').textContent = 'Clears its cookies: signs you out.';
+      $('site-identity').textContent = 'Click again';
+      return;
+    }
+    idArmed = false;
+    $('site-identity').disabled = true;
+    try {
+      await send('newSiteIdentity', { site });
+      $('site-id-note').textContent = 'Done: new identity, tabs reloaded.';
+    } catch (e) {
+      $('site-id-note').textContent = e.message;
+    }
+    $('site-identity').textContent = 'New identity here';
+    $('site-identity').disabled = false;
+    await refresh();
+  });
+  $('open-backup').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('backup.html') }));
+  $('fix-reset').addEventListener('click', async () => {
+    lastFix = null;
+    await send('clearSiteRules', { site: siteOf(tabHost()) });
+    await refresh();
+    if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
+    renderRules();
+  });
+  $('fix-off').addEventListener('click', async () => {
+    lastFix = null;
+    await send('toggleSite', { site: siteOf(tabHost()) });
+    await refresh();
+    if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
+    renderRules();
+  });
+  $('track-badge').addEventListener('change', (e) => save({ tracking: { badge: e.target.checked } }));
+  $('reload-tab-3').addEventListener('click', () => {
+    if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
+    $('audit-list').textContent = '';
+  });
   $('reload-tab-2').addEventListener('click', () => {
     if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
     window.close();
@@ -417,7 +765,7 @@ function bind() {
   $('enabled').addEventListener('change', (e) => save({ enabled: e.target.checked }));
   $('persona-os').addEventListener('change', (e) => save({ persona: { os: e.target.value } }));
   $('persona-tier').addEventListener('change', (e) => save({ persona: { tier: e.target.value } }));
-  $('rotate').addEventListener('change', (e) => save({ seed: { rotateOnStartup: e.target.checked } }));
+  $('rotate').addEventListener('change', (e) => save({ seed: { rotate: e.target.value } }));
   for (const b of $('engine').querySelectorAll('button')) {
     // Alibi engine: with Brave's farbling off, worker scopes would show real values, so also wrap
     // shared workers and block service workers (both can be switched back individually).
@@ -440,6 +788,14 @@ function bind() {
   $('sync-lang').addEventListener('change', (e) => save({ vpn: { syncLanguage: e.target.checked } }));
   $('geo-mode').addEventListener('change', (e) => save({ vpn: { geolocation: e.target.value } }));
   $('check-min').addEventListener('change', (e) => save({ vpn: { checkMinutes: Number(e.target.value) } }));
+  $('geo-source').addEventListener('change', (e) => {
+    const v = e.target.value;
+    save({ vpn: { provider: v === 'offline+' ? 'offline' : v, onlineFallback: v === 'offline+' } });
+  });
+  $('manual-country').addEventListener('change', (e) => save({ vpn: { manualCountry: e.target.value } }));
+  $('zone-choice').addEventListener('change', (e) => {
+    if (state.geo && state.geo.countryCode) save({ vpn: { zoneChoice: { [state.geo.countryCode]: e.target.value } } });
+  });
   $('webrtc-js').addEventListener('change', (e) => save({ webrtc: { jsMode: e.target.value } }));
   $('webrtc-policy').addEventListener('change', (e) => save({ webrtc: { policy: e.target.value } }));
   const saveManual = () => save({ persona: { timezone: $('manual-tz').value.trim(), languages: $('manual-lang').value.trim() } });
@@ -466,10 +822,32 @@ function bind() {
     if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
     window.close();
   });
-  $('open-details').addEventListener('click', (e) => {
-    const url = e.currentTarget.dataset.fix === 'shields' ? SHIELDS_URL : `chrome://extensions/?id=${chrome.runtime.id}`;
+  $('open-details').addEventListener('click', async (e) => {
+    const fix = e.currentTarget.dataset.fix;
+    if (fix === 'allow') {
+      await send('allowWithoutVpn');
+      await refresh();
+      return;
+    }
+    const url = fix === 'shields' ? SHIELDS_URL : `chrome://extensions/?id=${chrome.runtime.id}`;
     chrome.tabs.create({ url });
   });
+  $('save-home').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.textContent = '…';
+    try {
+      await send('saveHome');
+      await refresh();
+      flash(btn, 'Saved ✓');
+    } catch (err) {
+      btn.textContent = 'Save current';
+      $('home-info').textContent = err.message;
+    }
+  });
+  $('home-match').addEventListener('change', (e) => save({ connection: { homeMatch: e.target.value } }));
+  $('conn-auto').addEventListener('change', (e) => save({ connection: { auto: e.target.checked } }));
+  $('on-drop').addEventListener('change', (e) => save({ connection: { onDrop: e.target.value } }));
+  $('on-exit').addEventListener('change', (e) => save({ connection: { onExitChange: e.target.value } }));
 }
 
 (async () => {
