@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+**New permission:** `proxy`, only to notice when a VPN extension switches servers. Alibi only
+reads the setting and never changes it.
+
+### Improved
+- Switching servers in a VPN browser extension is picked up right away: Alibi watches the
+  browser's proxy setting and re-checks the exit when it changes, instead of waiting for its timer.
+- Opening the popup re-checks the exit if the last check is more than 20 seconds old, so it never
+  shows an old country.
+
 ## 1.4.1
 
 ### Fixed

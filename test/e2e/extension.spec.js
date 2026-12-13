@@ -372,3 +372,33 @@ test('blob workers are covered even when the page forbids reading blob: URLs', a
   await page.goto(`${ORIGIN}/test/e2e/csp-worker.html`);
   expect(await page.evaluate(() => window.workerTz)).toBe(TZ);
 });
+
+test('a VPN extension switching servers (proxy change) re-checks the exit right away', async ({ alibi }) => {
+  test.skip(!!process.env.ALIBI_OFFLINE, 'needs network');
+  await alibi.set({ vpn: { type: 'extension', provider: 'offline' } });
+  await alibi.call({ type: 'refreshGeo' });
+  await new Promise((r) => setTimeout(r, 1500)); // let lookups started by the settings change finish
+  // pretend the last answer is an old server
+  await alibi.worker.evaluate(() => chrome.storage.local.set({ geo: { ip: '203.0.113.7', countryCode: 'TR', timezone: 'Europe/Istanbul', provider: 'offline', checkedAt: Date.now(), stale: false } }));
+  await new Promise((r) => setTimeout(r, 2500));
+  expect((await alibi.state()).geo.ip).toBe('203.0.113.7'); // nothing else re-checks it
+  // what a VPN extension does when you pick another location
+  await alibi.worker.evaluate(() => chrome.proxy.settings.set({ value: { mode: 'direct' }, scope: 'regular' }));
+  try {
+    await expect.poll(async () => (await alibi.state()).geo.ip, { timeout: 10_000 }).not.toBe('203.0.113.7');
+  } finally {
+    await alibi.worker.evaluate(() => chrome.proxy.settings.clear({ scope: 'regular' }));
+  }
+});
+
+test('opening the popup re-checks an old exit, but not a fresh one', async ({ alibi }) => {
+  test.skip(!!process.env.ALIBI_OFFLINE, 'needs network');
+  await alibi.set({ vpn: { type: 'extension', provider: 'offline' } });
+  const old = { ip: '203.0.113.7', countryCode: 'TR', timezone: 'Europe/Istanbul', provider: 'offline', stale: false };
+  await alibi.worker.evaluate((g) => chrome.storage.local.set({ geo: { ...g, checkedAt: Date.now() } }), old);
+  expect((await alibi.call({ type: 'refreshGeoIfDue' })).checked).toBe(false);
+  await alibi.worker.evaluate((g) => chrome.storage.local.set({ geo: { ...g, checkedAt: Date.now() - 60_000 } }), old);
+  const r = await alibi.call({ type: 'refreshGeoIfDue' });
+  expect(r.checked).toBe(true);
+  expect(r.geo.ip).not.toBe('203.0.113.7');
+});

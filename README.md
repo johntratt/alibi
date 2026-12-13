@@ -84,8 +84,10 @@ A few things worth knowing:
   at all.
 - Language matching is off by default, since plenty of people use a VPN abroad and keep their
   own language.
-- When you switch servers, Alibi notices within seconds (network errors trigger a re-check), on its
-  next timed check (1, 5, 15 or 60 minutes), or when you hit re-check. Tabs that need a reload get a
+- When you switch servers, Alibi notices within seconds: VPN browser extensions change the
+  browser's proxy setting, which Alibi watches, and VPN apps cause network errors that trigger a
+  re-check. Opening the popup also re-checks if the last check is more than 20 seconds old. Its
+  timed check (1, 5, 15 or 60 minutes) and the re-check button catch anything else. Tabs that need a reload get a
   ↻ on the toolbar icon. If a check fails while the VPN reconnects, it keeps
   the last exit instead of falling back to your real timezone.
 - If your VPN extension has its own timezone feature (Windscribe's *Time Warp*, for example),
@@ -181,8 +183,11 @@ can tell three situations apart:
   Chrome's "blocked by an extension" error. Press **Allow** in the popup to carry on without the VPN
   until the exit changes. Connections a page already has open (WebSockets) aren't cut.
 
-Alibi doesn't only wait for its timer: when requests fail with network-change or proxy errors (what
-happens when a VPN connects or drops), it re-checks the exit within seconds. When the exit really
+Alibi doesn't only wait for its timer. When a VPN browser extension switches servers (it changes
+the browser's proxy setting), Alibi re-checks the exit right away and once more a few seconds later.
+When requests fail with network-change or proxy errors (what happens when a VPN app connects or
+drops), it re-checks within seconds. And opening the popup re-checks if the last answer is more
+than 20 seconds old. When the exit really
 changes, tabs that are still running the old persona get a **↻** on the toolbar icon, or, with
 *Open tabs → Reload in background*, get reloaded if you're not looking at them. Pages are never
 changed live, because a clock that jumps mid-page is a giveaway.

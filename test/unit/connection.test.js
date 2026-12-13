@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectionState, isHome } from '../../lib/connection.js';
+import { connectionState, isHome, exitCheckDue, proxyKey } from '../../lib/connection.js';
 
 const home = { ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 };
 const settings = (over = {}) => ({
@@ -52,4 +52,26 @@ test('unknown exit (lookup not done yet): keep protecting, never block', () => {
 test('manual country: no IP to compare, so never "home" or "dropped"', () => {
   const geo = { ip: '', countryCode: 'GR', provider: 'manual' };
   assert.deepEqual(connectionState(settings(), geo), { state: 'unknown', spoof: true, dropped: false, block: false });
+});
+
+test('exitCheckDue: only when following a VPN and the answer is old', () => {
+  const s = { enabled: true, vpn: { type: 'commercial', provider: 'offline' } };
+  const now = 1_000_000;
+  assert.equal(exitCheckDue(s, { checkedAt: now - 5_000 }, now), false);
+  assert.equal(exitCheckDue(s, { checkedAt: now - 25_000 }, now), true);
+  assert.equal(exitCheckDue(s, null, now), true);
+  assert.equal(exitCheckDue(s, { checkedAt: now, stale: true }, now), true);
+  assert.equal(exitCheckDue({ ...s, enabled: false }, null, now), false);
+  assert.equal(exitCheckDue({ ...s, vpn: { type: 'none' } }, null, now), false);
+  assert.equal(exitCheckDue({ ...s, vpn: { type: 'commercial', provider: 'manual' } }, null, now), false);
+});
+
+test('proxyKey: same setting, same key; another server, another key', () => {
+  const pac = (data) => ({ levelOfControl: 'controlled_by_other_extensions', value: { mode: 'pac_script', pacScript: { data } } });
+  assert.equal(proxyKey(pac('return "HTTPS de.example:443"')), proxyKey(pac('return "HTTPS de.example:443"')));
+  assert.notEqual(proxyKey(pac('return "HTTPS de.example:443"')), proxyKey(pac('return "HTTPS tr.example:443"')));
+  const fixed = (host) => ({ value: { mode: 'fixed_servers', rules: { singleProxy: { host, port: 443 } } } });
+  assert.notEqual(proxyKey(fixed('a.example')), proxyKey(fixed('b.example')));
+  assert.notEqual(proxyKey({ value: { mode: 'system' } }), proxyKey(pac('x')));
+  assert.equal(proxyKey(undefined), '');
 });

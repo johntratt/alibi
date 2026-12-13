@@ -59,6 +59,7 @@ Removing the extension deletes all of it.
 | `alarms` | Re-checking the VPN exit on your chosen interval |
 | `system.display` | Reading your real screen size (in the popup only) so screen values stay plausible |
 | `browsingData` | Only when you press *New identity here*: clears that one site's cookies, storage and caches |
+| `proxy` | Only to notice when a VPN extension switches servers (the proxy setting changes), so the VPN exit is re-checked right away. Alibi only reads the setting and never changes it |
 | `webRequest` | Only to notice failed requests with network-change errors, so the VPN exit is re-checked quickly. Alibi never reads or changes requests through it |
 
 ## Contact

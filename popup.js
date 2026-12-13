@@ -6,6 +6,7 @@ import { ZONES } from './lib/zones-data.js';
 import { siteOf } from './lib/site.js';
 import { readCounters, mergeCounters, classifyTracking } from './lib/tracking.js';
 import { SUSPECTS, candidates } from './lib/siterules.js';
+import { exitCheckDue } from './lib/connection.js';
 import { PRESETS, presetRule, matchPreset } from './lib/presets.js';
 
 const $ = (id) => document.getElementById(id);
@@ -867,6 +868,14 @@ function bind() {
   if (!shown) await refresh();
   // Background: let the worker re-check injection mode (e.g. "Allow User Scripts" just toggled).
   send('sync').then((r) => (r && r.rebuilt ? refresh() : null)).catch(() => {});
+  // Exit older than a few seconds (e.g. the VPN app switched servers): look again quietly.
+  if (exitCheckDue(state && state.settings, state && state.geo, Date.now())) {
+    $('refresh-geo').classList.add('spin');
+    send('refreshGeoIfDue')
+      .then((r) => (r && r.checked ? refresh() : null))
+      .catch(() => {})
+      .finally(() => $('refresh-geo').classList.remove('spin'));
+  }
   detectFarbling();
   // Report real GPU/screen only when they're missing or changed (WebGL init is slow).
   setTimeout(async () => {

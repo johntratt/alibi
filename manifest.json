@@ -20,7 +20,8 @@
     "alarms",
     "system.display",
     "webRequest",
-    "browsingData"
+    "browsingData",
+    "proxy"
   ],
   "host_permissions": [
     "<all_urls>"

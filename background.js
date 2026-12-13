@@ -15,7 +15,7 @@ import { lookupExit } from './lib/geo.js';
 import { locateCountry } from './lib/geoip.js';
 import { auditProbe, auditDiag, scoreAudit, auditContext, effectiveAcceptLanguage, summarizeAudit } from './lib/audit.js';
 import { siteOf, hostOf } from './lib/site.js';
-import { connectionState, ROUTE_ERRORS } from './lib/connection.js';
+import { connectionState, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS } from './lib/connection.js';
 import { readCounters, mergeCounters, classifyTracking } from './lib/tracking.js';
 import { setRule } from './lib/siterules.js';
 import { fontConfig } from './lib/fonts.js';
@@ -606,6 +606,28 @@ chrome.webRequest.onErrorOccurred.addListener((d) => {
 }, { urls: ['<all_urls>'] });
 if (self.navigator && navigator.connection) navigator.connection.addEventListener('change', () => recheckSoon('connection change'));
 
+// VPN browser extensions switch servers by changing the browser's proxy setting: nothing fails,
+// so watch the setting itself (read-only; Alibi never changes it) and look again right away,
+// then once more in case the new server was still connecting.
+let lastProxy = null;
+let proxyTimers = [];
+async function onProxyChange(details) {
+  const key = proxyKey(details);
+  if (key === lastProxy) return;
+  const first = lastProxy === null;
+  lastProxy = key;
+  if (first) return; // the first read after start-up is not a change
+  const s = await getSettings();
+  if (!exitCheckDue(s, null, Date.now())) return; // VPN mode off or exit picked by hand
+  for (const t of proxyTimers) clearTimeout(t);
+  proxyTimers = PROXY_RECHECK_DELAYS_MS.map((ms) =>
+    setTimeout(() => refreshGeo().catch((e) => console.warn('proxy recheck', e)), ms));
+}
+if (chrome.proxy && chrome.proxy.settings) {
+  chrome.proxy.settings.get({}, (d) => onProxyChange(d));
+  chrome.proxy.settings.onChange.addListener(onProxyChange);
+}
+
 // ---------------- automatic per-site check ----------------
 const CHECK_DELAY_MS = 1500; // let the page settle (and start its own fingerprinting) first
 const checkTimers = new Map();
@@ -762,6 +784,12 @@ async function handle(msg) {
     }
     case 'regenerateSeed':
       return newIdentity('seed regenerated');
+    case 'refreshGeoIfDue': {
+      // popup opened: re-check only if the last answer is old (no lookup on every click)
+      const [s, geo] = await Promise.all([getSettings(), getLocal('geo')]);
+      if (!exitCheckDue(s, geo, Date.now())) return { checked: false };
+      return { checked: true, ...(await refreshGeo()) };
+    }
     case 'refreshGeo': {
       const r = await refreshGeo({ force: true });
       if (!r.changed) await rebuild('geo refresh');
