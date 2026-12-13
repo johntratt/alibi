@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.1
+
+### Fixed
+- On some websites, background workers weren't fully covered and could show your real timezone.
+  They now get the same persona as the page.
+- On some websites, the site check and the tracker counter couldn't read Alibi's results. When a
+  worker isn't covered, the check now says why.
+- *Run* in the site check now shows that it ran ("Checking…", then the time of the check).
+
 ## 1.4.0
 
 **Highlights:** see what each site checks and what it got back, get a red

@@ -126,6 +126,9 @@
   ok('Intl.DisplayNames default locale', new Intl.DisplayNames(undefined, { type: 'region' }).resolvedOptions().locale === 'de-DE',
     new Intl.DisplayNames(undefined, { type: 'region' }).resolvedOptions().locale);
 
+  lieTest('URL.createObjectURL', URL.createObjectURL, URL);
+  lieTest('URL.revokeObjectURL', URL.revokeObjectURL, URL);
+
   // ---- fonts (Arial is "not stock" in this test config) ----
   {
     const fd = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'font');

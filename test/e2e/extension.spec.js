@@ -346,3 +346,29 @@ test('manual country: the exit is what you pick, without any lookup', async ({ a
   expect((await page.evaluate(() => window.__early__)).tz).toBe(tz);
   expect((await alibi.state()).status.connection.dropped).toBe(false);
 });
+
+test('check diagnosis: tells whether the page\'s Worker is still Alibi\'s', async ({ alibi, context }) => {
+  await spoofTimezone(alibi);
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const token = (await alibi.state()).settings.token;
+  const diag = () => alibi.worker.evaluate(async ([tk, url]) => {
+    const [t] = await chrome.tabs.query({ url });
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', func: globalThis.alibi.auditDiag, args: [tk] });
+    return r.result;
+  }, [token, PAGE]);
+  expect(await diag()).toMatchObject({ alibi: true, workerHooked: true, workerFallback: null });
+  await page.evaluate(() => { const W = window.Worker; window.Worker = function Worker(u, o) { return new W(u, o); }; });
+  const d = await diag();
+  expect(d.workerHooked).toBe(false);
+  expect(d.workerSrc).toContain('return new W(u, o)');
+  // a page without the token gets nothing
+  expect(await page.evaluate(() => { try { return typeof Function.prototype.toString.call(undefined, 'x'); } catch (e) { return e.name; } })).toBe('TypeError');
+});
+
+test('blob workers are covered even when the page forbids reading blob: URLs', async ({ alibi, context }) => {
+  await spoofTimezone(alibi);
+  const page = await context.newPage();
+  await page.goto(`${ORIGIN}/test/e2e/csp-worker.html`);
+  expect(await page.evaluate(() => window.workerTz)).toBe(TZ);
+});

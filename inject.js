@@ -157,7 +157,12 @@
     // Is this realm already patched by ANOTHER instance of Alibi (e.g. the frame's own
     // injected copy)? Our toString hook answers a secret token with its API object.
     try {
-      const other = rApply(FP.toString, undefined, [cfg.token]);
+      let other;
+      try {
+        other = rApply(FP.toString, cfg.token, [cfg.token]);
+      } catch (_) {
+        other = rApply(FP.toString, undefined, [cfg.token]);
+      }
       if (other && other.__alibi === cfg.token) {
         wsAdd(patchedRealms, FP);
         if (ctx.api && ctx.api !== other) {
@@ -340,7 +345,10 @@
     // 1. Function.prototype.toString (stealth core) — always first.
     // ==================================================================
     hookMethod(FP, 'toString', (self, args, orig) => {
-      if (self === undefined && args.length === 1 && args[0] === cfg.token) return api;
+      // Token API. `this` may be undefined or the token itself: page wrappers around toString
+      // (e.g. error-reporting libraries) may crash on undefined but pass a string through.
+      // Natively both throw, so neither form is observable without the secret.
+      if ((self === undefined || self === cfg.token) && args.length === 1 && args[0] === cfg.token) return api;
       if (self !== null && (typeof self === 'function' || typeof self === 'object')) {
         const regs = api.registries;
         for (let i = 0; i < regs.length; i++) {
@@ -1594,16 +1602,20 @@
       const childCfg = JSONstringify({ ...cfg, site, workerUrl: abs });
       const boot = '(' + bootSrc + ')(' + childCfg + ');\n//# sourceURL=' + MARK + '.js';
       const bootUrl = makeBlobUrl(boot);
-      let main;
+      const head = isModule ? 'import ' + JSONstringify(bootUrl) + ';\n' : 'importScripts(' + JSONstringify(bootUrl) + ');\n';
+      let mainUrl;
       if (strSlice(abs, 0, 5) === 'blob:') {
-        const orig = readBlobSync(abs); // page may revoke right after new Worker()
-        main = isModule ? 'import ' + JSONstringify(bootUrl) + ';\n' + orig : 'importScripts(' + JSONstringify(bootUrl) + ');\n' + orig;
+        // Page may revoke right after new Worker(): use the Blob it was made from if we saw it,
+        // else read it back synchronously.
+        const known = api.blobs[abs];
+        mainUrl = known
+          ? rApply(createURL, URLC, [new BlobC([head, known], { type: 'text/javascript' })])
+          : makeBlobUrl(head + readBlobSync(abs));
       } else {
-        main = isModule
-          ? 'import ' + JSONstringify(bootUrl) + ';\nimport ' + JSONstringify(abs) + ';'
-          : 'importScripts(' + JSONstringify(bootUrl) + ',' + JSONstringify(abs) + ');';
+        mainUrl = makeBlobUrl(isModule
+          ? head + 'import ' + JSONstringify(abs) + ';'
+          : 'importScripts(' + JSONstringify(bootUrl) + ',' + JSONstringify(abs) + ');');
       }
-      const mainUrl = makeBlobUrl(main);
       rApply(sto, G, [() => {
         try {
           rApply(revokeURL, URLC, [bootUrl]);
@@ -1614,21 +1626,46 @@
     }
     function workerTrap(t, args, nt) {
       let wrapped = null;
+      const why = (stage, e) => {
+        try {
+          api.diag.worker = stage + ': ' + (e && e.name ? e.name + ': ' + e.message : '' + e);
+        } catch (_) { /* ignore */ }
+      };
       try {
         wrapped = wrapWorkerUrl(args[0], args[1]);
-      } catch (_) {
+      } catch (e) {
+        why('preparing the worker', e);
         wrapped = null;
       }
       if (wrapped) {
         try {
           return rConstruct(t, [wrapped, args[1]], nt);
-        } catch (_) {
+        } catch (e) {
           /* CSP worker-src blocked blob: -> fall back to the unpatched worker */
+          why('starting the worker', e);
         }
       }
       return rConstruct(t, args, nt);
     }
-    if (M.workers && G.Worker && BlobC && createURL) hookCtor(G, 'Worker', { construct: workerTrap });
+    if (M.workers && G.Worker && BlobC && createURL) {
+      hookCtor(G, 'Worker', { construct: workerTrap });
+      // remember which Blob each blob: URL came from (see wrapWorkerUrl)
+      const isBlob = G.Object.prototype.isPrototypeOf;
+      const BlobP = BlobC.prototype;
+      hookMethod(URLC, 'createObjectURL', (self, args, orig) => {
+        const url = rApply(orig, self, args);
+        try {
+          if (args[0] && rApply(isBlob, BlobP, [args[0]])) api.blobs[url] = args[0];
+        } catch (_) { /* ignore */ }
+        return url;
+      });
+      hookMethod(URLC, 'revokeObjectURL', (self, args, orig) => {
+        try {
+          delete api.blobs['' + args[0]];
+        } catch (_) { /* ignore */ }
+        return rApply(orig, self, args);
+      });
+    }
     if (M.sharedWorkers && G.SharedWorker && BlobC && createURL) hookCtor(G, 'SharedWorker', { construct: workerTrap });
 
     // Service workers can't be patched from an extension, so their scope always shows the real
@@ -1800,6 +1837,11 @@
       registries: [new WeakMap()],
       // Fingerprinting-detector counters (module 14), shared by this instance's realms.
       counters: ObjCreate(null),
+      // blob: URL -> the Blob the page made it from, so workers can be wrapped without reading
+      // the blob back (some sites' connect-src forbids fetching blob: URLs).
+      blobs: ObjCreate(null),
+      // Why something couldn't be covered (read by the site check with the token).
+      diag: ObjCreate(null),
       adopt(list) {
         for (let i = 0; i < list.length; i++) {
           let found = false;

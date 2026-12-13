@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<!-- Fetching blob: URLs is forbidden, but workers from blob: are allowed (a real-world setup) -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self'" />
+<title>Alibi e2e CSP worker</title>
+</head>
+<body>
+<script>
+  window.workerTz = new Promise((resolve) => {
+    const url = URL.createObjectURL(new Blob(['postMessage(Intl.DateTimeFormat().resolvedOptions().timeZone)'], { type: 'text/javascript' }));
+    const w = new Worker(url);
+    URL.revokeObjectURL(url); // common pattern: revoke right away
+    w.onmessage = (e) => resolve(e.data);
+    w.onerror = (e) => resolve('error: ' + e.message);
+  });
+</script>
+</body>
+</html>

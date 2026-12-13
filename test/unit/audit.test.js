@@ -133,3 +133,14 @@ test('Temporal clock must agree with Intl and Date', () => {
   assert.match(row(fmt, 'temporal').detail, /another timezone/);
   assert.equal(row(scoreAudit(base(), ctx()), 'temporal'), undefined, 'no Temporal, no row');
 });
+
+test('worker row explains why a worker was not covered', () => {
+  const worker = realm('Europe/Athens', ['en-US', 'en']);
+  const replaced = scoreAudit(base({ worker, diag: { alibi: true, workerHooked: false, workerSrc: 'function(e){return new o(e)}' } }), ctx());
+  assert.match(row(replaced, 'worker').detail, /isn't Alibi's.*function\(e\)/);
+  assert.match(row(replaced, 'worker').fix, /Another extension/);
+  const blocked = scoreAudit(base({ worker, diag: { alibi: true, workerHooked: true, workerFallback: 'starting the worker: SecurityError: denied' } }), ctx());
+  assert.match(row(blocked, 'worker').detail, /couldn't wrap it \(starting the worker: SecurityError/);
+  assert.match(row(blocked, 'worker').fix, /report the site/);
+  assert.match(row(scoreAudit(base({ worker }), ctx()), 'worker').fix, /Reload the tab/);
+});

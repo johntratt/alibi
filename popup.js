@@ -1,6 +1,6 @@
 // Alibi popup. Extension pages are never spoofed, so this page can read REAL GPU/screen facts.
 import { shortGpu } from './lib/personas.js';
-import { auditProbe, scoreAudit, auditContext, effectiveAcceptLanguage } from './lib/audit.js';
+import { auditProbe, auditDiag, scoreAudit, auditContext, effectiveAcceptLanguage } from './lib/audit.js';
 import { zonesFor } from './lib/geoip.js';
 import { ZONES } from './lib/zones-data.js';
 import { siteOf } from './lib/site.js';
@@ -455,7 +455,8 @@ function renderAudit(result, err) {
   num.classList.add(score === null ? 'off' : score >= 90 ? 'ok' : score >= 60 ? 'warn' : 'err');
   const bad = rows.filter((r) => r.status === 'bad').length;
   $('audit-title').textContent = bad ? `${bad} mismatch${bad > 1 ? 'es' : ''} found` : 'Everything matches';
-  $('audit-sub').textContent = 'Score out of 100. Reload the tab after changing settings.';
+  const at = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  $('audit-sub').textContent = `Checked at ${at}. Reload the tab after changing settings.`;
   for (const r of rows) {
     const li = document.createElement('li');
     li.className = r.status;
@@ -480,17 +481,26 @@ async function runAudit() {
   if (!host) return renderAudit(null, 'Open a website first (not a browser or store page).');
   const btn = $('audit-run');
   btn.disabled = true;
-  btn.textContent = '…';
+  btn.textContent = 'Checking…';
+  $('audit-list').style.opacity = '0.4';
+  const started = Date.now();
   try {
     const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: auditProbe });
     if (!res || !res.result) throw new Error('No answer from the page');
+    try {
+      const [d] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: auditDiag, args: [state.settings.token] });
+      res.result.diag = d && d.result;
+    } catch { /* diagnostics are optional */ }
     const ctx = { ...auditContext(state, siteOf(host)), acceptLanguage: await effectiveAcceptLanguage(host) };
     renderAudit(scoreAudit(res.result, ctx));
   } catch (e) {
     renderAudit(null, e.message);
   } finally {
+    // keep the feedback visible briefly: the check itself often takes only a few milliseconds
+    await new Promise((r) => setTimeout(r, Math.max(0, 500 - (Date.now() - started))));
+    $('audit-list').style.opacity = '';
     btn.disabled = false;
-    btn.textContent = 'Run';
+    btn.textContent = 'Run again';
   }
 }
 

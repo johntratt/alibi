@@ -13,7 +13,7 @@
 import { buildPersona, osFromPlatform, randomHex } from './lib/personas.js';
 import { lookupExit } from './lib/geo.js';
 import { locateCountry } from './lib/geoip.js';
-import { auditProbe, scoreAudit, auditContext, effectiveAcceptLanguage, summarizeAudit } from './lib/audit.js';
+import { auditProbe, auditDiag, scoreAudit, auditContext, effectiveAcceptLanguage, summarizeAudit } from './lib/audit.js';
 import { siteOf, hostOf } from './lib/site.js';
 import { connectionState, ROUTE_ERRORS } from './lib/connection.js';
 import { readCounters, mergeCounters, classifyTracking } from './lib/tracking.js';
@@ -855,7 +855,7 @@ async function handle(msg) {
 handle({ type: 'sync' }).catch((e) => console.warn('sync on wake', e));
 
 // For the service-worker console and the end-to-end tests (test/e2e). Pages can't reach it.
-globalThis.alibi = { handle, rebuild, refreshGeo, getSettings, resyncTabs };
+globalThis.alibi = { handle, rebuild, refreshGeo, getSettings, resyncTabs, auditDiag };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // the popup and Alibi's own pages (backup.html) only; never content scripts on websites
