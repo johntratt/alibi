@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.4
 
 ### Fixed
 - For zones Chrome knows by an older name (Buenos Aires, Kolkata, Kyiv, Ho Chi Minh City and
