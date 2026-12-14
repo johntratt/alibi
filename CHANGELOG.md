@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Fixed
+- For zones Chrome knows by an older name (Buenos Aires, Kolkata, Kyiv, Ho Chi Minh City and
+  others), Temporal reported the new name while Intl reported the old one: a mismatch a real
+  browser never has. Every API now reports the name the browser itself uses.
 - The site check no longer reports an *Accept-Language header* mismatch when Chrome adds the base
   language to the header by itself (JavaScript says `en-US`, the header sends `en-US, en`).
 

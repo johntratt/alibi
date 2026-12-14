@@ -424,3 +424,22 @@ test('a VPN switching off is noticed even after Alibi\'s background went to slee
     await ext.evaluate(() => chrome.proxy.settings.clear({ scope: 'regular' }));
   }
 });
+
+test('zones with an older name: Date, Intl and Temporal all report the name the browser itself uses', async ({ alibi, context }) => {
+  const tz = realTz === 'America/Buenos_Aires' ? 'Asia/Kolkata' : 'America/Argentina/Buenos_Aires';
+  await alibi.set({ vpn: { type: 'none' }, persona: { timezone: tz, languages: '' } });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const r = await page.evaluate((zone) => ({
+    intl: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    temporal: typeof Temporal !== 'undefined' ? Temporal.Now.timeZoneId() : null,
+    zoned: typeof Temporal !== 'undefined' ? Temporal.Now.zonedDateTimeISO().timeZoneId : null,
+    // what this browser calls the zone when asked directly (the name a real user there would get)
+    own: new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone,
+  }), tz);
+  expect(r.intl).toBe(r.own);
+  if (r.temporal !== null) {
+    expect(r.temporal).toBe(r.own);
+    expect(r.zoned).toBe(r.own);
+  }
+});

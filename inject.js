@@ -818,6 +818,14 @@
         T = null; // invalid zone
       }
     }
+    // Report the zone by the name this browser itself uses (Chrome says America/Buenos_Aires for
+    // America/Argentina/Buenos_Aires, in Intl and Temporal alike), so every API gives the same name.
+    if (F) {
+      try {
+        const own = F.resolvedOptions().timeZone;
+        if (typeof own === 'string' && own) T = own;
+      } catch (_) { /* keep T */ }
+    }
 
     // Locale override (from VPN country or user setting)
     const L = M.intl && cfg.locale ? cfg.locale : null;
