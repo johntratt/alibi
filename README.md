@@ -7,6 +7,13 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/johntratt/alibi/releases/latest"><b>Download the latest version</b></a>
+  &nbsp;·&nbsp; <a href="#install">How to install</a>
+  &nbsp;·&nbsp; <a href="#checking-it-works">Check it works</a>
+  &nbsp;·&nbsp; <a href="PRIVACY.md">Privacy</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/johntratt/alibi/releases/latest"><img src="https://img.shields.io/github/v/release/johntratt/alibi?label=release&color=2f6bff" alt="Latest release" /></a>
   <a href="https://github.com/johntratt/alibi/actions/workflows/ci.yml"><img src="https://github.com/johntratt/alibi/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/johntratt/alibi?color=35e0a1" alt="MIT license" /></a>
@@ -16,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/popup-main.jpg" width="260" alt="Alibi popup: protected, VPN exit in Amsterdam" />
+  <img src="docs/popup-main.jpg" width="260" alt="Alibi popup: protected, VPN exit in the Netherlands" />
   &nbsp;
   <img src="docs/popup-check.jpg" width="260" alt="What this site sees: timezone, iframe, worker and language all match the VPN exit" />
   &nbsp;
@@ -31,6 +38,12 @@ to everything, but sites like CreepJS spot that noise right away.
 
 So Alibi does it differently. Each site sees one normal-looking device, and the things that give
 away your location (timezone, language, WebRTC, geolocation) follow wherever your VPN exits.
+
+**Contents:** [What it does](#what-it-does) · [Install](#install) ·
+[Using it with a VPN](#using-it-with-a-vpn) · [When a site breaks](#when-a-site-breaks) ·
+[Tracker counter](#which-sites-are-fingerprinting-you) ·
+[VPN drops](#when-the-vpn-drops-or-isnt-needed) · [Brave](#brave) ·
+[Checking it works](#checking-it-works) · [Limits](#what-it-cant-do) · [Privacy](#privacy)
 
 ## What it does
 
@@ -69,7 +82,7 @@ It's not in the Chrome Web Store yet, so you load it unpacked (Chrome 120+, Brav
 4. Open Alibi's **Details** and turn on **Allow User Scripts**. Without it Alibi starts a few
    milliseconds late, and early page scripts can still see real values. The popup will nag you
    if it's off.
-5. Pin it and open the popup once, so it can read your real GPU and screen.
+5. Pin it and open the popup once, so it can read your real screen size.
 6. With your VPN on, go to **Preferences → Connection**, pick *VPN app* or *VPN extension*, and
    check the exit it shows is the same as in your VPN client.
 
@@ -214,8 +227,9 @@ Brave already randomizes hardware, canvas and audio ("farbling"), so there's a s
 With the Alibi engine, service workers are the one place an extension can't reach, so Alibi
 blocks new ones (same error Chrome gives when site storage is blocked). That can break offline
 mode or push notifications on some web apps. If something breaks, turn it off under Protection or
-pause Alibi for that site. One downside: with Brave's protection off, sites can see your real
-installed fonts. Nothing an extension can do about that one.
+pause Alibi for that site. One downside: with Brave's protection off, sites can still find your
+real installed fonts by measuring text in the page layout. The [Fonts](#fonts) shield covers the
+other ways of checking.
 
 Brave also exposes `navigator.brave`, so sites can always tell it's Brave. Alibi doesn't try to
 hide that.
@@ -230,8 +244,9 @@ would, and compares what they report with your VPN exit:
 |---|---|
 | Date timezone | `Date` offsets in winter and summer match the exit's timezone |
 | Intl timezone | `Intl.DateTimeFormat` reports the exit's timezone |
+| Temporal clock | `Temporal` reports the same timezone as `Intl` (only in browsers that have it) |
 | Iframe / Worker | They report the same timezone, languages and locale as the page |
-| Accept-Language header | The header Alibi sends lists the same languages as `navigator.languages` |
+| Accept-Language header | The header lists the same languages as `navigator.languages` (a base language Chrome adds by itself is fine) |
 | Intl locale | Dates and numbers are formatted in the same language as `navigator.language` |
 | Language vs exit country | The language's region is the exit country (amber if not: normal for travellers) |
 | WebRTC | Only hidden (mDNS) addresses or the exit IP, no local or real IP |
@@ -261,22 +276,22 @@ and reload after changing settings.
   hashes stay the same on reload and differ between sites.
 - [BrowserScan](https://www.browserscan.net): timezone from IP and from JavaScript match.
 
-There's also a local test page (61 checks) and a few others. See
+There's also a local test page (76 checks) and a few others. See
 [CONTRIBUTING.md](CONTRIBUTING.md#testing). The reasoning behind all of this is in
 [RESEARCH.md](RESEARCH.md).
 
 ### Latest results
 
-Brave (Chromium 156) on Windows 11, with a VPN browser extension:
+Alibi 1.4.5 on Windows 11. The end-to-end tests ran in Brave (Chromium 159) and plain Chromium:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 49/49 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 17/17 pass |
-| Lie and coherence harness (`test/harness.html`) | 74/74 pass |
+| Unit tests (`npm test`) | 58/58 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 41/41 pass |
+| Lie and coherence harness (`test/harness.html`) | 76/76 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
-| CreepJS (pinned copy, Alibi on) | no lies, 0% stealth, timezone and workers match |
-| Fonts shield vs CreepJS font probe | same result as a stock Windows install |
+| CreepJS (pinned copy, Alibi on) | no lies, 0% stealth |
+| Fonts shield vs CreepJS font probe (measured on 1.4.0) | same result as a stock Windows install |
 
 ## What it can't do
 
@@ -303,8 +318,8 @@ If you find a way for a site to see through Alibi, please report it privately. S
 
 ## Roadmap and contributing
 
-Next is testing on Chrome, Edge, macOS and Linux, then hiding extra fonts, a proper first-run
-setup, automated tests and a Firefox version. The plan is in [ROADMAP.md](ROADMAP.md).
+Next is testing on Edge, macOS and Linux, a proper first-run setup, a Chrome Web Store listing and
+later a Firefox version. The plan is in [ROADMAP.md](ROADMAP.md).
 
 Test reports from setups I haven't tried are the most helpful thing right now. Setup, test pages
 and the rules for changes are in [CONTRIBUTING.md](CONTRIBUTING.md).

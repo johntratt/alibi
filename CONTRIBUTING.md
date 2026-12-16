@@ -31,7 +31,7 @@ node tools/serve.js 8765
 
 | Page | What it checks |
 |---|---|
-| <http://localhost:8765/test/harness.html> | 61 lie-detector and coherence checks. Add `?tz=America/New_York` for a DST zone. **All must pass.** |
+| <http://localhost:8765/test/harness.html> | 76 lie-detector and coherence checks. Add `?tz=America/New_York` for a DST zone. **All must pass.** |
 | <http://localhost:8765/test/audit.html> | The popup's consistency check run against `inject.js`. Must score 100 |
 | <http://localhost:8765/test/shared.html> | A shared worker reports the same values as the page |
 | <http://localhost:8765/test/sw.html> | Service-worker blocking looks native |

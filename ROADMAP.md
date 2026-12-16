@@ -7,8 +7,8 @@ depending on what testing turns up.
 |---|---|---|
 | 1.3.0 | Dec 2026 (out) | First public release |
 | 1.3.1 | Dec 2026 | Test on Chrome, Edge, macOS, Linux and fix what breaks |
-| 1.4.0 | Dec 2026 (out) | Site checks, VPN-drop protection, site rules, font hiding |
-| 1.5.0 | Feb/Mar 2027 | Automated tests in CI, more consistency checks |
+| 1.4.x | Dec 2026 (out) | Site checks, VPN-drop protection, site rules, font hiding, automated browser tests, instant VPN server switching |
+| 1.5.0 | Feb/Mar 2027 | First-run setup, popup tests, more consistency checks |
 | 1.6.0 | Q2 2027 | Firefox version |
 | 2.0.0 | Q3 2027 | Chrome Web Store / Edge / Firefox listings, translations |
 
@@ -41,7 +41,7 @@ So far I've only tested properly on Brave 158 on Windows 11, with a VPN browser 
 - [ ] Other VPN extensions (Proton etc.)
 - [ ] VPN apps (WireGuard/OpenVPN: Mullvad, Proton, NordVPN…)
 - [ ] No VPN at all
-- [ ] Switching servers mid-session (exit picked up again, persona rebuilt)
+- [x] Switching servers mid-session (exit picked up again, persona rebuilt)
 - [ ] VPN reconnecting (keeps the last exit, doesn't fall back to the real timezone)
 
 ### Other things for 1.3.1
@@ -68,10 +68,11 @@ So far I've only tested properly on Brave 158 on Windows 11, with a VPN browser 
   real values until they're removed)
 - [ ] Maybe: a keyboard shortcut to toggle Alibi on the current site
 
-## 1.5.0: automated testing
+## 1.5.0: more automated testing
 
-- [ ] GitHub Actions that start Chromium with the extension loaded and run the test page, the
-  worker pages and a pinned copy of CreepJS. Any lie or mismatch fails the build
+- [x] GitHub Actions that start Chromium with the extension loaded and run the end-to-end tests
+  (pages, iframes, workers, VPN changes). Any failure fails the build
+- [ ] Run the lie-detector page and a pinned copy of CreepJS there too
 - [ ] Screenshot tests for each popup state
 - [ ] Check WebGPU `adapter.limits` against the persona GPU, only change them when the result is
   definitely consistent
