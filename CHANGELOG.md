@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.5
 
 **Security fix, please update**, then press **New identity** once (Preferences → Identity).
 
