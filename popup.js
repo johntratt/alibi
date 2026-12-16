@@ -4,9 +4,11 @@ import { auditProbe, auditDiag, scoreAudit, auditContext, effectiveAcceptLanguag
 import { zonesFor } from './lib/geoip.js';
 import { ZONES } from './lib/zones-data.js';
 import { siteOf } from './lib/site.js';
+import { siteToken } from './lib/sitetoken.js';
 import { readCounters, mergeCounters, classifyTracking } from './lib/tracking.js';
 import { SUSPECTS, candidates } from './lib/siterules.js';
 import { exitCheckDue } from './lib/connection.js';
+import { sameTz } from './lib/tzname.js';
 import { PRESETS, presetRule, matchPreset } from './lib/presets.js';
 
 const $ = (id) => document.getElementById(id);
@@ -223,7 +225,7 @@ function render() {
   // quick facts
   const tzVal = $('fact-tz');
   if (persona && persona.timezone) { tzVal.textContent = persona.timezone; setTone(tzVal, 'ok'); }
-  else if (vpnOn && geo && real && geo.timezone === real.timezone) { tzVal.textContent = 'Matches VPN'; setTone(tzVal, 'ok'); }
+  else if (vpnOn && geo && real && sameTz(geo.timezone, real.timezone)) { tzVal.textContent = 'Matches VPN'; setTone(tzVal, 'ok'); }
   else { tzVal.textContent = real && real.timezone ? real.timezone + ' (real)' : 'Real'; setTone(tzVal, null); }
   const langs = persona && persona.nav && persona.nav.languages;
   $('fact-lang').textContent = langs && langs.length ? langs[0] : (real && real.languages && real.languages[0]) || 'Real';
@@ -422,7 +424,7 @@ function countryName(cc) {
 const PREF_TABS = ['vpn', 'protection', 'persona', 'safety'];
 function showTab(name) {
   if (!PREF_TABS.includes(name)) name = 'vpn';
-  for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === name);
+  for (const b of document.querySelectorAll('.tabs [data-tab]')) b.classList.toggle('on', b.dataset.tab === name);
   for (const p of document.querySelectorAll('.panel')) p.classList.toggle('on', p.dataset.panel === name);
   try { localStorage.setItem('alibi-tab', name); } catch { /* ignore */ }
 }
@@ -489,7 +491,7 @@ async function runAudit() {
     const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: auditProbe });
     if (!res || !res.result) throw new Error('No answer from the page');
     try {
-      const [d] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: auditDiag, args: [state.settings.token] });
+      const [d] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'ISOLATED', func: auditDiag, args: [await siteToken(state.settings, siteOf(host))] });
       res.result.diag = d && d.result;
     } catch { /* diagnostics are optional */ }
     const ctx = { ...auditContext(state, siteOf(host)), acceptLanguage: await effectiveAcceptLanguage(host) };
@@ -546,7 +548,7 @@ async function runTracking() {
     return renderTracking(null, 'Alibi is off for this site.');
   }
   try {
-    const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, world: 'MAIN', func: readCounters, args: [state.settings.token] });
+    const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, world: 'ISOLATED', func: readCounters, args: [await siteToken(state.settings, siteOf(tabHost()))] });
     const merged = mergeCounters(frames.map((f) => f.result));
     if (!frames.some((f) => f.result)) return renderTracking(null, 'Reload the tab: it was opened before Alibi was running.');
     renderTracking(classifyTracking(merged));
@@ -714,7 +716,7 @@ async function save(patch) {
 }
 
 function bind() {
-  for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
+  for (const b of document.querySelectorAll('.tabs [data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab));
   try { showTab(localStorage.getItem('alibi-tab')); } catch { /* ignore */ }
   $('open-prefs').addEventListener('click', () => openPrefs());
   $('open-identity').addEventListener('click', () => openPrefs('persona'));

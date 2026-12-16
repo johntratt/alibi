@@ -15,7 +15,8 @@ export const test = base.extend({
     const context = await chromium.launchPersistentContext('', {
       ...(exe ? { executablePath: exe } : { channel: 'chromium' }),
       headless: !process.env.HEADED,
-      args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+      args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
+        '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
     });
     await use(context);
     await context.close();

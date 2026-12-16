@@ -31,7 +31,22 @@ details page. When that's off, `chrome.userScripts` is `undefined`. The popup
 detects this and tells the user what to do. The **fallback** path registers
 `inject.js` (MAIN) and `bridge.js` (ISOLATED) with `registerContentScripts` and
 hands over the config by event. It works, but it is racy, and the popup labels it
-"weak mode".
+"weak mode". Pages can listen to events on their own document, so the event name is
+random: both scripts agree on it at `document_start`, before any page script runs, and
+the bridge answers only that first request. A page can still listen inside its own frames, so what
+the bridge sends holds nothing but values made for that one site (see *What a page gets*).
+
+### What a page gets
+
+Whatever the core holds can be read by a page that tries: a worker can fetch its own source, and
+traps on `Object.prototype` or a replaced `toString` see values passing by. So `sitecfg.js` runs
+first and cuts the settings down to one site: the seed and the token are SHA-256 hashes of the
+install's secrets and the site, only that site's rules are applied, and the real timezone and the
+other sites are left out. The core's own objects have no prototype. The extension reads the tracker
+counter from the isolated world, over an event named after the site's token.
+
+In User Scripts mode, sandboxed and `data:` frames (which user scripts can't reach) are served by
+the bridge. It is asynchronous, so a script that runs at once in such a frame sees real values.
 
 ### Frames
 
@@ -60,7 +75,7 @@ After any of these it walks `window[0..length)` and runs `alibiCore` on every
 same-origin child realm **synchronously**, before control goes back to the page. All
 realms patched by one script instance share **one registry** of "native source
 strings". That way the child realm's `toString` reports the parent's hooks as native,
-and the reverse holds too. A random per-install **token** lets a second instance (the
+and the reverse holds too. A secret per-site **token** lets a second instance (the
 child frame's own injected copy) detect an already-patched realm and merge registries
 instead of double-patching. Double-patching would otherwise apply canvas noise twice
 and make the iframe's hash differ from the parent's.
@@ -161,7 +176,7 @@ never produces, and lie detectors look for them:
 **Persona engine (`lib/personas.js`).**
 
 1. **Seed.** `masterSeed` is 128-bit random and can rotate on every browser start.
-   The per-site seed is `hash(masterSeed | eTLD+1 of the top-level site)`, so it's
+   The per-site seed is `SHA-256(masterSeed | eTLD+1 of the top-level site)`, so it's
    stable within a site and its iframes but unlinkable across sites.
 2. **Keep what can't be faked convincingly.** The browser brand and full version
    (Chrome/Edge/Brave, `fullVersionList`) are always the real ones, because feature

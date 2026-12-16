@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Alibi e2e eavesdropper</title>
+<script>
+  // A hostile page: records the detail of every custom event dispatched here, asks for the config
+  // under every name Alibi has used, and tries to pose as either half of the hand-over.
+  window.heard = [];
+  const note = (v) => { if (typeof v === 'string') window.heard.push(v); };
+  const NAMES = ['alibi-config-v1', 'alibi-config-request-v1', 'alibi-bridge-hello', 'alibi-bridge-pair', 'mine'];
+  for (const n of NAMES) document.addEventListener(n, (e) => note(e.detail));
+  const get = Object.getOwnPropertyDescriptor(CustomEvent.prototype, 'detail').get;
+  Object.defineProperty(CustomEvent.prototype, 'detail', { configurable: true, get() { const v = get.call(this); note(v); return v; } });
+  const parse = JSON.parse;
+  JSON.parse = (t, r) => { note(t); return parse(t, r); };
+  const ask = () => {
+    document.dispatchEvent(new CustomEvent('alibi-config-request-v1'));
+    document.dispatchEvent(new CustomEvent('alibi-bridge-hello'));
+    document.dispatchEvent(new CustomEvent('alibi-bridge-pair', { detail: 'mine', cancelable: true }));
+  };
+  ask();
+  setInterval(ask, 50);
+</script>
+</head>
+<body><iframe src="about:blank"></iframe><iframe srcdoc="<p>hi</p>"></iframe></body>
+</html>

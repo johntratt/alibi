@@ -15,7 +15,7 @@ for f in background.js popup.js backup.js lib/*.js tools/*.js; do
   echo "ok (module)  $f"
 done
 # Classic scripts injected into pages (.cjs = script semantics despite package.json "type": "module")
-for f in inject.js bridge.js test/tests.js; do
+for f in inject.js bridge.js sitecfg.js frames.js test/tests.js; do
   cp "$f" "$tmp/$(basename "$f" .js).cjs"
   node --check "$tmp/$(basename "$f" .js).cjs"
   echo "ok (script)  $f"

@@ -10,11 +10,12 @@
  *  4. Apply declarativeNetRequest header rules and the WebRTC IP-handling policy,
  *     without ever touching proxy/routing settings owned by a VPN.
  */
-import { buildPersona, osFromPlatform, randomHex } from './lib/personas.js';
+import { buildPersona, osFromPlatform, gpuArchOf, randomHex } from './lib/personas.js';
 import { lookupExit } from './lib/geo.js';
 import { locateCountry } from './lib/geoip.js';
 import { auditProbe, auditDiag, scoreAudit, auditContext, effectiveAcceptLanguage, summarizeAudit } from './lib/audit.js';
 import { siteOf, hostOf } from './lib/site.js';
+import { siteToken } from './lib/sitetoken.js';
 import { connectionState, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS } from './lib/connection.js';
 import { readCounters, mergeCounters, classifyTracking } from './lib/tracking.js';
 import { setRule } from './lib/siterules.js';
@@ -103,7 +104,25 @@ function deepMerge(base, patch) {
   return out;
 }
 
+/** Current settings. The first call upgrades old ones and creates the identity, exactly once. */
+let settingsReady = null;
 async function getSettings() {
+  if (!settingsReady) settingsReady = prepareSettings();
+  try {
+    await settingsReady;
+  } catch (e) {
+    settingsReady = null;
+    throw e;
+  }
+  const { settings } = await chrome.storage.local.get('settings');
+  if (!settings || !settings.masterSeed || !settings.token) { // storage was cleared meanwhile
+    settingsReady = prepareSettings();
+    return settingsReady;
+  }
+  return deepMerge(DEFAULT_SETTINGS, settings);
+}
+
+async function prepareSettings() {
   const { settings } = await chrome.storage.local.get('settings');
   let s = deepMerge(DEFAULT_SETTINGS, settings || {});
   // v2 (1.2.0): audio and DOMRect noise are off by default (both detectable); old installs had them on.
@@ -129,8 +148,19 @@ async function getSettings() {
   return s;
 }
 
-async function saveSettings(s) {
-  await chrome.storage.local.set({ settings: s });
+/**
+ * Change the settings: `change(current)` returns the new ones. One at a time, so two changes made
+ * at the same moment can't overwrite each other.
+ */
+let settingsQueue = Promise.resolve();
+function updateSettings(change) {
+  const run = settingsQueue.then(async () => {
+    const next = change(await getSettings());
+    await chrome.storage.local.set({ settings: next });
+    return next;
+  });
+  settingsQueue = run.catch(() => {});
+  return run;
 }
 
 async function getLocal(key) {
@@ -138,6 +168,23 @@ async function getLocal(key) {
 }
 
 // ---------------- real-browser facts ----------------
+/**
+ * The real graphics card, so the persona can pick a sibling before the popup was ever opened.
+ * Null when WebGL isn't available here or runs in software (the popup then reports it instead).
+ */
+function realGpu() {
+  try {
+    const gl = new OffscreenCanvas(1, 1).getContext('webgl');
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = { vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) };
+    const lose = gl.getExtension('WEBGL_lose_context');
+    if (lose) lose.loseContext();
+    return gpuArchOf(gpu) ? gpu : null; // unknown or software renderer: don't guess
+  } catch {
+    return null;
+  }
+}
+
 async function detectReal() {
   const stored = (await getLocal('real')) || {};
   const real = { ...stored };
@@ -156,6 +203,7 @@ async function detectReal() {
   } catch {
     real.os = osFromPlatform(navigator.userAgent);
   }
+  if (!real.gpu) real.gpu = realGpu();
   await chrome.storage.local.set({ real });
   return real;
 }
@@ -164,7 +212,10 @@ async function detectReal() {
 let coreSourceCache = null;
 async function coreSource() {
   if (!coreSourceCache) {
-    coreSourceCache = await (await fetch(chrome.runtime.getURL('inject.js'))).text();
+    const read = async (f) => (await fetch(chrome.runtime.getURL(f))).text();
+    const [siteCfg, core] = await Promise.all([read('sitecfg.js'), read('inject.js')]);
+    // the page's copy of the settings is cut down to its own site before the core starts
+    coreSourceCache = `${siteCfg}\nconst __ALIBI_CFG__ = alibiSiteConfig(__ALIBI_ALL__);\n${core}`;
   }
   return coreSourceCache;
 }
@@ -182,8 +233,9 @@ async function userScriptsAvailable() {
 function excludeMatchesFor(sites) {
   const out = [];
   for (const d of sites || []) {
-    if (!d) continue;
-    out.push(`*://${d}/*`, `*://*.${d}/*`);
+    // one invalid pattern would make Chrome reject the whole registration, on every site
+    if (/^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/i.test(d) && !/^[\d.]+$/.test(d)) out.push(`*://${d}/*`, `*://*.${d}/*`);
+    else if (/^[\d.]+$|^\[[0-9a-f:.]+\]$/i.test(d || '')) out.push(`*://${d}/*`); // IP addresses have no subdomains
   }
   return out;
 }
@@ -209,9 +261,18 @@ async function unregisterAll() {
 async function registerInjection(cfg, settings) {
   await unregisterAll();
   const excludeMatches = excludeMatchesFor(settings.excludedSites);
+  await chrome.storage.local.set({ injectCfg: cfg });
+  const common = {
+    matches: ['<all_urls>'],
+    runAt: 'document_start',
+    allFrames: true,
+    matchOriginAsFallback: true,
+    persistAcrossSessions: true,
+  };
+  if (excludeMatches.length) common.excludeMatches = excludeMatches;
 
   if (await userScriptsAvailable()) {
-    const code = `(function(__ALIBI_CFG__){\n${await coreSource()}\n})(${JSON.stringify(cfg)});\n//# sourceURL=${SOURCE_URL}`;
+    const code = `(function(__ALIBI_ALL__){\n${await coreSource()}\n})(${JSON.stringify(cfg)});\n//# sourceURL=${SOURCE_URL}`;
     const script = {
       id: SCRIPT_ID,
       matches: ['<all_urls>'],
@@ -222,21 +283,17 @@ async function registerInjection(cfg, settings) {
     };
     if (excludeMatches.length) script.excludeMatches = excludeMatches;
     await chrome.userScripts.register([script]);
+    // User scripts can't reach sandboxed and data: frames: serve those through the bridge.
+    await chrome.scripting.registerContentScripts([
+      { ...common, id: BRIDGE_ID, js: ['frames.js', 'sitecfg.js', 'bridge.js'], world: 'ISOLATED' },
+      { ...common, id: SCRIPT_ID, js: ['inject.js'], world: 'MAIN' },
+    ]).catch((e) => console.warn('sandboxed frames', e)); // the pages themselves are covered
     return 'userScripts';
   }
 
   // Fallback: static core + async bridge (weak: early inline scripts can win the race).
-  await chrome.storage.local.set({ injectCfg: cfg });
-  const common = {
-    matches: ['<all_urls>'],
-    runAt: 'document_start',
-    allFrames: true,
-    matchOriginAsFallback: true,
-    persistAcrossSessions: true,
-  };
-  if (excludeMatches.length) common.excludeMatches = excludeMatches;
   await chrome.scripting.registerContentScripts([
-    { ...common, id: BRIDGE_ID, js: ['bridge.js'], world: 'ISOLATED' },
+    { ...common, id: BRIDGE_ID, js: ['sitecfg.js', 'bridge.js'], world: 'ISOLATED' },
     { ...common, id: SCRIPT_ID, js: ['inject.js'], world: 'MAIN' },
   ]);
   return 'fallback';
@@ -317,77 +374,74 @@ function makeInjectConfig(settings, persona, geo, real) {
 }
 
 // ---------------- rebuild pipeline ----------------
-let rebuilding = null;
-async function rebuild(reason = '') {
-  // Serialize rebuilds; collapse bursts into one.
-  if (rebuilding) {
-    await rebuilding.catch(() => {});
-  }
-  rebuilding = (async () => {
-    const settings = await getSettings();
-    const real = (await getLocal('real')) || (await detectReal());
-    const geo = await getLocal('geo');
-    const status = { reason, at: Date.now(), errors: [] };
+// Strictly one at a time, in order: two overlapping rebuilds would both register the page scripts,
+// and the second one fails with "Duplicate script ID".
+let rebuildQueue = Promise.resolve();
+function rebuild(reason = '') {
+  const run = rebuildQueue.then(() => rebuildNow(reason));
+  rebuildQueue = run.catch(() => {});
+  return run;
+}
 
-    if (!settings.enabled) {
-      await unregisterAll();
-      await applyHeaderRules([]);
-      await applyDropBlock(false).catch(() => {});
-      status.webrtc = await applyWebRtcPolicy(settings).catch((e) => ({ error: e.message }));
-      status.mode = 'disabled';
-      await chrome.storage.local.set({ status, persona: null });
-      await updateBadge(settings, geo, status);
-      return status;
-    }
+async function rebuildNow(reason) {
+  const settings = await getSettings();
+  const real = (await getLocal('real')) || (await detectReal());
+  const geo = await getLocal('geo');
+  const status = { reason, at: Date.now(), errors: [] };
 
-    // Home / VPN / dropped (P4, P5)
-    const { dropOverride = false } = await chrome.storage.session.get('dropOverride');
-    const conn = connectionState(settings, geo, dropOverride);
-    status.connection = conn;
-    await applyDropBlock(conn.block).catch((e) => status.errors.push(`block: ${e.message}`));
-    if (!conn.spoof) {
-      // at home (auto mode) or VPN dropped with "pause": fully native, consistent with the real IP
-      await unregisterAll();
-      await applyHeaderRules([]);
-      status.webrtc = await applyWebRtcPolicy({ ...settings, enabled: false }).catch((e) => ({ error: e.message }));
-      status.mode = conn.dropped ? 'dropped' : 'home';
-      await chrome.storage.local.set({ status, persona: null });
-      await updateBadge(settings, geo, status);
-      return status;
-    }
-
-    const persona = buildPersona({ settings, real, geo: settings.vpn.type !== 'none' ? geo : null });
-    if (braveDeferral(settings, real)) {
-      persona.label = `Brave handles hardware, GPU, screen, canvas & audio${persona.timezone ? ' · TZ ' + persona.timezone : ''}`;
-      persona.braveDeferral = true;
-    }
-    const cfg = makeInjectConfig(settings, persona, geo, real);
-
-    try {
-      status.mode = await registerInjection(cfg, settings);
-    } catch (e) {
-      status.errors.push(`injection: ${e.message}`);
-      status.mode = 'error';
-    }
-    try {
-      await applyHeaderRules(buildHeaderRules(persona, settings));
-    } catch (e) {
-      status.errors.push(`headers: ${e.message}`);
-    }
-    try {
-      status.webrtc = await applyWebRtcPolicy(settings);
-    } catch (e) {
-      status.errors.push(`webrtc: ${e.message}`);
-    }
-    await chrome.storage.local.set({ status, persona });
+  if (!settings.enabled) {
+    await unregisterAll();
+    await applyHeaderRules([]);
+    await applyDropBlock(false).catch(() => {});
+    status.webrtc = await applyWebRtcPolicy(settings).catch((e) => ({ error: e.message }));
+    status.mode = 'disabled';
+    await chrome.storage.local.set({ status, persona: null });
     await updateBadge(settings, geo, status);
     return status;
-  })();
-  try {
-    return await rebuilding;
-  } finally {
-    rebuilding = null;
   }
+
+  // Home / VPN / dropped (P4, P5)
+  const { dropOverride = false } = await chrome.storage.session.get('dropOverride');
+  const conn = connectionState(settings, geo, dropOverride);
+  status.connection = conn;
+  await applyDropBlock(conn.block).catch((e) => status.errors.push(`block: ${e.message}`));
+  if (!conn.spoof) {
+    // at home (auto mode) or VPN dropped with "pause": fully native, consistent with the real IP
+    await unregisterAll();
+    await applyHeaderRules([]);
+    status.webrtc = await applyWebRtcPolicy({ ...settings, enabled: false }).catch((e) => ({ error: e.message }));
+    status.mode = conn.dropped ? 'dropped' : 'home';
+    await chrome.storage.local.set({ status, persona: null });
+    await updateBadge(settings, geo, status);
+    return status;
+  }
+
+  const persona = buildPersona({ settings, real, geo: settings.vpn.type !== 'none' ? geo : null });
+  if (braveDeferral(settings, real)) {
+    persona.label = `Brave handles hardware, GPU, screen, canvas & audio${persona.timezone ? ' · TZ ' + persona.timezone : ''}`;
+    persona.braveDeferral = true;
+  }
+  const cfg = makeInjectConfig(settings, persona, geo, real);
+
+  try {
+    status.mode = await registerInjection(cfg, settings);
+  } catch (e) {
+    status.errors.push(`injection: ${e.message}`);
+    status.mode = 'error';
+  }
+  try {
+    await applyHeaderRules(buildHeaderRules(persona, settings));
+  } catch (e) {
+    status.errors.push(`headers: ${e.message}`);
+  }
+  try {
+    status.webrtc = await applyWebRtcPolicy(settings);
+  } catch (e) {
+    status.errors.push(`webrtc: ${e.message}`);
+  }
+  await chrome.storage.local.set({ status, persona });
+  await updateBadge(settings, geo, status);
+  return status;
 }
 
 async function updateBadge(settings, geo, status) {
@@ -466,7 +520,7 @@ async function resyncTabs(settings) {
 // ---------------- VPN exit discovery ----------------
 async function refreshGeo({ force = false } = {}) {
   const settings = await getSettings();
-  if (!force && settings.vpn.type === 'none') return { changed: false, geo: await getLocal('geo') };
+  if (!force && (!settings.enabled || settings.vpn.type === 'none')) return { changed: false, geo: await getLocal('geo') };
   const prev = await getLocal('geo');
   try {
     const geo = await lookupExit(settings.vpn.provider, {
@@ -499,10 +553,11 @@ async function refreshGeo({ force = false } = {}) {
   }
 }
 
+const freshIdentity = (s) => ({ ...s, masterSeed: randomHex(16), token: randomHex(16), persona: { ...s.persona, salt: randomHex(4) } });
+
 /** New master seed: new GPU pick, core count, canvas pattern and device IDs everywhere. */
 async function newIdentity(reason) {
-  const s = await getSettings();
-  await saveSettings({ ...s, masterSeed: randomHex(16), token: randomHex(16), persona: { ...s.persona, salt: randomHex(4) } });
+  await updateSettings(freshIdentity);
   return rebuild(reason);
 }
 
@@ -511,8 +566,7 @@ async function newIdentity(reason) {
  * site's cookies and storage cleared, since old cookies would link the new identity to the old one.
  */
 async function newSiteIdentity(site) {
-  const s = await getSettings();
-  await saveSettings({ ...s, siteSalts: { ...(s.siteSalts || {}), [site]: randomHex(8) } });
+  await updateSettings((s) => ({ ...s, siteSalts: { ...(s.siteSalts || {}), [site]: randomHex(8) } }));
   const tabs = (await chrome.tabs.query({})).filter((t) => siteOf(hostOf(t.url || '')) === site);
   const origins = new Set();
   for (const scheme of ['https', 'http']) for (const h of [site, 'www.' + site]) origins.add(`${scheme}://${h}`);
@@ -566,9 +620,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 chrome.runtime.onStartup.addListener(async () => {
   const s = await getSettings();
-  if (s.seed.rotate === 'startup') {
-    await saveSettings({ ...s, masterSeed: randomHex(16), token: randomHex(16), persona: { ...s.persona, salt: randomHex(4) } });
-  }
+  if (s.seed.rotate === 'startup') await updateSettings(freshIdentity);
   await detectReal();
   await scheduleAlarm();
   await refreshGeo();
@@ -695,7 +747,7 @@ async function trackTab(tabId, url) {
   if (!settings.enabled || !settings.modules.detect || settings.tracking.badge === false) return;
   let frames;
   try {
-    frames = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: readCounters, args: [settings.token] });
+    frames = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: 'ISOLATED', func: readCounters, args: [await siteToken(settings, siteOf(hostOf(url)))] });
   } catch {
     return;
   }
@@ -752,9 +804,11 @@ async function handle(msg) {
       return { settings, real, geo, persona, status, userScriptsAvailable: usAvail };
     }
     case 'saveSettings': {
-      const prev = await getSettings();
-      const s = deepMerge(prev, msg.patch || {});
-      await saveSettings(s);
+      let prev;
+      const s = await updateSettings((cur) => {
+        prev = cur;
+        return deepMerge(cur, msg.patch || {});
+      });
       // Picked a city for a multi-timezone country: re-locate from the table, no lookup needed.
       const zc = msg.patch && msg.patch.vpn && msg.patch.vpn.zoneChoice;
       const geo = await getLocal('geo');
@@ -765,10 +819,11 @@ async function handle(msg) {
       const r = await rebuild('settings');
       if (msg.patch && msg.patch.vpn && (msg.patch.vpn.provider !== undefined || msg.patch.vpn.onlineFallback !== undefined ||
         msg.patch.vpn.manualCountry !== undefined)) {
-        refreshGeo({ force: true }).catch(() => {});
+        refreshGeo({ force: s.enabled }).catch(() => {});
       }
       // Network lookup only when the VPN type changed, and never blocking the popup.
-      if (msg.patch && msg.patch.vpn && msg.patch.vpn.type !== undefined && msg.patch.vpn.type !== prev.vpn.type) {
+      // Pausing stops the regular exit checks; turning Alibi back on starts them again.
+      if (s.vpn.type !== prev.vpn.type || s.enabled !== prev.enabled) {
         scheduleAlarm().then(() => refreshGeo()).catch(() => {});
       } else if (msg.patch && msg.patch.vpn && msg.patch.vpn.checkMinutes !== undefined) {
         scheduleAlarm().catch(() => {});
@@ -810,60 +865,59 @@ async function handle(msg) {
       return { changed };
     }
     case 'setSiteRule': {
-      const s = await getSettings();
-      await saveSettings({ ...s, siteRules: setRule(s.siteRules, msg.site, msg.module, !!msg.on) });
+      await updateSettings((s) => ({ ...s, siteRules: setRule(s.siteRules, msg.site, msg.module, !!msg.on) }));
       return rebuild('site rule');
     }
     case 'newSiteIdentity':
       if (!msg.site) throw new Error('No site');
       return newSiteIdentity(msg.site);
     case 'setSiteRules': {
-      const s = await getSettings();
-      const siteRules = { ...(s.siteRules || {}) };
-      if (msg.rule && Object.keys(msg.rule).length) siteRules[msg.site] = msg.rule;
-      else delete siteRules[msg.site];
-      await saveSettings({ ...s, siteRules });
+      await updateSettings((s) => {
+        const siteRules = { ...(s.siteRules || {}) };
+        if (msg.rule && Object.keys(msg.rule).length) siteRules[msg.site] = msg.rule;
+        else delete siteRules[msg.site];
+        return { ...s, siteRules };
+      });
       return rebuild('site preset');
     }
     case 'restoreSettings': {
       // already checked against the current settings by lib/backup.js (readBackup)
-      const prev = await getSettings();
-      await saveSettings({ ...msg.settings, token: prev.token, settingsVersion: prev.settingsVersion });
+      const s = await updateSettings((prev) => ({ ...msg.settings, token: prev.token, settingsVersion: prev.settingsVersion }));
       await scheduleAlarm().catch(() => {});
       await scheduleRotation().catch(() => {});
-      refreshGeo({ force: true }).catch(() => {});
+      refreshGeo({ force: s.enabled }).catch(() => {});
       return rebuild('settings imported');
     }
     case 'resetSettings': {
-      const prev = await getSettings();
-      await saveSettings({ ...structuredClone(DEFAULT_SETTINGS), token: prev.token, masterSeed: prev.masterSeed,
-        persona: { ...DEFAULT_SETTINGS.persona, salt: prev.persona.salt }, siteSalts: prev.siteSalts, home: prev.home, settingsVersion: DEFAULT_SETTINGS.settingsVersion });
+      await updateSettings((prev) => ({ ...structuredClone(DEFAULT_SETTINGS), token: prev.token, masterSeed: prev.masterSeed,
+        persona: { ...DEFAULT_SETTINGS.persona, salt: prev.persona.salt }, siteSalts: prev.siteSalts, home: prev.home, settingsVersion: DEFAULT_SETTINGS.settingsVersion }));
       await scheduleAlarm().catch(() => {});
       await scheduleRotation().catch(() => {});
       return rebuild('settings reset');
     }
     case 'clearSiteRules': {
-      const s = await getSettings();
-      const siteRules = { ...(s.siteRules || {}) };
-      delete siteRules[msg.site];
-      await saveSettings({ ...s, siteRules });
+      await updateSettings((s) => {
+        const siteRules = { ...(s.siteRules || {}) };
+        delete siteRules[msg.site];
+        return { ...s, siteRules };
+      });
       return rebuild('site rules cleared');
     }
     case 'toggleSite': {
-      const s = await getSettings();
-      const set = new Set(s.excludedSites);
-      if (set.has(msg.site)) set.delete(msg.site);
-      else set.add(msg.site);
-      await saveSettings({ ...s, excludedSites: [...set] });
+      await updateSettings((s) => {
+        const set = new Set(s.excludedSites);
+        if (set.has(msg.site)) set.delete(msg.site);
+        else set.add(msg.site);
+        return { ...s, excludedSites: [...set] };
+      });
       return rebuild('site toggled');
     }
     case 'saveHome': {
       // Run with the VPN off: the IP the echo sees now is the home connection.
       const echo = await echoIp();
       const place = locateOffline(await loadGeoDb(), echo.ip, { loc: echo.loc });
-      const s = await getSettings();
       const home = { ip: echo.ip, countryCode: (place && place.countryCode) || echo.loc || '', savedAt: Date.now() };
-      await saveSettings({ ...s, home });
+      await updateSettings((s) => ({ ...s, home }));
       await chrome.storage.session.set({ dropOverride: true }); // VPN is off on purpose right now
       await chrome.storage.local.set({ geo: { ...(place || {}), ip: echo.ip, checkedAt: Date.now(), stale: false } });
       await rebuild('home saved');
@@ -888,7 +942,7 @@ async function handle(msg) {
 handle({ type: 'sync' }).catch((e) => console.warn('sync on wake', e));
 
 // For the service-worker console and the end-to-end tests (test/e2e). Pages can't reach it.
-globalThis.alibi = { handle, rebuild, refreshGeo, getSettings, resyncTabs, auditDiag };
+globalThis.alibi = { handle, rebuild, refreshGeo, getSettings, resyncTabs, auditDiag, readCounters, siteToken };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // the popup and Alibi's own pages (backup.html) only; never content scripts on websites

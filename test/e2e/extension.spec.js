@@ -249,9 +249,8 @@ test('tracker counter: badge shows the techniques a site used, popup data says w
   }, url), { timeout: 15_000 }).toBe('5'); // canvas, webgl, audio, navigator, screen
   const counters = await alibi.worker.evaluate(async (u) => {
     const [t] = await chrome.tabs.query({ url: u });
-    const { token } = (await chrome.storage.local.get('settings')).settings;
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', args: [token],
-      func: (tk) => JSON.parse(JSON.stringify(Function.prototype.toString.call(undefined, tk).counters)) });
+    const token = await globalThis.alibi.siteToken(await globalThis.alibi.getSettings(), 'localhost');
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, args: [token], func: globalThis.alibi.readCounters });
     return r.result;
   }, url);
   expect(counters.webgl.ret.UNMASKED_RENDERER).toBeTruthy();
@@ -351,10 +350,10 @@ test('check diagnosis: tells whether the page\'s Worker is still Alibi\'s', asyn
   await spoofTimezone(alibi);
   const page = await context.newPage();
   await page.goto(PAGE);
-  const token = (await alibi.state()).settings.token;
+  const token = await alibi.worker.evaluate(async () => globalThis.alibi.siteToken(await globalThis.alibi.getSettings(), 'localhost'));
   const diag = () => alibi.worker.evaluate(async ([tk, url]) => {
     const [t] = await chrome.tabs.query({ url });
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', func: globalThis.alibi.auditDiag, args: [tk] });
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: globalThis.alibi.auditDiag, args: [tk] });
     return r.result;
   }, [token, PAGE]);
   expect(await diag()).toMatchObject({ alibi: true, workerHooked: true, workerFallback: null });
@@ -442,4 +441,63 @@ test('zones with an older name: Date, Intl and Temporal all report the name the 
     expect(r.temporal).toBe(r.own);
     expect(r.zoned).toBe(r.own);
   }
+});
+
+// Without "Allow User Scripts" (how every install starts): these don't use the alibi fixture,
+// which turns it on.
+const handle = (worker, msg) => worker.evaluate((m) => globalThis.alibi.handle(m), msg);
+async function fallbackMode(worker) {
+  await handle(worker, { type: 'saveSettings', patch: { persona: { timezone: TZ }, siteRules: { 'private.example': { canvas: false } } } });
+  await expect.poll(async () => (await handle(worker, { type: 'getState' })).status.mode).toBe('fallback');
+  return (await handle(worker, { type: 'getState' })).settings;
+}
+
+test('user scripts off: the page can\'t read Alibi\'s settings', async ({ context, worker }) => {
+  const settings = await fallbackMode(worker);
+  const page = await context.newPage();
+  await page.goto(`${ORIGIN}/test/e2e/eavesdrop.html`);
+  await page.waitForTimeout(1500);
+  const heard = (await page.evaluate(() => window.heard)).join('\n');
+  for (const secret of [settings.masterSeed, settings.token, 'private.example', 'realTimezone']) expect(heard).not.toContain(secret);
+  // and the protection still arrived
+  expect(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(TZ);
+});
+
+test('user scripts off: every page load and frame still gets the persona', async ({ context, worker }) => {
+  await fallbackMode(worker);
+  const page = await context.newPage();
+  for (let i = 0; i < 8; i++) {
+    await page.goto(`${ORIGIN}/test/e2e/page.html?${i}`);
+    await expect.poll(() => page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), { timeout: 3000 }).toBe(TZ);
+  }
+  await page.goto(`${ORIGIN}/test/e2e/eavesdrop.html`);
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('iframe')]
+    .map((f) => f.contentWindow.Intl.DateTimeFormat().resolvedOptions().timeZone)), { timeout: 3000 }).toEqual([TZ, TZ]);
+});
+
+test('the real graphics card is known without opening the popup', async ({ context, worker }) => {
+  const page = await context.newPage();
+  const renderer = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl');
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
+  });
+  test.skip(!/RTX|Radeon RX|Apple M\d/.test(renderer), 'needs a graphics card Alibi knows');
+  await expect.poll(async () => ((await handle(worker, { type: 'getState' })).real || {}).gpu).toMatchObject({ renderer: expect.any(String) });
+});
+
+test('popup: the Check tab is highlighted when the site screen opens', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 540 });
+  await page.goto(`${ORIGIN}/test/popup-preview.html`);
+  await page.click('#open-site');
+  await expect(page.locator('[data-stab="audit"]')).toHaveClass(/\bon\b/);
+  await page.click('[data-stab="tracking"]');
+  await expect(page.locator('[data-stab="tracking"]')).toHaveClass(/\bon\b/);
+  await expect(page.locator('[data-stab="audit"]')).not.toHaveClass(/\bon\b/);
+});
+
+test('many changes at once: the protection is set up once, without errors', async ({ worker }) => {
+  const statuses = await worker.evaluate(() => Promise.all([1, 2, 3, 4, 5, 6].map(() => globalThis.alibi.rebuild('burst'))));
+  expect(statuses.flatMap((s) => s.errors)).toEqual([]);
+  expect(statuses.map((s) => s.mode)).not.toContain('error');
 });

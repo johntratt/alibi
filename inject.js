@@ -2,7 +2,7 @@
  * Alibi — MAIN-world core.
  *
  * Delivered either as a chrome.userScripts code string wrapped in
- *   (function(__ALIBI_CFG__){ <this file> })(<config json>)
+ *   (function(all){ <sitecfg.js>; const __ALIBI_CFG__ = alibiSiteConfig(all); <this file> })(<json>)
  * or (fallback) as a registered content script that receives its config via bridge.js.
  *
  * Design rules (RESEARCH.md §2):
@@ -12,6 +12,8 @@
  *    every realm this instance patches (main window, iframes, workers get their own copy).
  *  - Builtins used at call time are captured up-front so later page monkey-patching can't
  *    observe or break us.
+ *  - The config only holds values made for this one site (sitecfg.js): a page can get at it.
+ *    Objects of ours have no prototype, so getters on Object.prototype never see them.
  *  - Error stacks passing through hooks are scrubbed of our sourceURL marker.
  */
 (function alibiBoot(BOOT_CFG) {
@@ -24,9 +26,14 @@
   const rApply = R.apply;
   const rConstruct = R.construct;
   const rGOPD = R.getOwnPropertyDescriptor;
-  const rDefine = R.defineProperty;
   const rGetProto = R.getPrototypeOf;
   const rSetProto = R.setPrototypeOf;
+  const rawDefine = R.defineProperty;
+  // prototype-less descriptor: a page's Object.prototype.get/set/value must not leak into it
+  const rDefine = (o, k, d) => {
+    rSetProto(d, null);
+    return rawDefine(o, k, d);
+  };
   const ObjCreate = Object.create;
   const ObjKeys = Object.keys;
   const FnBind = Function.prototype.bind;
@@ -57,6 +64,36 @@
   const reExec = uncurry(RegExp.prototype.exec);
   const JSONstringify = JSON.stringify;
   const JSONparse = JSON.parse;
+  const isArray = Array.isArray;
+  const encodeURI_ = encodeURIComponent;
+  const decodeURI_ = decodeURIComponent;
+  const atob_ = atob;
+  const U8 = Uint8Array;
+  const TD = TextDecoder;
+  const tdDecode = uncurry(TextDecoder.prototype.decode);
+  // Private events on the document: Alibi's isolated-world side and its other instances in
+  // same-origin frames reach this core under a name only they know (the site's token).
+  const CE = typeof CustomEvent === 'undefined' ? null : CustomEvent;
+  const getDetail = CE && uncurry(rGOPD(CE.prototype, 'detail').get);
+  const docAdd = uncurry(EventTarget.prototype.addEventListener);
+  const docRemove = uncurry(EventTarget.prototype.removeEventListener);
+  const docDispatch = uncurry(EventTarget.prototype.dispatchEvent);
+
+  /** Deep copy without prototypes (arrays too: their toJSON lookup must not reach the page). */
+  function bare(v) {
+    if (v === null || typeof v !== 'object') return v;
+    let out;
+    if (isArray(v)) {
+      out = [];
+      for (let i = 0; i < v.length; i++) arrPush(out, bare(v[i]));
+      rSetProto(out, null);
+    } else {
+      out = ObjCreate(null);
+      const ks = ObjKeys(v);
+      for (let i = 0; i < ks.length; i++) out[ks[i]] = bare(v[ks[i]]);
+    }
+    return out;
+  }
   const MathFloor = Math.floor;
   const MathImul = Math.imul;
   const MathAbs = Math.abs;
@@ -66,6 +103,8 @@
 
   const MARK = 'alibi-core';
   const MAX_NOISE_PIXELS = 1 << 20; // skip noise on huge canvases (games, editors)
+
+  let wrapperSrc = ''; // raw source text every hooked method has (same for all Alibi instances)
 
   // Realm Function.prototype objects patched by THIS script instance.
   const patchedRealms = new WeakSet();
@@ -109,20 +148,6 @@
     return out;
   }
 
-  // Rough eTLD+1 without a PSL (good enough to key the per-site seed).
-  // ccTLD second levels (example.co.uk) and shared hosting suffixes where every subdomain is a
-  // different owner (user.github.io): both need three labels to identify the site.
-  const TWO_LEVEL = /\.(?:(?:co|com|net|org|gov|edu|ac|or|ne|go)\.[a-z]{2}|github\.io|gitlab\.io|netlify\.app|vercel\.app|pages\.dev|workers\.dev|web\.app|firebaseapp\.com|appspot\.com|herokuapp\.com|onrender\.com|fly\.dev|glitch\.me|blogspot\.com|wordpress\.com|azurewebsites\.net|cloudfront\.net|ngrok\.io|ngrok-free\.app)$/;
-  function siteOf(host) {
-    host = strToLower(host || '');
-    if (!host || reExec(/^[\d.]+$|:/, host)) return host;
-    const parts = strSplit(host, '.');
-    const n = reExec(TWO_LEVEL, host) ? 3 : 2;
-    let out = '';
-    for (let i = MathMin(n, parts.length); i >= 1; i--) out += (out ? '.' : '') + parts[parts.length - i];
-    return out;
-  }
-
   // ======================================================================
   // Stack scrubbing
   // ======================================================================
@@ -145,7 +170,7 @@
   // The core. Patches one realm `G` (window, iframe window, or worker global).
   // ======================================================================
   function alibiCore(cfg, G, ctx) {
-    ctx = ctx || {};
+    ctx = ctx || ObjCreate(null);
     let FP;
     try {
       FP = G.Function.prototype; // throws for cross-origin windows
@@ -155,62 +180,25 @@
     if (wsHas(patchedRealms, FP)) return null;
 
     // Is this realm already patched by ANOTHER instance of Alibi (e.g. the frame's own
-    // injected copy)? Our toString hook answers a secret token with its API object.
-    try {
-      let other;
-      try {
-        other = rApply(FP.toString, cfg.token, [cfg.token]);
-      } catch (_) {
-        other = rApply(FP.toString, undefined, [cfg.token]);
+    // injected copy)? It answers to the site's token, over an event or through its toString hook.
+    const other = cfg.token ? findInstance(cfg.token, G, FP) : null;
+    if (other) {
+      wsAdd(patchedRealms, FP);
+      if (ctx.api && ctx.api !== other) {
+        other.adopt(ctx.api.registries);
+        ctx.api.adopt(other.registries);
       }
-      if (other && other.__alibi === cfg.token) {
-        wsAdd(patchedRealms, FP);
-        if (ctx.api && ctx.api !== other) {
-          other.adopt(ctx.api.registries);
-          ctx.api.adopt(other.registries);
-        }
-        return other;
-      }
-    } catch (_) { /* native toString throws on undefined receiver: not patched */ }
+      other.listen(G); // the window may have got a new document since
+      return other;
+    }
     wsAdd(patchedRealms, FP);
 
     const api = ctx.api || makeApi(cfg.token);
     const registry = api.registries[0];
-    let M = cfg.modules || {};
+    const M = cfg.modules || ObjCreate(null);
     const isWorker = typeof G.document === 'undefined';
-
-    // ---------- per-site seed ----------
-    let site = cfg.site;
-    if (!site) {
-      try {
-        site = siteOf(G.top.location.hostname);
-      } catch (_) {
-        try {
-          const ao = G.location.ancestorOrigins;
-          site = ao && ao.length ? siteOf(new G.URL(ao[ao.length - 1]).hostname) : siteOf(G.location.hostname);
-        } catch (__) {
-          site = 'unknown';
-        }
-      }
-    }
-    // Per-site seed. A per-site salt gives one site a new identity (P10). 'load' rotation adds a
-    // random salt once per page instance: same-origin frames share this cfg object and workers
-    // inherit it, so a page stays internally consistent while every load gets a new pattern.
-    if (cfg.rotate === 'load' && !cfg.loadSalt && getRandomValues) {
-      const r = new Uint32Array(2);
-      rApply(getRandomValues, cryptoObj, [r]);
-      cfg.loadSalt = r[0].toString(36) + r[1].toString(36);
-    }
-    const siteSalt = cfg.siteSalts ? cfg.siteSalts[site] : undefined;
-    // "Site broken?" rules: shields turned off for this site only (values are always false).
-    const siteRule = cfg.siteRules ? cfg.siteRules[site] : undefined;
-    if (siteRule) {
-      const m = ObjCreate(null);
-      for (const k in M) m[k] = M[k];
-      for (const k in siteRule) if (siteRule[k] === false) m[k] = false;
-      M = m;
-    }
-    const SEED = hashStr(cfg.masterSeed + '|' + site + (siteSalt ? '|' + siteSalt : '') + (cfg.loadSalt ? '|' + cfg.loadSalt : ''));
+    const site = cfg.site;
+    const SEED = cfg.seed !== undefined ? cfg.seed : hashStr(cfg.masterSeed + '|' + site);
 
     // ---------- realm-native helpers ----------
     const realmToString = FP.toString;
@@ -253,6 +241,7 @@
           }
         },
       }[key];
+      if (!wrapperSrc) wrapperSrc = rApply(OUR_TOSTRING, w, []);
       finalize(w, orig);
       rDefine(target, key, { value: w, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
       return orig;
@@ -308,7 +297,7 @@
       const d = rGOPD(owner, key);
       if (!d || typeof d.value !== 'function') return null;
       const Orig = d.value;
-      const handler = {};
+      const handler = ObjCreate(null);
       if (traps.construct) {
         handler.construct = function (t, args, nt) {
           try {
@@ -348,7 +337,7 @@
       // Token API. `this` may be undefined or the token itself: page wrappers around toString
       // (e.g. error-reporting libraries) may crash on undefined but pass a string through.
       // Natively both throw, so neither form is observable without the secret.
-      if ((self === undefined || self === cfg.token) && args.length === 1 && args[0] === cfg.token) return api;
+      if (cfg.token && (self === undefined || self === cfg.token) && args.length === 1 && args[0] === cfg.token) return api;
       if (self !== null && (typeof self === 'function' || typeof self === 'object')) {
         const regs = api.registries;
         for (let i = 0; i < regs.length; i++) {
@@ -802,7 +791,7 @@
     // The background already drops T when it equals the real zone. Only fall back to asking the
     // page's Intl when that info is missing: another extension (e.g. a VPN's "time warp") may
     // already have made Intl report T while Date still runs on the real zone.
-    if (T && NDTF && !cfg.realTimezone) {
+    if (T && NDTF && !cfg.tzChecked && !cfg.realTimezone) {
       try {
         if (new NDTF().resolvedOptions().timeZone === T) T = null;
       } catch (_) { /* ignore */ }
@@ -1005,14 +994,18 @@
       });
 
       // parsing local-time strings
-      const ZONE_RE = /(?:Z|[+-]\d\d(?::?\d\d)?|\b(?:GMT|UTC|UT|[ECMP][SD]T)\b)\s*(?:\([^)]*\))?\s*$/i;
+      // Does the string name its own zone? A zone word or "Z", or a signed offset: but a sign only
+      // means an offset after a time, and a word only counts after a number ("2024-1-15" is a local date, not UTC-15).
+      const ZONE_RE = /\d(?:.*\b)?(?:Z|GMT|UTC|UT|[ECMP][SD]T)(?![a-z])|\d:\d[\d:.]*\s*(?:[AP]M)?\s*[+-]\s*\d/i;
+      const PAREN_RE = /\([^()]*\)/g; // the parser skips comments
+      const reReplace = uncurry(RegExp.prototype[Symbol.replace]);
       const DATE_ONLY_ISO = /^[+-]?\d{4,6}(?:-\d\d(?:-\d\d)?)?$/;
       const ISO_LOCAL = /^[+-]?\d{4,6}-\d\d-\d\dT/;
       function parseLocal(str) {
         const tn = rApply(dParse, ND, [str]);
         if (tn !== tn) return NaN;
-        const s = str.trim();
-        if (reExec(ZONE_RE, s) || reExec(DATE_ONLY_ISO, s)) return tn;
+        const s = reReplace(PAREN_RE, str, ' ');
+        if (reExec(ZONE_RE, s) || reExec(DATE_ONLY_ISO, str)) return tn;
         // Read the wall-clock fields by parsing the same string as UTC. Don't derive them
         // from the native offset: some V8 builds parse historical dates with LMT but report
         // a different getTimezoneOffset() for the same instant (seen in Brave 158).
@@ -1022,6 +1015,39 @@
         return fromWall(tn - realOff * 60000);
       }
       hookMethod(ND, 'parse', (self, args) => parseLocal('' + args[0]));
+      /** What `new Date(object)` works with: a Date's own time, else the object as a primitive. */
+      const TO_PRIM = Symbol.toPrimitive;
+      const isPrim = (v) => v === null || (typeof v !== 'object' && typeof v !== 'function');
+      function datePrimitive(o) {
+        try {
+          return getTime(o);
+        } catch (_) { /* not a Date */ }
+        const exotic = o[TO_PRIM];
+        if (exotic !== undefined && exotic !== null) {
+          const v = rApply(exotic, o, ['default']);
+          if (isPrim(v)) return v;
+        } else {
+          for (let i = 0; i < 2; i++) {
+            const f = i ? o.toString : o.valueOf;
+            if (typeof f !== 'function') continue;
+            const v = rApply(f, o, []);
+            if (isPrim(v)) return v;
+          }
+        }
+        throw new G.TypeError('Cannot convert object to primitive value');
+      }
+
+      // document.lastModified is written in local time ("01/31/2026 13:05:09")
+      if (!isWorker && G.Document) {
+        hookAccessor(G.Document.prototype, 'lastModified', (self, og) => {
+          const r = rApply(og, self, []);
+          const t = rApply(dParse, ND, [r]);
+          if (t !== t) return r;
+          rApply(dSetTime, tmp, [toWall(t)]);
+          return p2(rApply(U.getMonth, tmp, []) + 1) + '/' + p2(rApply(U.getDate, tmp, [])) + '/' + strPad('' + rApply(U.getFullYear, tmp, []), 4, '0') +
+            ' ' + p2(rApply(U.getHours, tmp, [])) + ':' + p2(rApply(U.getMinutes, tmp, [])) + ':' + p2(rApply(U.getSeconds, tmp, []));
+        });
+      }
 
       hookCtor(G, 'Date', {
         construct(t, args, nt) {
@@ -1029,8 +1055,10 @@
           if (args.length >= 2) {
             const w = rApply(dUTC, ND, args);
             a = [w !== w ? NaN : fromWall(w)];
-          } else if (args.length === 1 && typeof args[0] === 'string') {
-            a = [parseLocal(args[0])];
+          } else if (args.length === 1) {
+            const v = args[0] !== null && (typeof args[0] === 'object' || typeof args[0] === 'function')
+              ? datePrimitive(args[0]) : args[0];
+            a = [typeof v === 'string' ? parseLocal(v) : v];
           }
           return rConstruct(t, a, nt);
         },
@@ -1270,6 +1298,7 @@
       const mGetGroup = rGOPD(MDI, 'groupId').get;
       const mGetKind = rGOPD(MDI, 'kind').get;
       const mGetLabel = rGOPD(MDI, 'label').get;
+      const mEnumerate = G.MediaDevices.prototype.enumerateDevices;
       let origin = '';
       try {
         origin = G.location.origin;
@@ -1350,22 +1379,71 @@
         }
         return toRealm(out);
       }
-      hookMethod(G.MediaDevices.prototype, 'getUserMedia', (self, args, orig) => {
-        let c = args[0];
+      // A page may use an id it saved on an earlier visit, before this page has listed any
+      // device: list them first (natively, unseen) so the id can be mapped back.
+      const isOurs = (v) => typeof v === 'string' && v.length === 64 && mapGet(fakeToReal, v) === undefined;
+      const unknownId = (v) => {
+        if (isOurs(v)) return true;
+        if (!v || typeof v !== 'object') return false;
+        const ks = ObjKeys(v);
+        for (let i = 0; i < ks.length; i++) if (unknownId(v[ks[i]])) return true;
+        return false;
+      };
+      const learnIds = (next) => {
+        const go = () => next();
+        return rApply(pThen, rApply(mEnumerate, G.navigator.mediaDevices, []), [(list) => {
+          for (let i = 0; i < list.length; i++) fakeId(rApply(mGetId, list[i], []), rApply(mGetKind, list[i], []));
+          return next();
+        }, go]);
+      };
+      const deviceIds = (c) => {
+        if (!c || typeof c !== 'object') return null;
+        return [c.deviceId, c.audio && c.audio.deviceId, c.video && c.video.deviceId];
+      };
+      /** Run orig with ids mapped back by `map`, listing the devices first if one is unknown. */
+      const withRealIds = (self, args, orig, map, ids) => {
+        const run = () => {
+          let a = args;
+          try {
+            a = [map(args[0])];
+          } catch (_) { /* keep original */ }
+          return rApply(orig, self, args.length ? a : args);
+        };
+        let learn = false;
         try {
-          c = unmapMedia(c);
-        } catch (_) { /* keep original */ }
-        return rApply(orig, self, [c]);
-      });
+          learn = !!G.navigator.mediaDevices && unknownId(ids(args[0]));
+        } catch (_) { /* odd input: let the native method judge it */ }
+        return learn ? learnIds(run) : run();
+      };
+      hookMethod(G.MediaDevices.prototype, 'getUserMedia', (self, args, orig) =>
+        withRealIds(self, args, orig, unmapMedia, deviceIds));
+      // choosing a speaker
+      const plainId = (v) => [typeof v === 'string' ? v : null];
+      const unmapId = (v) => (typeof v === 'string' ? unmapConstraint(v) : v);
+      for (const P of [G.HTMLMediaElement && G.HTMLMediaElement.prototype, G.AudioContext && G.AudioContext.prototype]) {
+        if (P) hookMethod(P, 'setSinkId', (self, args, orig) => withRealIds(self, args, orig, unmapId, plainId));
+      }
+      const unmapTop = (c) => {
+        if (!c || typeof c !== 'object' || c.deviceId === undefined) return c;
+        const out = {};
+        const ks = ObjKeys(c);
+        for (let i = 0; i < ks.length; i++) out[ks[i]] = ks[i] === 'deviceId' ? unmapConstraint(c.deviceId) : c[ks[i]];
+        return toRealm(out);
+      };
+      hookMethod(G.MediaDevices.prototype, 'selectAudioOutput', (self, args, orig) =>
+        withRealIds(self, args, orig, unmapTop, deviceIds));
       const MST = G.MediaStreamTrack && G.MediaStreamTrack.prototype;
       if (MST) {
-        const fix = (r) => {
-          if (r && typeof r.deviceId === 'string') r.deviceId = fakeId(r.deviceId, 'track');
+        hookMethod(MST, 'applyConstraints', (self, args, orig) => withRealIds(self, args, orig, unmapTop, deviceIds));
+        const mstKind = rGOPD(MST, 'kind').get;
+        const fix = (self, r) => {
+          // same kind as in the device list, so a device has one id everywhere
+          if (r && typeof r.deviceId === 'string') r.deviceId = fakeId(r.deviceId, rApply(mstKind, self, []) + 'input');
           if (r && typeof r.groupId === 'string') r.groupId = hex64(SEED ^ 0x9e37, 'group|' + origin + '|' + r.groupId);
           return r;
         };
-        hookMethod(MST, 'getSettings', (self, args, orig) => fix(rApply(orig, self, args)));
-        hookMethod(MST, 'getCapabilities', (self, args, orig) => fix(rApply(orig, self, args)));
+        hookMethod(MST, 'getSettings', (self, args, orig) => fix(self, rApply(orig, self, args)));
+        hookMethod(MST, 'getCapabilities', (self, args, orig) => fix(self, rApply(orig, self, args)));
       }
     }
 
@@ -1517,7 +1595,9 @@
     function patchWindow(w) {
       if (!w || w === G) return;
       try {
-        alibiCore(cfg, w, { api, kind: 'frame' });
+        const c = ObjCreate(null);
+        c.api = api;
+        alibiCore(cfg, w, c);
       } catch (_) { /* cross-origin or detached */ }
     }
     function patchFrames() {
@@ -1549,7 +1629,7 @@
       if (NP) for (const k of ['appendChild', 'insertBefore', 'replaceChild']) hookMethod(NP, k, after);
       if (EP) {
         for (const k of ['append', 'prepend', 'after', 'before', 'replaceWith', 'replaceChildren',
-          'insertAdjacentElement', 'insertAdjacentHTML', 'setHTMLUnsafe']) hookMethod(EP, k, after);
+          'insertAdjacentElement', 'insertAdjacentHTML', 'setHTMLUnsafe', 'moveBefore']) hookMethod(EP, k, after);
         for (const k of ['innerHTML', 'outerHTML']) {
           hookAccessor(EP, k, null, (self, v, os) => {
             rApply(os, self, [v]);
@@ -1557,8 +1637,32 @@
           });
         }
       }
-      if (DocP) for (const k of ['write', 'writeln', 'append', 'prepend', 'replaceChildren']) hookMethod(DocP, k, after);
-      for (const C of [G.HTMLIFrameElement, G.HTMLFrameElement]) {
+      if (DocP) {
+        for (const k of ['append', 'prepend', 'replaceChildren', 'moveBefore', 'execCommand']) hookMethod(DocP, k, after);
+        // these can also start a fresh document, which drops every listener
+        for (const k of ['open', 'write', 'writeln']) {
+          hookMethod(DocP, k, (self, args, orig) => {
+            const r = after(self, args, orig);
+            api.listen(G);
+            return r;
+          });
+        }
+      }
+      const RangeP = G.Range && G.Range.prototype;
+      if (RangeP) for (const k of ['insertNode', 'surroundContents']) hookMethod(RangeP, k, after);
+      const FragP = G.DocumentFragment && G.DocumentFragment.prototype;
+      if (FragP) for (const k of ['append', 'prepend', 'replaceChildren', 'moveBefore']) hookMethod(FragP, k, after);
+      const ShadowP = G.ShadowRoot && G.ShadowRoot.prototype;
+      if (ShadowP) {
+        hookMethod(ShadowP, 'setHTMLUnsafe', after);
+        hookAccessor(ShadowP, 'innerHTML', null, (self, v, os) => {
+          rApply(os, self, [v]);
+          patchFrames();
+        });
+      }
+      // <object>/<embed> load their page later: patch before the page's own load handlers run
+      docAdd(G.document, 'load', patchFrames, true);
+      for (const C of [G.HTMLIFrameElement, G.HTMLFrameElement, G.HTMLObjectElement]) {
         if (!C) continue;
         hookAccessor(C.prototype, 'contentWindow', (self, og) => {
           const w = rApply(og, self, []);
@@ -1600,15 +1704,37 @@
       rApply(xSend, x, []);
       return rApply(xText, x, []);
     }
+    function dataUrlText(url) {
+      const hash = strIndexOf(url, '#');
+      if (hash !== -1) url = strSlice(url, 0, hash);
+      const comma = strIndexOf(url, ',');
+      if (comma === -1) return null;
+      const body = decodeURI_(strSlice(url, comma + 1));
+      if (!reExec(/;\s*base64\s*$/i, strSlice(url, 0, comma))) return body;
+      const bin = atob_(body);
+      const bytes = new U8(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = strCharCodeAt(bin, i);
+      return tdDecode(new TD(), bytes);
+    }
     function makeBlobUrl(src) {
       return rApply(createURL, URLC, [new BlobC([src], { type: 'text/javascript' })]);
     }
     function wrapWorkerUrl(urlArg, opts) {
       const abs = new URLC('' + urlArg, workerBase()).href;
-      if (strSlice(abs, 0, 5) === 'data:') return null; // opaque origin: leave alone
       const isModule = !!(opts && typeof opts === 'object' && opts.type === 'module');
-      const childCfg = JSONstringify({ ...cfg, site, workerUrl: abs });
-      const boot = '(' + bootSrc + ')(' + childCfg + ');\n//# sourceURL=' + MARK + '.js';
+      const child = ObjCreate(null);
+      for (const k in cfg) child[k] = cfg[k];
+      child.site = site;
+      child.token = ''; // not needed there
+      child.workerUrl = abs;
+      const childCfg = JSONstringify(child);
+      const bootCall = '(' + bootSrc + ')(' + childCfg + ');\n';
+      if (strSlice(abs, 0, 5) === 'data:') {
+        // Own opaque origin: it can't import our blob, so put the core in front of its source.
+        const src = dataUrlText(abs);
+        return src === null ? null : 'data:text/javascript;charset=utf-8,' + encodeURI_(bootCall + src);
+      }
+      const boot = bootCall + '//# sourceURL=' + MARK + '.js';
       const bootUrl = makeBlobUrl(boot);
       const head = isModule ? 'import ' + JSONstringify(bootUrl) + ';\n' : 'importScripts(' + JSONstringify(bootUrl) + ');\n';
       let mainUrl;
@@ -1632,6 +1758,14 @@
       }, 30000]);
       return mainUrl;
     }
+    function sameOriginUrl(u) {
+      try {
+        const x = new URLC('' + u, workerBase());
+        return x.protocol === 'data:' || x.protocol === 'blob:' || x.origin === G.location.origin;
+      } catch (_) {
+        return false;
+      }
+    }
     function workerTrap(t, args, nt) {
       let wrapped = null;
       const why = (stage, e) => {
@@ -1639,6 +1773,8 @@
           api.diag.worker = stage + ': ' + (e && e.name ? e.name + ': ' + e.message : '' + e);
         } catch (_) { /* ignore */ }
       };
+      // No URL, or another origin's script: natively an error, which a blob: URL would hide.
+      if (!args.length || !sameOriginUrl(args[0])) return rConstruct(t, args, nt);
       try {
         wrapped = wrapWorkerUrl(args[0], args[1]);
       } catch (e) {
@@ -1836,11 +1972,34 @@
       passGetter(findOwner(G, 'devicePixelRatio'), 'devicePixelRatio', 'screen');
     }
 
+    api.listen(G);
     return api;
+  }
+
+  /** The Alibi instance that already patched realm `G`, if any. */
+  function findInstance(token, G, FP) {
+    if (CE) {
+      try {
+        const box = ObjCreate(null);
+        box.api = null;
+        docDispatch(G.document, new CE(token, { detail: box }));
+        if (box.api) return box.api;
+      } catch (_) { /* worker, or no document */ }
+    }
+    try {
+      // Only hand the token to the native toString or to Alibi's own hook, never to a page's wrapper.
+      const ts = FP.toString;
+      const src = rApply(OUR_TOSTRING, ts, []);
+      if (src !== 'function toString() { [native code] }' && src !== wrapperSrc) return null;
+      const found = rApply(ts, token, [token]);
+      if (found && found.__alibi === token) return found;
+    } catch (_) { /* native toString throws on a string: not patched */ }
+    return null;
   }
 
   function makeApi(token) {
     const api = {
+      __proto__: null,
       __alibi: token,
       registries: [new WeakMap()],
       // Fingerprinting-detector counters (module 14), shared by this instance's realms.
@@ -1857,7 +2016,42 @@
           if (!found) arrPush(api.registries, list[i]);
         }
       },
+      /** Answer Alibi's own side on this realm's document (adding the same listener twice is a no-op). */
+      listen(G) {
+        if (!token || !CE) return;
+        let onAsk = wmGet(asked, G);
+        if (!onAsk) {
+          onAsk = (e) => {
+            const d = getDetail(e);
+            if (typeof d === 'string') {
+              // "<question>|<name of the event to answer with>" from the isolated world
+              const i = strIndexOf(d, '|');
+              const out = strSlice(d, 0, i) === 'diag' ? diag(G) : api.counters;
+              docDispatch(G.document, new CE(strSlice(d, i + 1), { detail: JSONstringify(out) }));
+            } else if (d !== null && typeof d === 'object') d.api = api;
+          };
+          wmSet(asked, G, onAsk);
+        }
+        try {
+          if (G.document) docAdd(G.document, token, onAsk);
+        } catch (_) { /* detached */ }
+      },
     };
+    const asked = new WeakMap();
+    /** Why workers might not be covered (shown by the site check). */
+    function diag(G) {
+      const W = G.Worker;
+      const out = ObjCreate(null);
+      out.alibi = true;
+      out.workerHooked = false;
+      for (let i = 0; i < api.registries.length; i++) if (wmHas(api.registries[i], W)) out.workerHooked = true;
+      out.workerSrc = null;
+      try {
+        if (!out.workerHooked) out.workerSrc = strSlice(rApply(OUR_TOSTRING, W, []), 0, 100);
+      } catch (_) { /* not a function */ }
+      out.workerFallback = api.diag.worker || null;
+      return out;
+    }
     return api;
   }
 
@@ -1865,29 +2059,43 @@
   // Boot
   // ======================================================================
   const G = self;
+  const start = (raw) => {
+    const cfg = bare(raw);
+    // sitecfg.js always sets it; the test pages pass a plain config. Frames then share it.
+    if (cfg.site === undefined) cfg.site = G.location.hostname;
+    const c = ObjCreate(null);
+    if (typeof document === 'undefined') c.workerUrl = cfg.workerUrl;
+    alibiCore(cfg, G, c);
+  };
   if (BOOT_CFG) {
-    alibiCore(BOOT_CFG, G, {
-      kind: typeof document === 'undefined' ? 'worker' : 'page',
-      workerUrl: typeof document === 'undefined' ? BOOT_CFG.workerUrl : undefined,
-    });
+    start(BOOT_CFG);
     return;
   }
-  // Fallback mode: config arrives from bridge.js (ISOLATED world).
-  if (typeof document === 'undefined') return;
-  const EVT = 'alibi-config-v1';
-  const REQ = 'alibi-config-request-v1';
-  let booted = false;
-  const docAdd = EventTarget.prototype.addEventListener;
+  // Fallback mode: config arrives from bridge.js (ISOLATED world) over DOM events, which the page
+  // can listen to as well. So before any page script has run, both sides agree on a random event
+  // name, and the config is only ever sent under that name. See bridge.js for the other half.
+  if (typeof document === 'undefined' || !getRandomValues) return;
+  const HELLO = 'alibi-bridge-hello';
+  const PAIR = 'alibi-bridge-pair';
+  const rnd = rApply(getRandomValues, cryptoObj, [new Uint32Array(4)]);
+  const channel = 'a' + rnd[0] + '-' + rnd[1] + '-' + rnd[2] + '-' + rnd[3];
   const onCfg = (e) => {
-    if (booted || typeof e.detail !== 'string') return;
+    docRemove(document, channel, onCfg);
     try {
-      const cfg = JSONparse(e.detail);
-      if (!cfg || cfg.v !== 1 || !cfg.token) return;
-      booted = true;
-      alibiCore(cfg, G, { kind: 'page' });
+      const cfg = JSONparse(getDetail(e));
+      if (cfg && cfg.v === 1 && cfg.token) start(cfg);
     } catch (_) { /* ignore */ }
   };
-  rApply(docAdd, document, [EVT, onCfg]);
-  document.dispatchEvent(new CustomEvent(REQ));
+  docAdd(document, channel, onCfg);
+  // The bridge cancels the event to say "got it" (dispatchEvent then returns false).
+  const pair = () => !docDispatch(document, new CE(PAIR, { detail: channel, cancelable: true }));
+  if (!pair()) {
+    // The bridge hasn't run yet: it says hello when it does, still before any page script.
+    const onHello = () => {
+      docRemove(document, HELLO, onHello);
+      pair();
+    };
+    docAdd(document, HELLO, onHello);
+  }
 })(typeof __ALIBI_CFG__ === 'undefined' ? null : __ALIBI_CFG__);
 //# sourceURL=alibi-core.js

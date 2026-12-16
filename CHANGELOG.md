@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+**Security fix, please update**, then press **New identity** once (Preferences → Identity).
+
+### Fixed
+- A website built to look for it could read Alibi's settings: your real timezone, the seed behind
+  your identities, a code that is the same on every site, and the sites you made rules for. Each
+  page now only gets values made for that one site, so there is nothing to link you by.
+- Your real timezone could show through some ways of writing dates (`2024-1-15`), a page's
+  "last modified" time, and some embedded frames and workers.
+- Video calls: choosing a speaker works, and a site can reopen the camera you used last time.
+- Sites could see your real graphics card until you opened the popup for the first time.
+- Changing several settings at the same moment could lose one, or leave Alibi with an error and no
+  protection.
+- While paused, Alibi no longer checks your exit IP. Turned back on, the regular checks return.
+- Turning Alibi off for a site with an IPv6 address no longer stops it everywhere.
+- The *Check* tab wasn't highlighted, and the popup didn't say *Matches VPN* for timezones Chrome
+  knows by an older name.
+
+### Good to know
+- Canvas patterns are new for every site after this update, once.
+- Sandboxed and `data:` frames are covered a moment after they start, so a script that runs
+  straight away in one can still see real values.
+
 ## 1.4.4
 
 ### Fixed
