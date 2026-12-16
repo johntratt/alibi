@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.6
+
+Alibi is now also in the [Chrome Web Store](https://chromewebstore.google.com/detail/djajecdhjkgdeldhpghabjelikchhdhp).
+Google reviews every version, so new ones come to GitHub first.
+
+### Changed
+- The popup shows which version of Alibi you have, next to the logo.
+- The *Tracking* tab no longer says "your GPU name": with the WebGL shield on, the site got the
+  graphics card Alibi made up, not yours.
+- Removed code that was no longer used.
+
+### Fixed
+- With *Geolocation* set to *Block*, a website could notice that Alibi was answering instead of the
+  browser.
+
 ## 1.4.5
 
 **Security fix, please update**, then press **New identity** once (Preferences → Identity).
