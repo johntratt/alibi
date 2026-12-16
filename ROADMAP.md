@@ -10,7 +10,7 @@ depending on what testing turns up.
 | 1.4.x | Dec 2026 (out) | Site checks, VPN-drop protection, site rules, font hiding, automated browser tests, instant VPN server switching |
 | 1.5.0 | Feb/Mar 2027 | First-run setup, popup tests, more consistency checks |
 | 1.6.0 | Q2 2027 | Firefox version |
-| 2.0.0 | Q3 2027 | Chrome Web Store / Edge / Firefox listings, translations |
+| 2.0.0 | Q3 2027 | Edge / Firefox listings, translations |
 
 ## 1.3.1: testing on more setups
 
@@ -91,7 +91,8 @@ So far I've only tested properly on Brave 158 on Windows 11, with a VPN browser 
 
 ## 2.0.0: stores
 
-- [ ] Chrome Web Store and Edge Add-ons: privacy policy, permission explanations, screenshots.
+- [x] [Chrome Web Store](https://chromewebstore.google.com/detail/djajecdhjkgdeldhpghabjelikchhdhp): out since December 2026
+- [ ] Edge Add-ons: privacy policy, permission explanations, screenshots.
   User Scripts still needs to be turned on by hand, so the listing has to explain that
 - [ ] Firefox Add-ons (AMO)
 - [ ] Translations, English first, then German, Spanish, French, Greek, Portuguese

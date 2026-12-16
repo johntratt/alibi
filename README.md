@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/johntratt/alibi/releases/latest"><b>Download the latest version</b></a>
+  &nbsp;·&nbsp; <a href="https://chromewebstore.google.com/detail/djajecdhjkgdeldhpghabjelikchhdhp"><b>Chrome Web Store</b></a>
   &nbsp;·&nbsp; <a href="#install">How to install</a>
   &nbsp;·&nbsp; <a href="#checking-it-works">Check it works</a>
   &nbsp;·&nbsp; <a href="PRIVACY.md">Privacy</a>
@@ -71,7 +72,20 @@ away your location (timezone, language, WebRTC, geolocation) follow wherever you
 
 ## Install
 
-It's not in the Chrome Web Store yet, so you load it unpacked (Chrome 120+, Brave or Edge):
+There are two ways to get Alibi (Chrome 120+, Brave or Edge):
+
+| | Updates | Best for |
+|---|---|---|
+| [**Chrome Web Store**](https://chromewebstore.google.com/detail/djajecdhjkgdeldhpghabjelikchhdhp) | By themselves, but later: Google reviews every version first | The easy way |
+| [**GitHub release**](../../releases/latest) | You download each one yourself | Having new versions and fixes first |
+
+Since 1.4.6 the popup shows your version next to the logo. If the store is behind the
+[latest release](../../releases/latest), you can use the GitHub one until it catches up. Only keep
+one of the two turned on.
+
+**From the Chrome Web Store:** press **Add to Chrome**, then follow from step 4 below.
+
+**From GitHub:**
 
 1. Grab `alibi-<version>.zip` from [Releases](../../releases) and unzip it. If you clone the repo
    instead, run `npm run geoip` once to download the offline geo-IP data (without it Alibi uses the
@@ -282,15 +296,15 @@ There's also a local test page (76 checks) and a few others. See
 
 ### Latest results
 
-Alibi 1.4.5 on Windows 11. The end-to-end tests ran in Brave (Chromium 159) and plain Chromium:
+Alibi 1.4.6 on Windows 11. The end-to-end tests ran in Brave (Chromium 159) and plain Chromium:
 
 | Test | Result |
 |---|---|
 | Unit tests (`npm test`) | 58/58 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 41/41 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 43/43 pass |
 | Lie and coherence harness (`test/harness.html`) | 76/76 pass |
-| Site check on its own test page (`test/audit.html`) | 100/100 |
-| CreepJS (pinned copy, Alibi on) | no lies, 0% stealth |
+| Site check on its own test page (`test/audit.html`, measured on 1.4.5) | 100/100 |
+| CreepJS (pinned copy, Alibi on, measured on 1.4.5) | no lies, 0% stealth |
 | Fonts shield vs CreepJS font probe (measured on 1.4.0) | same result as a stock Windows install |
 
 ## What it can't do
@@ -318,8 +332,8 @@ If you find a way for a site to see through Alibi, please report it privately. S
 
 ## Roadmap and contributing
 
-Next is testing on Edge, macOS and Linux, a proper first-run setup, a Chrome Web Store listing and
-later a Firefox version. The plan is in [ROADMAP.md](ROADMAP.md).
+Next is testing on Edge, macOS and Linux, a proper first-run setup and later a Firefox version. The
+plan is in [ROADMAP.md](ROADMAP.md).
 
 Test reports from setups I haven't tried are the most helpful thing right now. Setup, test pages
 and the rules for changes are in [CONTRIBUTING.md](CONTRIBUTING.md).
