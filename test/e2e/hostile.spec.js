@@ -5,10 +5,14 @@ import { chromium } from '@playwright/test';
 const TZ = 'Asia/Tokyo';
 const PAGE = `${ORIGIN}/test/e2e/page.html`;
 
+// The real timezone's name is only a secret worth searching for when it names a place: CI runs in
+// "UTC", which is also part of ordinary code (getUTCDate).
+const zoneSecret = (tz) => (tz.includes('/') ? [tz] : ['"realTimezone":']);
+
 async function setup(alibi) {
   await alibi.set({ persona: { timezone: TZ }, siteRules: { 'private.example': { canvas: false } } });
   const st = await alibi.state();
-  return { real: st.real.timezone, secrets: [st.settings.masterSeed, st.settings.token, 'private.example', st.real.timezone] };
+  return { real: st.real.timezone, secrets: [st.settings.masterSeed, st.settings.token, 'private.example', ...zoneSecret(st.real.timezone)] };
 }
 async function open(context, url = PAGE) {
   const page = await context.newPage();
@@ -138,7 +142,7 @@ test('user scripts off: listening inside its own frames gives a page no secrets'
     }
     return got.join('\n');
   });
-  expectNone(heard, [settings.masterSeed, settings.token, 'private.example', real.timezone]);
+  expectNone(heard, [settings.masterSeed, settings.token, 'private.example', ...zoneSecret(real.timezone)]);
 });
 
 test('dates: every way to write one gives what a real browser in that timezone gives', async ({ alibi, context }) => {
@@ -231,11 +235,11 @@ test('calls: speakers can be chosen and a saved camera opens after a reload', as
     const md = navigator.mediaDevices;
     (await md.getUserMedia({ audio: true, video: true })).getTracks().forEach((t) => t.stop());
     const list = await md.enumerateDevices();
-    const pick = (kind) => list.filter((d) => d.kind === kind && !['default', 'communications'].includes(d.deviceId)).pop().deviceId;
+    const pick = (kind) => list.filter((d) => d.kind === kind && !['default', 'communications'].includes(d.deviceId)).map((d) => d.deviceId).pop();
     localStorage.ids = JSON.stringify({ cam: pick('videoinput'), mic: pick('audioinput'), out: pick('audiooutput') });
     return JSON.parse(localStorage.ids);
   });
-  for (const step of ['cam', 'out', 'ctx', 'apply']) {
+  for (const step of first.out ? ['cam', 'out', 'ctx', 'apply'] : ['cam', 'apply']) { // CI has no speakers
     await page.reload(); // nothing listed yet on this page
     const r = await page.evaluate(async (s) => {
       const ids = JSON.parse(localStorage.ids);
