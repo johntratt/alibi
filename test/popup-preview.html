@@ -26,6 +26,7 @@
     const merge = (a, b) => { const o = { ...a }; for (const k in b) o[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) ? merge(a[k] || {}, b[k]) : b[k]; return o; };
     window.chrome = {
       runtime: {
+        getManifest: () => ({ version: '0.0.0' }),
         id: 'preview',
         sendMessage: async (m) => {
           await new Promise((r) => setTimeout(r, 150));

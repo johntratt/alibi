@@ -501,3 +501,11 @@ test('many changes at once: the protection is set up once, without errors', asyn
   expect(statuses.flatMap((s) => s.errors)).toEqual([]);
   expect(statuses.map((s) => s.mode)).not.toContain('error');
 });
+
+test('the popup shows the installed version', async ({ context, alibi, extensionId }) => {
+  const version = await alibi.worker.evaluate(() => chrome.runtime.getManifest().version);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 360, height: 540 });
+  await page.goto(`chrome-extension://${extensionId}/popup.html`);
+  await expect(page.locator('#version')).toHaveText('v' + version);
+});

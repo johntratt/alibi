@@ -294,3 +294,17 @@ test('turning Alibi off for an IP address keeps it on everywhere else', async ({
   const page = await open(context);
   expect((await page.evaluate(() => window.__early__)).tz).toBe(TZ);
 });
+
+test('blocked geolocation: the page can\'t tell that Alibi answers', async ({ alibi, context }) => {
+  await alibi.set({ vpn: { geolocation: 'block' } });
+  const page = await open(context);
+  const r = await page.evaluate(async () => {
+    let seen = 0;
+    const real = Object.prototype.isPrototypeOf;
+    Geolocation.prototype.isPrototypeOf = Object.prototype.isPrototypeOf = function (o) { seen++; return real.call(this, o); };
+    const ask = (name) => new Promise((done) => navigator.geolocation[name](() => done('position'), (e) => done(e.code)));
+    const codes = [await ask('getCurrentPosition'), await ask('watchPosition')];
+    return { seen, codes };
+  });
+  expect(r).toEqual({ seen: 0, codes: [1, 1] });
+});

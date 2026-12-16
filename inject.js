@@ -97,8 +97,6 @@
   const MathFloor = Math.floor;
   const MathImul = Math.imul;
   const MathAbs = Math.abs;
-  const MathMin = Math.min;
-  const NumberIsNaN = Number.isNaN;
   const isView = ArrayBuffer.isView;
 
   const MARK = 'alibi-core';
@@ -859,7 +857,7 @@
         const key = MathFloor(t / 60000);
         const hit = mapGet(cache, key);
         if (hit !== undefined) return hit;
-        let v = 0;
+        let v;
         try {
           const parts = rApply(fFormatToParts, F, [t]);
           let y = 0, mo = 1, d = 1, h = 0, mi = 0, s = 0, bc = false;
@@ -1159,17 +1157,18 @@
         }
       } else if (geo.mode === 'block') {
         const GP = G.Geolocation.prototype;
+        const isProto = G.Object.prototype.isPrototypeOf;
         const st = G.setTimeout;
         const denied = () => toRealm({ code: 1, message: 'User denied Geolocation', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
         let ids = 0;
         hookMethod(GP, 'getCurrentPosition', (self, args, orig) => {
-          if (!G.Geolocation.prototype.isPrototypeOf(self)) return rApply(orig, self, args);
+          if (!rApply(isProto, GP, [self])) return rApply(orig, self, args);
           const err = args[1];
           if (typeof err === 'function') rApply(st, G, [() => err(denied()), 0]);
           return undefined;
         });
         hookMethod(GP, 'watchPosition', (self, args, orig) => {
-          if (!G.Geolocation.prototype.isPrototypeOf(self)) return rApply(orig, self, args);
+          if (!rApply(isProto, GP, [self])) return rApply(orig, self, args);
           const err = args[1];
           if (typeof err === 'function') rApply(st, G, [() => err(denied()), 0]);
           return ++ids;
@@ -1295,7 +1294,6 @@
     if (M.media && G.MediaDeviceInfo && G.MediaDevices) {
       const MDI = G.MediaDeviceInfo.prototype;
       const mGetId = rGOPD(MDI, 'deviceId').get;
-      const mGetGroup = rGOPD(MDI, 'groupId').get;
       const mGetKind = rGOPD(MDI, 'kind').get;
       const mGetLabel = rGOPD(MDI, 'label').get;
       const mEnumerate = G.MediaDevices.prototype.enumerateDevices;
@@ -1601,7 +1599,7 @@
       } catch (_) { /* cross-origin or detached */ }
     }
     function patchFrames() {
-      let n = 0;
+      let n;
       try {
         n = G.length;
       } catch (_) {
@@ -1767,7 +1765,7 @@
       }
     }
     function workerTrap(t, args, nt) {
-      let wrapped = null;
+      let wrapped;
       const why = (stage, e) => {
         try {
           api.diag.worker = stage + ': ' + (e && e.name ? e.name + ': ' + e.message : '' + e);

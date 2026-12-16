@@ -584,7 +584,7 @@ function renderRules() {
     $('fix-title').textContent = 'Alibi is off here';
     $('fix-sub').textContent = 'This site sees your real browser.';
   } else if (lastFix) {
-    const label = (SUSPECTS.find(([k]) => k === lastFix) || [, lastFix])[1];
+    const label = (SUSPECTS.find(([k]) => k === lastFix) || [lastFix, lastFix])[1];
     $('fix-title').textContent = `${label} is off here, tab reloaded`;
     $('fix-sub').textContent = left.length ? 'Works now? You are done. Still broken? Try the next one.'
       : 'Nothing left to try: turn Alibi off here, or reset.';
@@ -718,6 +718,7 @@ async function save(patch) {
 function bind() {
   for (const b of document.querySelectorAll('.tabs [data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab));
   try { showTab(localStorage.getItem('alibi-tab')); } catch { /* ignore */ }
+  $('version').textContent = 'v' + chrome.runtime.getManifest().version;
   $('open-prefs').addEventListener('click', () => openPrefs());
   $('open-identity').addEventListener('click', () => openPrefs('persona'));
   $('close-prefs').addEventListener('click', () => document.body.classList.remove('prefs'));

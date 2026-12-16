@@ -22,7 +22,7 @@ test('typical fingerprinting script', () => {
   assert.deepEqual(r.techniques.map((t) => t.id), ['canvas', 'webgl', 'audio', 'navigator', 'screen']);
   assert.equal(r.count, 5);
   assert.deepEqual(r.techniques[1].returned, [['UNMASKED_RENDERER', 'ANGLE (NVIDIA ...)']]);
-  assert.match(r.techniques[1].detail, /GPU name/);
+  assert.match(r.techniques[1].detail, /graphics card name/);
 });
 
 test('font probing needs many fonts', () => {

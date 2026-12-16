@@ -47,7 +47,7 @@ export function ipv4ToInt(s) {
 
 /** Upper 64 bits of an IPv6 address as a BigInt. */
 export function ipv6Hi64(s) {
-  let [head, tail] = s.split('::');
+  const [head, tail] = s.split('::');
   const h = head ? head.split(':') : [];
   const t = tail !== undefined ? (tail ? tail.split(':') : []) : null;
   let groups;

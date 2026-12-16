@@ -24,7 +24,7 @@
   function lieTest(label, fn, getterOf, isGetter) {
     const fails = [];
     const nativeStr = pToString.call(fn);
-    if (!/^function [\w$ .\[\]]*\(\) \{\s*\[native code\]\s*\}$/.test(nativeStr)) fails.push('toString:' + nativeStr.slice(0, 60));
+    if (!/^function [\w$ .[\]]*\(\) \{\s*\[native code\]\s*\}$/.test(nativeStr)) fails.push('toString:' + nativeStr.slice(0, 60));
     if (Function.prototype.toString.call(fn) !== nativeStr) fails.push('toString main!=iframe');
     if ('prototype' in fn) fails.push('prototype in fn');
     if (Reflect.ownKeys(fn).sort().join() !== 'length,name') fails.push('ownKeys=' + Reflect.ownKeys(fn).join());
@@ -181,10 +181,6 @@
   };
   const a1 = draw().toDataURL(), a2 = draw().toDataURL();
   ok('canvas deterministic', a1 === a2);
-  const c3 = draw();
-  const id = c3.getContext('2d').getImageData(0, 0, 200, 50).data;
-  let flipped = 0;
-  for (let i = 0; i < id.length; i += 4) if (id[i + 3] === 255 && id[i] === 255 && id[i + 1] === 0x66 ^ 1) flipped++;
   const blank = document.createElement('canvas'); blank.width = 20; blank.height = 20;
   ok('blank canvas stays blank', blank.getContext('2d').getImageData(0, 0, 20, 20).data.every((v) => v === 0));
   const iframeData = (() => { const c = W2.document.createElement('canvas'); c.width = 200; c.height = 50;
