@@ -23,7 +23,10 @@ npm test
 
 `npm run check` runs them together with the syntax checks CI runs.
 
-For the browser test pages, start the local server from the repo folder:
+`npm run verify` runs everything (static checks, unit tests, end-to-end tests with the pages below) and
+puts the numbers in the README. Add `CREEPJS=1 HEADED=1` to include the CreepJS website.
+
+For the browser test pages by hand, start the local server from the repo folder:
 
 ```
 node tools/serve.js 8765
@@ -31,7 +34,7 @@ node tools/serve.js 8765
 
 | Page | What it checks |
 |---|---|
-| <http://localhost:8765/test/harness.html> | 76 lie-detector and coherence checks. Add `?tz=America/New_York` for a DST zone. **All must pass.** |
+| <http://localhost:8765/test/harness.html> | The lie-detector and coherence checks. Add `?tz=America/New_York` for a DST zone. **All must pass.** |
 | <http://localhost:8765/test/audit.html> | The popup's consistency check run against `inject.js`. Must score 100 |
 | <http://localhost:8765/test/shared.html> | A shared worker reports the same values as the page |
 | <http://localhost:8765/test/sw.html> | Service-worker blocking looks native |
@@ -72,7 +75,8 @@ rules (the reasons are in [RESEARCH.md](RESEARCH.md)):
 
 ## Releasing (maintainers)
 
-1. Bump `version` in `manifest.json` and move the *Unreleased* changelog entries under the new version.
+1. Bump `version` in `manifest.json`, move the *Unreleased* changelog entries under the new version, and
+   run `CREEPJS=1 HEADED=1 npm run verify`. The release workflow refuses numbers from another version.
 2. Commit, then tag and push: `git tag v1.4.0 && git push origin main v1.4.0`.
 3. The **Release** workflow checks the code, builds `alibi-<version>.zip` and publishes a GitHub
    release with the changelog section as notes.
