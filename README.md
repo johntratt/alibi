@@ -196,8 +196,8 @@ ignores anything unknown. Reset keeps your identity and home connection.
 Alibi counts what each page reads to fingerprint you and shows the number of techniques on the
 toolbar icon in purple: canvas images read back, a sweep of WebGL details or the GPU name, audio
 rendered offline, many fonts measured, mass reads of browser/device and screen details. **What this
-site sees → Tracking** lists each one with what the site asked for and what Alibi gave it (the
-per-site canvas pattern, the persona's GPU and core count…). Normal use doesn't count: a site has to
+site sees → Tracking** explains each one in plain words: what the site did, what it was told, and
+whether that was made up or real. The exact values are under *Technical details*. Normal use doesn't count: a site has to
 read canvas pixels back, or ask for the GPU name, or test ten fonts, before it shows up.
 
 The counting happens in the page and never leaves it: the popup reads it with a secret only the
@@ -282,10 +282,11 @@ gathered without a STUN server) and never triggers a permission prompt.
 For a second opinion, use the public test sites. Turn off other fingerprinting extensions first
 and reload after changing settings.
 
-- [CreepJS](https://abrahamjuliot.github.io/creepjs/): no lies, 0% stealth, timezone matches the
-  VPN, and the Worker section matches the page. Canvas shouldn't show "rgba noise". The audio
-  `sum` might still be red, but that happens on a clean Chrome too, because their list of known
-  values is old.
+- [CreepJS](https://abrahamjuliot.github.io/creepjs/): the timezone matches the VPN. For no
+  lies and 0% stealth, turn on the *Shared workers* and *Service workers* shields first: without
+  them its Worker section shows your real hardware, which doesn't match the page. Canvas
+  shouldn't show "rgba noise". The audio `sum` might be red, but that happens on a clean Chrome
+  too, because their list of known values is old.
 - [BrowserLeaks](https://browserleaks.com/webrtc): WebRTC shows no real IP. Canvas and WebGL
   hashes stay the same on reload and differ between sites.
 - [BrowserScan](https://www.browserscan.net): timezone from IP and from JavaScript match.
@@ -296,15 +297,17 @@ There's also a local test page (76 checks) and a few others. See
 
 ### Latest results
 
-Alibi 1.4.6 on Windows 11. The end-to-end tests ran in Brave (Chromium 159) and plain Chromium:
+Alibi 1.4.7 on Windows 11. The end-to-end tests ran in Brave (Chromium 159) and plain Chromium;
+the harness, site check and CreepJS in plain Chromium 160:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 58/58 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 43/43 pass |
+| Unit tests (`npm test`) | 61/61 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 46/46 pass |
 | Lie and coherence harness (`test/harness.html`) | 76/76 pass |
-| Site check on its own test page (`test/audit.html`, measured on 1.4.5) | 100/100 |
-| CreepJS (pinned copy, Alibi on, measured on 1.4.5) | no lies, 0% stealth |
+| Site check on its own test page (`test/audit.html`) | 100/100 |
+| CreepJS website, default settings | 1–2 lies (processor, sometimes memory, differ from its worker), 20% stealth |
+| CreepJS website, *Shared workers* and *Service workers* shields on | no lies, 0% stealth |
 | Fonts shield vs CreepJS font probe (measured on 1.4.0) | same result as a stock Windows install |
 
 ## What it can't do
@@ -315,7 +318,10 @@ Some things just aren't reachable from an extension:
 - anything done in CSS: `@media` screen size, installed fonts measured through layout, emoji
   rendering, scrollbar width. These all show your real OS, which is why faking a different OS is
   marked risky and off by default (same for screen size)
-- service workers (blocked instead, with the Alibi engine on Brave)
+- service workers: they always see your real graphics card and processor. Alibi can block them (the
+  *Service workers* shield). That's off by default, and on with the Alibi engine on Brave
+- shared workers, unless you turn on their shield. It's off by default because it stops a site's
+  tabs from sharing one worker. Normal workers are covered
 - your IP reputation. If your VPN uses a known datacenter range, sites will know it's a VPN
 
 Alibi makes you harder to track. It doesn't make you anonymous.

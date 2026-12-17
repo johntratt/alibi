@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.7
+
+### Changed
+- The *Tracking* tab now explains itself in plain words: what the site did, what it was told, and
+  whether that was made up or real. The exact values are under *Technical details*.
+
+### Fixed
+- Canvas: a newer way of reading pixels (`rgba-float16`) returned your real canvas fingerprint in
+  Chrome and other Chromium browsers. It now gets the same per-site pattern as the normal one.
+- WebRTC: a site could still find your local network address in the connection statistics, the list
+  of connection candidates and error messages. They're now filtered like the rest.
+
 ## 1.4.6
 
 Alibi is now also in the [Chrome Web Store](https://chromewebstore.google.com/detail/djajecdhjkgdeldhpghabjelikchhdhp).
