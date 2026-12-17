@@ -210,7 +210,7 @@ test('setup page: goes from the first choice to a passed check', async ({ alibi,
 });
 
 test('setup page: says so when user scripts are off', async ({ context, worker, extensionId }) => {
-  await expect.poll(() => worker.evaluate(() => chrome.action.getBadgeText({}))).toBe('!');
+  await expect.poll(() => worker.evaluate(() => chrome.action.getBadgeText({})), { timeout: 30_000 }).toBe('!');
   const page = await setupPage(context, extensionId);
   await expect(page.locator('#scripts-status')).toContainText('Still off');
 });

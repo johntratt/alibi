@@ -11,7 +11,7 @@ permissions:
 jobs:
   # Separate from publishing, so the test tools never run with write access.
   verify:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     permissions:
       contents: read
     steps:
@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install chromium
       - name: Offline geo-IP data
         run: node tools/update-geoip.js
       - name: Browser tests

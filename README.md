@@ -321,12 +321,12 @@ Alibi 1.5.0 on Windows:
 |---|---|
 | Unit tests (`npm test`) | 76/76 pass |
 | End-to-end tests in a real browser (`npm run e2e`) | 71/71 pass |
-| Lie and coherence harness (`test/harness.html`) | 82/82 pass |
+| Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |
 <!-- /results -->
 
-The end-to-end tests include the harness and the site check, and run on Windows, macOS and Linux for
+The end-to-end tests include the harness and the site check, and run on Windows for
 every change ([Actions](https://github.com/johntratt/alibi/actions)). `npm run verify` runs everything
 and updates this table; a release with numbers from another version is refused.
 
@@ -361,7 +361,7 @@ If you find a way for a site to see through Alibi, please report it privately. S
 
 ## Roadmap and contributing
 
-Next is testing on Edge, macOS and Linux, a proper first-run setup and later a Firefox version. The
+Next is testing on macOS and Linux, and later a Firefox version. The
 plan is in [ROADMAP.md](ROADMAP.md).
 
 Test reports from setups I haven't tried are the most helpful thing right now. Setup, test pages

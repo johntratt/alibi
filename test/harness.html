@@ -24,7 +24,8 @@
     geo: { mode: 'vpn', lat: 35.68, lon: 139.69 },
     media: { labels: 'keep', os: 'windows' },
     // Arial left out on purpose: it stands in for a font the user installed
-    fonts: { allow: ['times new roman', 'segoe ui', 'courier new', 'georgia'], prefixes: [] },
+    fonts: { allow: ['times new roman', 'segoe ui', 'courier new', 'georgia', 'dejavu sans', 'dejavu serif', 'liberation serif', 'freeserif', 'tinos'], prefixes: [],
+      hide: ['Segoe UI Semibold', 'DejaVu Sans Mono'] }, // look like styles of a stock font, but count as added
   };
 </script>
 <script src="../inject.js"></script>

@@ -138,13 +138,16 @@
     x.font = 'bold 20px Arial, sans-serif';
     ok('font getter shows what the page set', x.font === 'bold 20px Arial, sans-serif', x.font);
     ok('hidden font measures like a missing one', w('20px Arial') === w('20px "No Such Font 123"'), `${w('20px Arial')} vs ${w('20px "No Such Font 123"')}`);
-    ok('stock font still found', w('20px Georgia') !== w('20px "No Such Font 123"'));
+    // Georgia isn't on every system: take the first stock font this one has
+    const STOCK = ['Georgia', 'DejaVu Serif', 'Liberation Serif', 'FreeSerif', 'Tinos', 'DejaVu Sans'].find((f) => w(`20px "${f}"`) !== w('20px "No Such Font 123"'));
+    ok('stock font still found', !!STOCK);
+    ok('added font that sounds like a stock one is hidden', ['Segoe UI Semibold', 'DejaVu Sans Mono'].every((f) => w(`20px "${f}"`) === w('20px "No Such Font 123"')));
     x.font = '12px Georgia'; x.save(); x.font = '30px Arial'; x.restore();
     ok('save/restore keeps the reported font', x.font === '12px Georgia', x.font);
     x.font = '30px Arial'; x.canvas.width = 10;
     ok('canvas reset reports the default font', x.font === '10px sans-serif', x.font);
     const hidden = await new FontFace('t1', 'local("Arial")').load().then(() => 'found', () => 'missing');
-    const stock = await new FontFace('t2', 'local("Georgia")').load().then(() => 'found', () => 'missing');
+    const stock = await new FontFace('t2', `local("${STOCK}")`).load().then(() => 'found', () => 'missing');
     ok('FontFace local(): hidden font missing, stock font found', hidden === 'missing' && stock === 'found', `${hidden}/${stock}`);
     const off = new OffscreenCanvas(10, 10).getContext('2d');
     off.font = '20px Arial';
@@ -279,7 +282,7 @@
       const canvas = x.getImageData(0, 0, 200, 50).data.join();
       const gl = new OffscreenCanvas(8, 8).getContext('webgl');
       const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
-      const fonts = ['Arial', 'Georgia', 'Courier New', 'Segoe UI'].map((f) => { x.font = `40px "${f}", monospace`; return x.measureText('mmmwwlli').width; }).join();
+      const fonts = ['Arial', 'Georgia', 'Courier New', 'Segoe UI', 'Segoe UI Semibold', 'DejaVu Sans Mono'].map((f) => { x.font = `40px "${f}", monospace`; return x.measureText('mmmwwlli').width; }).join();
       return { canvas, gpu: gl ? gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : 'none', fonts };
     };
     const here = device();

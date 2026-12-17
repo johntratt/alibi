@@ -1634,6 +1634,9 @@
       const allowSet = ObjCreate(null);
       for (let i = 0; i < FC.allow.length; i++) allowSet[FC.allow[i]] = 1;
       const prefixes = FC.prefixes || [];
+      const hide = FC.hide || []; // installed fonts a stock system doesn't have
+      const hideSet = ObjCreate(null);
+      for (let i = 0; i < hide.length; i++) hideSet[strToLower(hide[i])] = 1;
       const GENERIC = ObjCreate(null);
       for (const g of ['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif',
         'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong', '-apple-system', 'blinkmacsystemfont', 'inherit', 'initial']) GENERIC[g] = 1;
@@ -1667,6 +1670,7 @@
       const fontAllowed = (raw) => {
         const name = strToLower(unquote(raw));
         if (!name || GENERIC[name] || allowSet[name]) return true;
+        if (hideSet[name]) return webFont(name); // "Arial Narrow" is an added font, not a style of Arial
         for (let i = 0; i < prefixes.length; i++) if (strSlice(name, 0, prefixes[i].length) === prefixes[i]) return true;
         const parts = strSplit(name, ' ');
         while (parts.length > 1 && STYLE[parts[parts.length - 1]]) {
@@ -1736,7 +1740,6 @@
       // Text in the page layout: an installed font is out of reach, but a web font with the same name
       // goes first. One that covers no character leaves the text to the next font in the list, exactly
       // like a font that isn't installed. The page doesn't see these entries in document.fonts.
-      const hide = FC.hide || [];
       if (!isWorker && hide.length && fontSet && FFS && G.FontFace) {
         const FF = G.FontFace;
         const ffsAdd = FFS.add;

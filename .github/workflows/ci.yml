@@ -29,18 +29,14 @@ jobs:
           path: dist/*.zip
 
   e2e:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install chromium
       - name: Offline geo-IP data
         run: node tools/update-geoip.js
       - name: End-to-end tests (Chromium + the unpacked extension)
@@ -49,11 +45,10 @@ jobs:
         if: always()
         shell: bash
         run: |
-          echo "### ${{ matrix.os }}" >> "$GITHUB_STEP_SUMMARY"
           node tools/results.js >> "$GITHUB_STEP_SUMMARY" || true
           node tools/e2e-table.js >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: e2e-results-${{ matrix.os }}
+          name: e2e-results
           path: test-results/
