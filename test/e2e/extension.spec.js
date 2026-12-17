@@ -509,3 +509,23 @@ test('the popup shows the installed version', async ({ context, alibi, extension
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
   await expect(page.locator('#version')).toHaveText('v' + version);
 });
+
+test('Tracking tab: says in plain words what a site was told', async ({ context, alibi, worker, extensionId }) => {
+  await alibi.set({ deferToBrave: false });
+  const site = await context.newPage();
+  await site.goto(`${ORIGIN}/test/e2e/fingerprinter.html`);
+  await site.waitForTimeout(1000);
+  const tab = await worker.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url && t.url.startsWith(u)), `${ORIGIN}/test/e2e/fingerprinter.html`);
+  const popup = await context.newPage();
+  await popup.setViewportSize({ width: 360, height: 540 });
+  await popup.addInitScript((t) => {
+    chrome.tabs.query = async () => [t]; // the popup is a tab here, so say which tab it is for
+    chrome.system.display.getInfo = async () => []; // crashes headless Chromium
+  }, tab);
+  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  await popup.click('#open-site');
+  await popup.click('[data-stab="tracking"]');
+  await expect(popup.locator('#track-title')).toContainText('checked your device in');
+  const canvas = popup.locator('#track-list li', { hasText: 'Hidden drawing test' });
+  await expect(canvas.locator('.track-head .verdict')).toHaveText('Disguised');
+});

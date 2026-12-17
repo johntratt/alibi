@@ -5,8 +5,8 @@ import { zonesFor } from './lib/geoip.js';
 import { ZONES } from './lib/zones-data.js';
 import { siteOf } from './lib/site.js';
 import { siteToken } from './lib/sitetoken.js';
-import { readCounters, mergeCounters, classifyTracking } from './lib/tracking.js';
-import { SUSPECTS, candidates } from './lib/siterules.js';
+import { readCounters, mergeCounters, classifyTracking, explainTracking } from './lib/tracking.js';
+import { SUSPECTS, candidates, effectiveModules } from './lib/siterules.js';
 import { exitCheckDue } from './lib/connection.js';
 import { sameTz } from './lib/tzname.js';
 import { PRESETS, presetRule, matchPreset } from './lib/presets.js';
@@ -519,23 +519,38 @@ function renderTracking(r, err) {
     return;
   }
   num.textContent = String(r.count);
-  num.classList.add(r.count === 0 ? 'ok' : r.count >= 3 ? 'err' : 'warn');
-  $('track-title').textContent = r.count === 0 ? 'No fingerprinting seen'
-    : `${r.count} fingerprinting technique${r.count === 1 ? '' : 's'}`;
-  $('track-sub').textContent = 'Counted since this page loaded. Refresh after using the site.';
+  if (!r.count) num.classList.add('ok');
+  $('track-title').textContent = r.count === 0 ? 'This site hasn\'t checked your device'
+    : `This site checked your device in ${r.count} way${r.count === 1 ? '' : 's'}`;
+  $('track-sub').textContent = r.count === 0 ? 'Press Refresh after using the site.'
+    : 'Many sites do this. It\'s what they were told that counts:';
+  const s = state.settings;
+  const ctx = {
+    real: state.real,
+    brave: s.deferToBrave !== false && !!state.real && state.real.browser === 'brave',
+  };
+  const on = effectiveModules(s.modules, s.siteRules, siteOf(tabHost()));
+  ctx.fonts = !ctx.brave && !!on.fonts;
+  ctx.screen = !ctx.brave && !!on.screen;
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+  const TAGS = { changed: 'Disguised', brave: 'Disguised by Brave', real: 'Real' };
   for (const t of r.techniques) {
+    const x = explainTracking(t, ctx);
     const li = document.createElement('li');
-    li.className = 'bad';
-    const b = document.createElement('b');
-    b.textContent = t.label;
-    const sm = document.createElement('small');
-    sm.textContent = t.detail;
-    li.append(b, sm);
+    li.className = x.kind === 'real' ? '' : 'ok';
+    const head = el('div', 'track-head', '');
+    head.append(el('b', '', t.label), el('span', `verdict ${x.kind}`, TAGS[x.kind]));
+    li.append(head, el('small', '', x.text));
+    for (const a of x.answers) {
+      const row = el('div', 'told', '');
+      if (a.label !== t.label) row.append(el('span', '', a.label));
+      row.append(el('b', '', a.value), el('span', a.changed ? 'verdict changed' : 'verdict real', a.changed ? 'made up' : 'real'));
+      li.append(row);
+    }
     if (t.returned.length) {
-      const fx = document.createElement('small');
-      fx.className = 'fix';
-      fx.textContent = 'Got: ' + t.returned.map(([k, v]) => `${k} → ${v}`).join(' · ');
-      li.append(fx);
+      const d = document.createElement('details');
+      d.append(el('summary', '', 'Technical details'), el('small', '', `${t.detail}. ${t.returned.map(([k, v]) => `${k} → ${v}`).join(' · ')}`));
+      li.append(d);
     }
     list.append(li);
   }
