@@ -55,9 +55,11 @@ away your location (timezone, language, WebRTC, geolocation) follow wherever you
   card…), so WebGL and WebGPU still add up. CPU threads and memory never go above what you
   really have.
 - Gives each site its own canvas fingerprint, with noise that survives CreepJS's pixel tests.
-  Audio and DOMRect are left alone, since noise there always gets caught.
-- Keeps patched functions looking native (`toString`, descriptors, stack traces), in iframes and
-  workers too.
+  The hidden sound test gets the same treatment; sound a site already knows comes back exactly.
+  DOMRect is left alone, since noise there gets caught.
+- Keeps patched functions looking native (`toString`, descriptors, stack traces), in iframes,
+  workers and shared workers too. New service workers are blocked, because nothing can patch them.
+- Gives private windows an identity of their own, and a new one each time, if you allow Alibi there.
 - Stays consistent within a site and changes between sites. You can turn it off per site.
 - Gives you a new identity when you want one: on demand, at each browser start, every hour, every
   day, or (for canvas, audio and device IDs) on every page load. Hourly and daily rotation pick a
@@ -93,12 +95,13 @@ one of the two turned on.
 2. Go to `chrome://extensions` (`brave://extensions` / `edge://extensions`) and turn on
    **Developer mode**.
 3. Click **Load unpacked** and pick the folder with `manifest.json` in it.
-4. Open Alibi's **Details** and turn on **Allow User Scripts**. Without it Alibi starts a few
-   milliseconds late, and early page scripts can still see real values. The popup will nag you
-   if it's off.
-5. Pin it and open the popup once, so it can read your real screen size.
-6. With your VPN on, go to **Preferences → Connection**, pick *VPN app* or *VPN extension*, and
-   check the exit it shows is the same as in your VPN client.
+4. Alibi opens a short setup page: say whether you use a VPN, turn on **Allow User Scripts**, and
+   run the check. Without user scripts Alibi starts a few milliseconds late, and early page scripts
+   can still see real values: the toolbar icon shows **!** until it's on. (Before Chrome 138 the
+   switch is *Developer mode* on the extensions page.)
+5. Pin Alibi, and compare the exit in the popup with the one in your VPN client.
+
+You can open the setup page again under **Preferences → Safety**.
 
 ## Using it with a VPN
 
@@ -121,8 +124,8 @@ A few things worth knowing:
 - When you switch servers, Alibi notices within seconds: VPN browser extensions change the
   browser's proxy setting, which Alibi watches, and VPN apps cause network errors that trigger a
   re-check. Opening the popup also re-checks if the last check is more than 20 seconds old. Its
-  timed check (1, 5, 15 or 60 minutes) and the re-check button catch anything else. Tabs that need a reload get a
-  ↻ on the toolbar icon. If a check fails while the VPN reconnects, it keeps
+  timed check (1, 5, 15 or 60 minutes) and the re-check button catch anything else. Tabs that need a reload get
+  **OLD** on the toolbar icon. If a check fails while the VPN reconnects, it keeps
   the last exit instead of falling back to your real timezone.
 - If your VPN extension has its own timezone feature (Windscribe's *Time Warp*, for example),
   turn it off. They usually only patch `Intl`, which CreepJS notices. Alibi still works with it
@@ -140,7 +143,7 @@ A few things worth knowing:
 ## When a site breaks
 
 Open **What this site sees → Broken?**. **Try a fix** turns off the shield most likely to be the
-problem *for this site only* (service-worker blocking first, then canvas, WebGL, WebRTC, media
+problem *for this site only* (service-worker blocking first, then shared workers, canvas, WebGL, WebRTC, media
 devices, geolocation…) and reloads the tab. Still broken? Press it again for the next one. Each shield
 can also be switched by hand; *Reset this site* puts everything back, and *Turn Alibi off here* is
 the last resort. Everywhere else keeps the full protection. Turning off *Browser details* for a
@@ -151,19 +154,19 @@ site.
 
 | Preset | Turned off on that site | Why |
 |---|---|---|
-| Bank or payments | Canvas, WebGL, audio, client rects, screen, browser details, workers, service-worker blocking | The bank sees the same real device every visit, so fewer extra checks. Timezone and language still follow the VPN |
-| Maps | WebGL, canvas, workers, service-worker blocking | Smooth map rendering; location stays near the exit |
+| Bank or payments | Canvas, WebGL, audio, client rects, screen, browser details, all workers, service-worker blocking | The bank sees the same real device every visit, so fewer extra checks. Timezone and language still follow the VPN |
+| Maps | WebGL, canvas, all workers, service-worker blocking | Smooth map rendering; location stays near the exit |
 | Delivery or store finder | Geolocation, service-worker blocking | Your real location (when you allow it) for nearby results |
 | Video calls | WebRTC, media devices, audio | Real cameras, microphones and direct connections |
-| Web app | Service-worker blocking, workers | Offline mode and notifications |
+| Web app | Service-worker blocking, all workers | Offline mode and notifications |
 
 ## Fonts
 
 The *Fonts* shield makes sites see only the fonts a fresh install of your persona's OS has, plus
 their own web fonts, so the extra fonts you installed (Office, Adobe, design tools) don't single
 you out. It covers canvas text, `FontFace` with `local()` sources and the Local Font Access API.
-Text measured in the page layout itself still uses your real fonts: hiding them there would change
-how every page looks. Brave already limits fonts on its own, so in Brave mode the shield is left to
+It also covers text in the page itself: your extra fonts act as if they weren't installed, so the few
+pages that ask for one show the next font in their list. Brave already limits fonts on its own, so in Brave mode the shield is left to
 Brave. If a design tool can't find your fonts, turn *Fonts* off for that site (Broken? tab).
 
 ## Picking the country yourself
@@ -215,16 +218,19 @@ can tell three situations apart:
 - **Home, but the VPN should be on** (it dropped): the badge turns red (**DROP**) and, depending on
   *If the VPN drops*, Alibi blocks all sites, pauses itself, or only warns. Blocked pages show
   Chrome's "blocked by an extension" error. Press **Allow** in the popup to carry on without the VPN
-  until the exit changes. Connections a page already has open (WebSockets) aren't cut.
+  until the exit changes. WebSockets a page already had open are closed, and the popup says to which
+  servers. Connections opened inside its workers are closed too.
 
 Alibi doesn't only wait for its timer. When a VPN browser extension switches servers (it changes
 the browser's proxy setting), Alibi re-checks the exit right away and once more a few seconds later.
 When requests fail with network-change or proxy errors (what happens when a VPN app connects or
 drops), it re-checks within seconds. And opening the popup re-checks if the last answer is more
 than 20 seconds old. When the exit really
-changes, tabs that are still running the old persona get a **↻** on the toolbar icon, or, with
-*Open tabs → Reload in background*, get reloaded if you're not looking at them. Pages are never
-changed live, because a clock that jumps mid-page is a giveaway.
+changes, open tabs follow without a reload: clock, language, location and WebRTC address, in their
+frames and workers too. Only a tab Alibi can't update that way, for example one opened before
+protection was on, gets **OLD** on the toolbar icon until you reload it. With *Open tabs → Reload in
+background* those are reloaded if you're not looking at them, and with *Reload all* the tab you're using
+too, after 8 seconds. Tabs playing sound, and tabs where you've typed something, are left alone.
 
 ## Brave
 
@@ -238,15 +244,22 @@ Brave already randomizes hardware, canvas and audio ("farbling"), so there's a s
   (`brave://settings/shields`, or per site from the lion icon). Extensions can't change Shields,
   so that one's on you. The popup warns you when Brave is still active on a site.
 
-With the Alibi engine, service workers are the one place an extension can't reach, so Alibi
-blocks new ones (same error Chrome gives when site storage is blocked). That can break offline
-mode or push notifications on some web apps. If something breaks, turn it off under Protection or
-pause Alibi for that site. One downside: with Brave's protection off, sites can still find your
-real installed fonts by measuring text in the page layout. The [Fonts](#fonts) shield covers the
-other ways of checking.
-
 Brave also exposes `navigator.brave`, so sites can always tell it's Brave. Alibi doesn't try to
 hide that.
+
+## Service and shared workers
+
+A service worker is a script a site installs in your browser. No extension can change what it sees,
+so it would show your real device next to the made-up one. In every browser, Alibi blocks new ones
+with the error Chrome gives when site storage is blocked, and removes one a site installed earlier when
+you visit it. You stay signed in. That turns off offline mode and push
+notifications of web apps. If you need those on a site, use **Broken? → Try a fix** (service workers
+come first) or the *Web app* preset.
+
+Shared workers let a site's tabs share one script. Alibi covers them, but each tab gets its own.
+
+Both only happen while Alibi changes something a worker would contradict. In Brave with Brave's own
+randomizing and no VPN, for example, they're left alone.
 
 ## Checking it works
 
@@ -260,6 +273,11 @@ would, and compares what they report with your VPN exit:
 | Intl timezone | `Intl.DateTimeFormat` reports the exit's timezone |
 | Temporal clock | `Temporal` reports the same timezone as `Intl` (only in browsers that have it) |
 | Iframe / Worker | They report the same timezone, languages and locale as the page |
+| Worker canvas / graphics card / fonts | A worker draws the same image, names the same graphics card, processor and memory, and finds the same fonts |
+| Shared worker | It reports the same device, canvas, timezone and language as the page |
+| Audio | The same sound gives the same result twice, and a sound the site can work out comes back exactly (not judged in Brave, which changes sound itself) |
+| Service worker | New ones are blocked and old ones removed (amber otherwise) |
+| Fonts in page text | Measuring text doesn't find fonts you added (amber if it does, for example with the *Fonts* shield off) |
 | Accept-Language header | The header lists the same languages as `navigator.languages` (a base language Chrome adds by itself is fine) |
 | Intl locale | Dates and numbers are formatted in the same language as `navigator.language` |
 | Language vs exit country | The language's region is the exit country (amber if not: normal for travellers) |
@@ -269,8 +287,8 @@ would, and compares what they report with your VPN exit:
 Every red or amber row says what to change to fix it.
 
 To have this run on its own, set **Check every site I open** (in the same screen) to *Show
-problems* or *Show always*. After each page loads, Alibi runs the check (WebRTC aside, which is the
-same everywhere) and marks the toolbar icon for that tab: a red number for mismatches, an amber
+problems* or *Show always*. After each page loads, Alibi runs the check (without WebRTC, the device
+rows and fonts, which are the same everywhere) and marks the toolbar icon for that tab: a red number for mismatches, an amber
 **!** for minor issues, a green **✓** when everything matches (*Show always* only). Hover the icon
 for the score and the first thing to fix, or open the popup for the full list. No system
 notifications. It's off by default, because a site could notice it: the check adds an iframe and a
@@ -282,47 +300,52 @@ gathered without a STUN server) and never triggers a permission prompt.
 For a second opinion, use the public test sites. Turn off other fingerprinting extensions first
 and reload after changing settings.
 
-- [CreepJS](https://abrahamjuliot.github.io/creepjs/): the timezone matches the VPN. For no
-  lies and 0% stealth, turn on the *Shared workers* and *Service workers* shields first: without
-  them its Worker section shows your real hardware, which doesn't match the page. Canvas
+- [CreepJS](https://abrahamjuliot.github.io/creepjs/): no lies, 0% stealth, the timezone
+  matches the VPN, and the Worker section matches the page. Canvas
   shouldn't show "rgba noise". The audio `sum` might be red, but that happens on a clean Chrome
   too, because their list of known values is old.
 - [BrowserLeaks](https://browserleaks.com/webrtc): WebRTC shows no real IP. Canvas and WebGL
   hashes stay the same on reload and differ between sites.
 - [BrowserScan](https://www.browserscan.net): timezone from IP and from JavaScript match.
 
-There's also a local test page (76 checks) and a few others. See
+There's also a local test page (over 80 checks) and a few others. See
 [CONTRIBUTING.md](CONTRIBUTING.md#testing). The reasoning behind all of this is in
 [RESEARCH.md](RESEARCH.md).
 
 ### Latest results
 
-Alibi 1.4.7 on Windows 11. The end-to-end tests ran in Brave (Chromium 159) and plain Chromium;
-the harness, site check and CreepJS in plain Chromium 160:
+<!-- results -->
+Alibi 1.5.0 on Windows:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 61/61 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 46/46 pass |
-| Lie and coherence harness (`test/harness.html`) | 76/76 pass |
+| Unit tests (`npm test`) | 76/76 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 71/71 pass |
+| Lie and coherence harness (`test/harness.html`) | 82/82 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
-| CreepJS website, default settings | 1–2 lies (processor, sometimes memory, differ from its worker), 20% stealth |
-| CreepJS website, *Shared workers* and *Service workers* shields on | no lies, 0% stealth |
-| Fonts shield vs CreepJS font probe (measured on 1.4.0) | same result as a stock Windows install |
+| CreepJS website, default settings | no lies, 0% stealth |
+<!-- /results -->
 
-## What it can't do
+The end-to-end tests include the harness and the site check, and run on Windows, macOS and Linux for
+every change ([Actions](https://github.com/johntratt/alibi/actions)). `npm run verify` runs everything
+and updates this table; a release with numbers from another version is refused.
+
+## What still gives you away
 
 Some things just aren't reachable from an extension:
 
-- your TLS/JA4 and HTTP/2 fingerprint, and header order
-- anything done in CSS: `@media` screen size, installed fonts measured through layout, emoji
-  rendering, scrollbar width. These all show your real OS, which is why faking a different OS is
-  marked risky and off by default (same for screen size)
-- service workers: they always see your real graphics card and processor. Alibi can block them (the
-  *Service workers* shield). That's off by default, and on with the Alibi engine on Brave
-- shared workers, unless you turn on their shield. It's off by default because it stops a site's
-  tabs from sharing one worker. Normal workers are covered
-- your IP reputation. If your VPN uses a known datacenter range, sites will know it's a VPN
+- **Your connection**: the TLS/JA4 and HTTP/2 fingerprint, and the order of headers.
+- **Your IP's reputation.** If your VPN uses a known datacenter range, sites will know it's a VPN.
+- **Fonts, in one rare way.** A site's stylesheet can ask for an installed font by its exact name
+  (`@font-face` with `local()`). The usual ways of finding fonts are covered.
+- **CSS**: `@media` screen size, emoji rendering, scrollbar width. These show your real OS, which is
+  why faking a different OS is marked risky and off by default (same for screen size).
+- **Workers on sites that forbid Alibi's way of starting them.** Some sites' security rules only
+  allow workers from their own files. Alibi leaves those alone, because the site would break, so
+  they see your real device.
+- **Audio** differs on every site, like the canvas. A site with a list of all genuine results could
+  tell that yours isn't on it.
+- **`navigator.brave`**: sites can always tell it's Brave.
 
 Alibi makes you harder to track. It doesn't make you anonymous.
 

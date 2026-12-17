@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.5.0
+
+### Added
+- **Setup page**: opens after installing. Pick your VPN type, turn on *Allow User Scripts*, run the
+  check. Open it again under Preferences → Safety.
+- **Private windows** have an identity of their own, and a new one each time you close them all. Before,
+  a site could recognize you there by the same canvas pattern and graphics card.
+- The site check also compares canvas, graphics card and fonts in workers and shared workers, checks
+  audio, looks for service workers, and looks for fonts you added.
+- When the VPN drops, Alibi closes the WebSockets pages and their workers still have open, and names the servers.
+- When the VPN exit changes, open tabs follow without a reload: clock, language, location and WebRTC
+  address, in their workers too. New option for tabs that can't: *Reload all, also this one*.
+- **Fonts you installed are hidden in page text too**, not only in canvas. This needs the new *fontSettings*
+  permission, which only reads the list of your fonts and shows no warning.
+
+### Changed
+- Shared workers are covered and new service workers blocked by default, in every browser. They showed
+  your real graphics card and processor next to the made-up ones. Service
+  workers a site installed earlier are removed when you visit it. Offline mode and notifications of a web
+  app need one: use *Broken?* on that site.
+- The hidden sound test gives a different result on every site. Sound a page already knows stays exact.
+- Tabs that need a reload after a VPN change show **OLD** on the icon instead of ↻, and the popup explains it.
+- Turning off the tracker counter says what you lose.
+- Before Chrome 138, Alibi asks for the switch that exists there (*Developer mode*).
+
+### Fixed
+- A page that loaded at the very moment Alibi refreshed its settings (after a VPN change, for example)
+  could see your real device. Alibi now updates in place, without a gap.
+- Workers didn't start on sites whose security rules only allow workers from the site's own files.
+  Alibi now leaves those workers alone.
+
 ## 1.4.7
 
 ### Changed

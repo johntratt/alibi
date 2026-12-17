@@ -8,7 +8,7 @@ depending on what testing turns up.
 | 1.3.0 | Dec 2026 (out) | First public release |
 | 1.3.1 | Dec 2026 | Test on Chrome, Edge, macOS, Linux and fix what breaks |
 | 1.4.x | Dec 2026 (out) | Site checks, VPN-drop protection, site rules, font hiding, automated browser tests, instant VPN server switching |
-| 1.5.0 | Feb/Mar 2027 | First-run setup, popup tests, more consistency checks |
+| 1.5.0 | Dec 2026 | First-run setup, private windows, all kinds of workers, more consistency checks |
 | 1.6.0 | Q2 2027 | Firefox version |
 | 2.0.0 | Q3 2027 | Edge / Firefox listings, translations |
 
