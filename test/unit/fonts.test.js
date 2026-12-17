@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FONT_BASELINES, fontConfig } from '../../lib/fonts.js';
+import { FONT_BASELINES, addedFonts, fontConfig } from '../../lib/fonts.js';
 
 test('font baselines: lowercase names, sensible coverage', () => {
   for (const [os, b] of Object.entries(FONT_BASELINES)) {
@@ -19,4 +19,14 @@ test('fontConfig picks the persona OS, Windows when unknown, no duplicates', () 
   assert.deepEqual(fontConfig('linux').prefixes, ['noto ']);
   const a = fontConfig('macos').allow;
   assert.equal(new Set(a).size, a.length);
+});
+
+test('added fonts: never one the system brings along', () => {
+  for (const os of ['windows', 'macos', 'linux']) {
+    const stock = new Set(fontConfig(os).allow);
+    const added = addedFonts(os);
+    assert.ok(added.length > 10);
+    for (const f of added) assert.ok(!stock.has(f.toLowerCase()), `${os}: ${f}`);
+  }
+  assert.ok(!addedFonts('windows').includes('Calibri'));
 });

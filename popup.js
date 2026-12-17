@@ -1,6 +1,7 @@
 // Alibi popup. Extension pages are never spoofed, so this page can read REAL GPU/screen facts.
 import { shortGpu } from './lib/personas.js';
-import { auditProbe, auditDiag, scoreAudit, auditContext, effectiveAcceptLanguage } from './lib/audit.js';
+import { checkTab } from './lib/sitecheck.js';
+import { realGpu, realScreen, userScriptsSwitch } from './lib/realfacts.js';
 import { zonesFor } from './lib/geoip.js';
 import { ZONES } from './lib/zones-data.js';
 import { siteOf } from './lib/site.js';
@@ -33,12 +34,13 @@ const MODULES = [
 ];
 
 const MODULE_TIPS = {
-  serviceWorkers: 'Blocks new service workers. Extensions cannot patch them, so they are the last place a site can read real values. May break offline mode and push notifications in web apps.',
+  serviceWorkers: 'Stops sites from installing a service worker, which would see your real device. Offline mode and notifications of web apps need one: turn this off for such a site under “Broken?”.',
+  sharedWorkers: 'Covers shared workers. Each tab of a site gets its own instead of sharing one.',
   screen: 'Risky: CSS media queries still show your real screen.',
-  audio: 'Off recommended: any audio noise is detectable, and real audio values are shared by most users of your OS and browser.',
+  audio: 'Changes the hidden sound test, differently on every site. Music, calls and sound a site already knows stay exact.',
   rects: 'Off recommended: DOMRect noise is detectable. Real values already match your real OS and fonts.',
   canvas: 'Adds a per-site pattern to rendered text, images and shapes. Plain solid fills stay exact, like on real hardware.',
-  fonts: 'Sites only find the fonts a fresh install of your OS has, plus their own web fonts. Covers canvas, FontFace and the Local Font Access API; text measured in the page layout still uses real fonts. Brave already does this.',
+  fonts: 'Sites only find the fonts a fresh install of your OS has, plus their own web fonts. Covers page text, canvas, FontFace and the Local Font Access API. Brave already does this.',
   detect: 'Counts what each site reads to fingerprint you (canvas, WebGL, audio, fonts…). Shown under “What this site sees”. Nothing leaves the page.',
 };
 
@@ -56,59 +58,13 @@ async function send(type, extra = {}) {
   return r.result;
 }
 
-function realGpu() {
-  try {
-    const c = document.createElement('canvas');
-    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
-    if (!gl) return null;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const vendor = gl.getParameter(ext ? ext.UNMASKED_VENDOR_WEBGL : 0x9245);
-    const renderer = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : 0x9246);
-    return renderer ? { vendor, renderer } : null;
-  } catch {
-    return null;
-  }
-}
-
-async function realScreen() {
-  // Read the monitor from the OS (chrome.system.display), not window.screen:
-  // Brave's farbling can randomize window.screen even here.
-  let outerWidth = 0;
-  let outerHeight = 0;
-  let win = null;
-  try {
-    win = await chrome.windows.getLastFocused();
-    outerWidth = win.width || 0;
-    outerHeight = win.height || 0;
-  } catch { /* ignore */ }
-  try {
-    const displays = await chrome.system.display.getInfo();
-    const cx = win ? win.left + win.width / 2 : 0;
-    const cy = win ? win.top + win.height / 2 : 0;
-    const d = displays.find((x) => cx >= x.bounds.left && cx < x.bounds.left + x.bounds.width &&
-      cy >= x.bounds.top && cy < x.bounds.top + x.bounds.height) || displays.find((x) => x.isPrimary) || displays[0];
-    if (d) {
-      const mode = (d.modes || []).find((md) => md.isSelected);
-      return {
-        width: d.bounds.width,
-        height: d.bounds.height,
-        availWidth: d.workArea.width,
-        availHeight: d.workArea.height,
-        dpr: (mode && mode.deviceScaleFactor) || devicePixelRatio || 1,
-        outerWidth,
-        outerHeight,
-      };
-    }
-  } catch { /* fall back */ }
-  return { width: screen.width, height: screen.height, dpr: devicePixelRatio, outerWidth, outerHeight };
-}
-
 const sameScreen = (a, b) => !!a && !!b && a.width === b.width && a.height === b.height &&
   a.availWidth === b.availWidth && a.availHeight === b.availHeight && a.dpr === b.dpr;
 
 
 let state = null;
 let tab = null;
+let staleTab = false; // opened before the last VPN change
 let farbling = null; // is Brave's fingerprint randomization active on the current tab? null = unknown
 
 // Runs in the page's ISOLATED world, where Alibi's MAIN-world hooks don't apply but Brave's
@@ -161,7 +117,10 @@ function setTone(el, tone) {
 }
 
 function render() {
-  const { settings: s, geo, persona, status, real } = state;
+  const { settings: s, geo, status, real } = state;
+  const inPrivate = !!(tab && tab.incognito);
+  const persona = (inPrivate && state.privatePersona) || state.persona;
+  $('private-note').hidden = !inPrivate;
   const mode = status && status.mode;
   const errs = (status && status.errors) || [];
   const conn = (s.enabled && status && status.connection) || {};
@@ -186,16 +145,19 @@ function render() {
   let alertText = '';
   const dropAction = s.connection && s.connection.onDrop;
   if (s.enabled && errs.length) alertText = errs.join(' · ');
-  else if (s.enabled && conn.dropped && conn.block) alertText = 'You’re on your home connection: sites are blocked until the VPN is back.';
+  else if (s.enabled && conn.dropped && conn.block) alertText = 'You’re on your home connection: sites are blocked until the VPN is back.'
+    + (status.closed && status.closed.length ? ` Closed ${status.closed.length} open connection${status.closed.length === 1 ? '' : 's'}: ${[...new Set(status.closed)].slice(0, 3).join(', ')}.` : '');
   else if (s.enabled && conn.dropped) alertText = dropAction === 'pause' ? 'You’re on your home connection: Alibi is paused.' : 'You’re on your home connection, not the VPN.';
-  else if (s.enabled && mode === 'fallback') alertText = 'Turn on “Allow User Scripts” so Alibi starts before page scripts.';
+  else if (s.enabled && mode === 'fallback') alertText = `Turn on ${userScriptsSwitch()} so Alibi starts before page scripts.`;
   else if (s.enabled && braveConflict()) alertText = 'Brave’s fingerprint blocking is on for this site.';
+  else if (s.enabled && staleTab) alertText = 'This tab is from before your VPN changed. Reload it to match.';
   $('alert').hidden = !alertText;
   $('persona-label').textContent = alertText;
   let fix = !s.enabled ? null : mode === 'fallback' ? 'details' : mode === 'userScripts' && braveConflict() ? 'shields' : null;
   if (s.enabled && conn.block) fix = 'allow';
+  if (s.enabled && !fix && staleTab && mode === 'userScripts') fix = 'reload';
   $('open-details').hidden = !fix;
-  $('open-details').textContent = fix === 'allow' ? 'Allow' : 'Fix';
+  $('open-details').textContent = fix === 'allow' ? 'Allow' : fix === 'reload' ? 'Reload' : 'Fix';
   $('open-details').dataset.fix = fix || '';
 
   // VPN exit card
@@ -349,6 +311,7 @@ function render() {
     l.append(name, sw);
     box.append(l);
   }
+  $('counter-off').hidden = !!s.modules.detect;
   $('webrtc-js').value = s.webrtc.jsMode;
   $('webrtc-policy').value = s.webrtc.policy;
 
@@ -488,14 +451,7 @@ async function runAudit() {
   $('audit-list').style.opacity = '0.4';
   const started = Date.now();
   try {
-    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: auditProbe });
-    if (!res || !res.result) throw new Error('No answer from the page');
-    try {
-      const [d] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'ISOLATED', func: auditDiag, args: [await siteToken(state.settings, siteOf(host))] });
-      res.result.diag = d && d.result;
-    } catch { /* diagnostics are optional */ }
-    const ctx = { ...auditContext(state, siteOf(host)), acceptLanguage: await effectiveAcceptLanguage(host) };
-    renderAudit(scoreAudit(res.result, ctx));
+    renderAudit(await checkTab(tab.id, host, state));
   } catch (e) {
     renderAudit(null, e.message);
   } finally {
@@ -558,7 +514,7 @@ function renderTracking(r, err) {
 
 async function runTracking() {
   if (!tabHost()) return renderTracking(null, 'Open a website first.');
-  if (!state.settings.modules.detect) return renderTracking(null, 'The tracker counter is off (Preferences → Protection).');
+  if (!state.settings.modules.detect) return renderTracking(null, 'You turned off the tracker counter, so Alibi can’t see what sites check. Turn it on under Preferences → Protection.');
   if (!state.settings.enabled || state.settings.excludedSites.includes(siteOf(tabHost()))) {
     return renderTracking(null, 'Alibi is off for this site.');
   }
@@ -767,6 +723,7 @@ function bind() {
     await refresh();
   });
   $('open-backup').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('backup.html') }));
+  $('open-setup').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') }));
   $('fix-reset').addEventListener('click', async () => {
     lastFix = null;
     await send('clearSiteRules', { site: siteOf(tabHost()) });
@@ -796,12 +753,10 @@ function bind() {
   $('persona-tier').addEventListener('change', (e) => save({ persona: { tier: e.target.value } }));
   $('rotate').addEventListener('change', (e) => save({ seed: { rotate: e.target.value } }));
   for (const b of $('engine').querySelectorAll('button')) {
-    // Alibi engine: with Brave's farbling off, worker scopes would show real values, so also wrap
-    // shared workers and block service workers (both can be switched back individually).
     b.addEventListener('click', () => {
       const alibi = b.dataset.v === 'alibi';
       if (alibi === (state.settings.deferToBrave === false)) return;
-      save({ deferToBrave: !alibi, modules: { sharedWorkers: alibi, serviceWorkers: alibi } });
+      save({ deferToBrave: !alibi });
     });
   }
   $('regen').addEventListener('click', async (e) => {
@@ -858,6 +813,11 @@ function bind() {
       await refresh();
       return;
     }
+    if (fix === 'reload') {
+      chrome.tabs.reload(tab.id, { bypassCache: true });
+      window.close();
+      return;
+    }
     const url = fix === 'shields' ? SHIELDS_URL : `chrome://extensions/?id=${chrome.runtime.id}`;
     chrome.tabs.create({ url });
   });
@@ -894,6 +854,7 @@ function bind() {
       .catch(() => {})
       .finally(() => $('refresh-geo').classList.remove('spin'));
   }
+  if (tab && tabHost()) send('tabStale', { tabId: tab.id }).then((v) => { staleTab = v === true; if (staleTab) render(); }).catch(() => {});
   detectFarbling();
   // Report real GPU/screen only when they're missing or changed (WebGL init is slow).
   setTimeout(async () => {

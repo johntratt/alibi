@@ -61,6 +61,7 @@
   const strTrim = uncurry(String.prototype.trim);
   const arrJoin = uncurry(Array.prototype.join);
   const arrPush = uncurry(Array.prototype.push);
+  const RegExp_ = RegExp;
   const reExec = uncurry(RegExp.prototype.exec);
   const JSONstringify = JSON.stringify;
   const JSONparse = JSON.parse;
@@ -74,6 +75,19 @@
   // Private events on the document: Alibi's isolated-world side and its other instances in
   // same-origin frames reach this core under a name only they know (the site's token).
   const CE = typeof CustomEvent === 'undefined' ? null : CustomEvent;
+  const WeakRef_ = typeof WeakRef === 'undefined' ? null : WeakRef;
+  const deref = WeakRef_ && uncurry(WeakRef.prototype.deref);
+  // Page and workers talk about closing connections over a channel only they know the name of.
+  const later = setTimeout;
+  const randomName = () => {
+    const r = rApply(getRandomValues, cryptoObj, [new Uint32Array(4)]);
+    return 'd' + r[0] + '-' + r[1] + '-' + r[2] + '-' + r[3];
+  };
+  const BC = typeof BroadcastChannel === 'undefined' ? null : BroadcastChannel;
+  const bcPost = BC && BC.prototype.postMessage;
+  const bcClose = BC && BC.prototype.close;
+  const bcOn = BC && Object.getOwnPropertyDescriptor(BC.prototype, 'onmessage').set;
+  const msgData = typeof MessageEvent === 'undefined' ? null : Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'data').get;
   const getDetail = CE && uncurry(rGOPD(CE.prototype, 'detail').get);
   const docAdd = uncurry(EventTarget.prototype.addEventListener);
   const docRemove = uncurry(EventTarget.prototype.removeEventListener);
@@ -191,7 +205,7 @@
     }
     wsAdd(patchedRealms, FP);
 
-    const api = ctx.api || makeApi(cfg.token);
+    const api = ctx.api || makeApi(cfg);
     const registry = api.registries[0];
     const M = cfg.modules || ObjCreate(null);
     const isWorker = typeof G.document === 'undefined';
@@ -362,9 +376,17 @@
 
       if (nav.languages && nav.languages.length) {
         // Native returns the SAME frozen array until a languagechange event.
-        const langs = realmFreeze(toRealm(nav.languages));
-        spoofGetter(NAVP, 'languages', langs);
-        spoofGetter(NAVP, 'language', nav.languages[0]);
+        let langs = realmFreeze(toRealm(nav.languages));
+        hookAccessor(NAVP, 'languages', (self, og) => {
+          rApply(og, self, []);
+          return langs;
+        });
+        hookAccessor(NAVP, 'language', (self, og) => {
+          rApply(og, self, []);
+          return langs[0];
+        });
+        api.can.languages = true;
+        arrPush(api.movers, (to) => { if (to.languages && to.languages.length) langs = realmFreeze(toRealm(to.languages)); });
       }
 
       const UAD = G.NavigatorUAData && G.NavigatorUAData.prototype;
@@ -630,42 +652,73 @@
     }
 
     // ==================================================================
-    // 5. Audio — tiny deterministic offsets, applied once per buffer
+    // 5. Audio — the last bit of synthesized samples, like the canvas pattern
     // ==================================================================
+    // Only sound the audio engine computed itself (an oscillator or a compressor is involved) gets
+    // it: those results differ between computers anyway. Sound a page already knows (its own buffers,
+    // constants, silence) must come back exactly, or playing it back would expose us. The bit
+    // depends on the sample's value, so equal samples stay equal and a second pass changes nothing.
     if (M.audio && G.AudioBuffer) {
       const AB = G.AudioBuffer.prototype;
       const abGetChannelData = AB.getChannelData;
       const abChannels = rGOPD(AB, 'numberOfChannels').get;
       const noised = new WeakSet();
-      // Only buffers produced by OfflineAudioContext rendering get noise. Buffers a page builds
-      // itself (new AudioBuffer / createBuffer) must read back exactly what was written,
-      // otherwise CreepJS's "trap" (write a value, read it back) exposes us.
-      const rendered = new WeakSet();
-      const markRendered = (b) => {
-        if (b && typeof b === 'object') wsAdd(rendered, b);
+      const rendered = new WeakSet(); // buffers a synthesizing OfflineAudioContext produced
+      const synth = new WeakSet(); // contexts with an oscillator or a compressor
+      const f32 = new Float32Array(1);
+      const u32 = new Uint32Array(f32.buffer);
+      const noiseSamples = (d) => {
+        for (let i = 0; i < d.length; i++) {
+          f32[0] = d[i];
+          const bits = u32[0];
+          if ((bits & 0xff) === 0 || (bits & 0x7f800000) === 0x7f800000) continue; // round values, silence, infinity
+          const h = mix(SEED ^ 0x27d4eb2f, (bits & 0x7ffffffe) | 0); // without the sign: waves stay symmetric
+          u32[0] = (bits & ~1) | ((h >>> 9) & 1);
+          d[i] = f32[0];
+        }
+      };
+      const BAC = G.BaseAudioContext && G.BaseAudioContext.prototype;
+      for (const name of ['Oscillator', 'DynamicsCompressor']) {
+        if (BAC) {
+          hookMethod(BAC, 'create' + name, (self, args, orig) => {
+            const node = rApply(orig, self, args);
+            wsAdd(synth, self);
+            return node;
+          });
+        }
+        hookCtor(G, name + 'Node', {
+          construct: (t, args, nt) => {
+            const node = rConstruct(t, args, nt);
+            wsAdd(synth, args[0]);
+            return node;
+          },
+        });
+      }
+      const markRendered = (ctxt, b) => {
+        if (b && typeof b === 'object' && wsHas(synth, ctxt)) wsAdd(rendered, b);
         return b;
       };
+      const evTarget = rGOPD(G.Event.prototype, 'target').get;
       const OACE = G.OfflineAudioCompletionEvent && G.OfflineAudioCompletionEvent.prototype;
-      if (OACE) hookAccessor(OACE, 'renderedBuffer', (self, og) => markRendered(rApply(og, self, [])));
+      if (OACE) {
+        hookAccessor(OACE, 'renderedBuffer', (self, og) => {
+          const b = rApply(og, self, []);
+          const target = rApply(evTarget, self, []);
+          return target ? markRendered(target, b) : b;
+        });
+      }
       const OAC = G.OfflineAudioContext && G.OfflineAudioContext.prototype;
       if (OAC) {
         hookMethod(OAC, 'startRendering', (self, args, orig) => {
           const p = rApply(orig, self, args);
-          return p && typeof p.then === 'function' ? then(p, markRendered) : p;
+          return p && typeof p.then === 'function' ? then(p, (b) => markRendered(self, b)) : p;
         });
       }
       function ensureNoised(buf) {
         if (!wsHas(rendered, buf) || wsHas(noised, buf)) return;
         wsAdd(noised, buf);
         const ch = rApply(abChannels, buf, []);
-        for (let c = 0; c < ch; c++) {
-          const d = rApply(abGetChannelData, buf, [c]);
-          for (let i = 0; i < d.length; i++) {
-            const h = mix(SEED ^ 0x27d4eb2f, i * 31 + c);
-            // keep exact silence silent (CreepJS sums the leading samples: real output is 0 there)
-            if ((h & 0x3f) === 0 && d[i] !== 0) d[i] += ((h >>> 8) / 16777216 - 0.5) * 2e-7;
-          }
-        }
+        for (let c = 0; c < ch; c++) noiseSamples(rApply(abGetChannelData, buf, [c]));
       }
       hookMethod(AB, 'getChannelData', (self, args, orig) => {
         const r = rApply(orig, self, args); // validates receiver + channel index
@@ -678,18 +731,16 @@
         return rApply(orig, self, args);
       });
       const AN = G.AnalyserNode && G.AnalyserNode.prototype;
-      if (AN) {
-        hookMethod(AN, 'getFloatFrequencyData', (self, args, orig) => {
-          const r = rApply(orig, self, args);
-          const a = args[0];
-          if (a && isView(a)) {
-            for (let i = 0; i < a.length; i++) {
-              const h = mix(SEED ^ 0x165667b1, i);
-              if ((h & 0x7) === 0) a[i] += ((h >>> 8) / 16777216 - 0.5) * 1e-4;
-            }
-          }
-          return r;
-        });
+      const nodeContext = G.AudioNode && rGOPD(G.AudioNode.prototype, 'context').get;
+      if (AN && nodeContext) {
+        for (const k of ['getFloatFrequencyData', 'getFloatTimeDomainData']) {
+          hookMethod(AN, k, (self, args, orig) => {
+            const r = rApply(orig, self, args);
+            const out = args[0];
+            if (out && isView(out) && wsHas(synth, rApply(nodeContext, self, []))) noiseSamples(out);
+            return r;
+          });
+        }
       }
     }
 
@@ -819,13 +870,14 @@
         if (new NDTF().resolvedOptions().timeZone === T) T = null;
       } catch (_) { /* ignore */ }
     }
+    const fieldsIn = (zone) => new NDTF('en-US', {
+      timeZone: zone, hourCycle: 'h23', era: 'short',
+      year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+    });
     let F = null;
     if (T) {
       try {
-        F = new NDTF('en-US', {
-          timeZone: T, hourCycle: 'h23', era: 'short',
-          year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
-        });
+        F = fieldsIn(T);
       } catch (_) {
         T = null; // invalid zone
       }
@@ -840,7 +892,17 @@
     }
 
     // Locale override (from VPN country or user setting)
-    const L = M.intl && cfg.locale ? cfg.locale : null;
+    let L = M.intl && cfg.locale ? cfg.locale : null;
+    if (L) {
+      api.can.locale = true;
+      arrPush(api.movers, (to) => { if (to.locale) L = to.locale; });
+    }
+    if (T) api.can.timezone = true;
+    else {
+      try {
+        api.can.nativeZone = new NDTF().resolvedOptions().timeZone;
+      } catch (_) { /* no Intl */ }
+    }
 
     function hasOwnInChain(o, k) {
       for (let x = o, depth = 0; x !== null && x !== undefined && depth < 50; x = rGetProto(x), depth++) {
@@ -872,6 +934,7 @@
         if (k !== 'Day') U['set' + k] = DP['setUTC' + k];
       }
       const fFormatToParts = NDTF.prototype.formatToParts;
+      const fResolved = NDTF.prototype.resolvedOptions;
       const getTime = (d) => rApply(dGetTime, d, []);
       const tmp = new ND(0);
       const cache = new Map();
@@ -988,6 +1051,16 @@
         mapSet(nameCache, off, name);
         return name;
       }
+      // The VPN moved: the clock of an open page follows, as it does when a computer's timezone changes.
+      arrPush(api.movers, (to) => {
+        if (!to.timezone) return;
+        const f = fieldsIn(to.timezone); // throws before anything changed if the zone is unknown here
+        nameFmt = new NDTF(undefined, { timeZone: to.timezone, timeZoneName: 'long' });
+        F = f;
+        T = rApply(fResolved, f, []).timeZone || to.timezone;
+        mapClear(cache);
+        mapClear(nameCache);
+      });
       function pieces(t) {
         const off = offsetAt(t);
         rApply(dSetTime, tmp, [t + off * 60000]);
@@ -1161,11 +1234,23 @@
       if (geo.mode === 'vpn' && typeof geo.lat === 'number' && typeof geo.lon === 'number') {
         const GC = G.GeolocationCoordinates && G.GeolocationCoordinates.prototype;
         const jitter = (salt) => ((mix(SEED, salt) % 2001) - 1000) / 1000 * 0.02; // ±0.02°
-        const lat = geo.lat + jitter(1);
-        const lon = geo.lon + jitter(2);
+        let lat = geo.lat + jitter(1);
+        let lon = geo.lon + jitter(2);
         if (GC) {
-          spoofGetter(GC, 'latitude', lat);
-          spoofGetter(GC, 'longitude', lon);
+          if (api.can.spot === undefined) api.can.spot = true;
+          arrPush(api.movers, (to) => {
+            if (!to.geo || typeof to.geo.lat !== 'number' || typeof to.geo.lon !== 'number') return;
+            lat = to.geo.lat + jitter(1);
+            lon = to.geo.lon + jitter(2);
+          });
+          hookAccessor(GC, 'latitude', (self, og) => {
+            rApply(og, self, []);
+            return lat;
+          });
+          hookAccessor(GC, 'longitude', (self, og) => {
+            rApply(og, self, []);
+            return lon;
+          });
           hookAccessor(GC, 'accuracy', (self, og) => {
             const r = rApply(og, self, []);
             return r < 2000 ? 2000 + (mix(SEED, 3) % 3000) : r;
@@ -1180,6 +1265,8 @@
             return r;
           });
         }
+      } else if (geo.mode === 'vpn') {
+        api.can.spot = false; // no place known when the page started
       } else if (geo.mode === 'block') {
         const GP = G.Geolocation.prototype;
         const isProto = G.Object.prototype.isPrototypeOf;
@@ -1208,7 +1295,8 @@
     if (M.webrtc && W.mode && W.mode !== 'off' && G.RTCPeerConnection) {
       const PC = G.RTCPeerConnection;
       const PCP = PC.prototype;
-      const exitIp = W.exitIp ? strToLower(W.exitIp) : null;
+      let exitIp = W.exitIp ? strToLower(W.exitIp) : null;
+      arrPush(api.movers, (to) => { exitIp = to.exitIp ? strToLower(to.exitIp) : null; });
       const relayOnly = W.mode === 'relay';
       const etAdd = G.EventTarget.prototype.addEventListener;
       const evStop = G.Event.prototype.stopImmediatePropagation;
@@ -1560,6 +1648,7 @@
       const ffsForEach = FFS && FFS.forEach;
       const familyGet = G.FontFace && rGOPD(G.FontFace.prototype, 'family');
       const fontSet = isWorker ? G.fonts : G.document && G.document.fonts;
+      const blanks = new WeakSet(); // Alibi's own entries in document.fonts, see below
       const unquote = (s) => {
         s = strTrim(s);
         const c = strSlice(s, 0, 1);
@@ -1570,7 +1659,7 @@
         let hit = false;
         try {
           rApply(ffsForEach, fontSet, [(ff) => {
-            if (!hit && strToLower(unquote(rApply(familyGet.get, ff, []))) === name) hit = true;
+            if (!hit && !wsHas(blanks, ff) && strToLower(unquote(rApply(familyGet.get, ff, []))) === name) hit = true;
           }]);
         } catch (_) { /* ignore */ }
         return hit;
@@ -1641,6 +1730,44 @@
             wmSet(shown, self, map);
           }
           map[now] = canon;
+        });
+      }
+
+      // Text in the page layout: an installed font is out of reach, but a web font with the same name
+      // goes first. One that covers no character leaves the text to the next font in the list, exactly
+      // like a font that isn't installed. The page doesn't see these entries in document.fonts.
+      const hide = FC.hide || [];
+      if (!isWorker && hide.length && fontSet && FFS && G.FontFace) {
+        const FF = G.FontFace;
+        const ffsAdd = FFS.add;
+        const mine = [];
+        for (let i = 0; i < hide.length; i++) {
+          try {
+            const ff = new FF(hide[i], 'url(data:font/woff2,x)', { unicodeRange: 'U+10FFFD' });
+            rApply(ffsAdd, fontSet, [ff]);
+            wsAdd(blanks, ff);
+            arrPush(mine, ff);
+          } catch (_) { /* a name CSS can't write */ }
+        }
+        hookAccessor(FFS, 'size', (self, og) => {
+          const n = rApply(og, self, []);
+          return self === fontSet ? n - mine.length : n;
+        });
+        hookMethod(FFS, 'forEach', (self, args, orig) => {
+          const cb = args[0];
+          if (typeof cb !== 'function') return rApply(orig, self, args);
+          return rApply(orig, self, [function (v, k, s) { if (!wsHas(blanks, v)) rApply(cb, this, [v, k, s]); }, args[1]]);
+        });
+        hookMethod(FFS, 'clear', (self, args, orig) => {
+          const r = rApply(orig, self, args);
+          if (self === fontSet) for (let i = 0; i < mine.length; i++) rApply(ffsAdd, fontSet, [mine[i]]);
+          return r;
+        });
+        hookMethod(rGetProto(rApply(FFS.values, fontSet, [])), 'next', (iter, args, next) => {
+          for (;;) {
+            const r = rApply(next, iter, args);
+            if (!r || r.done || !wsHas(blanks, isArray(r.value) ? r.value[0] : r.value)) return r;
+          }
         });
       }
 
@@ -1784,6 +1911,8 @@
     const xText = XHR && rGOPD(XHR.prototype, 'responseText').get;
     // Source of the WHOLE boot IIFE (helpers included), read with the captured native toString.
     const bootSrc = rApply(OUR_TOSTRING, alibiBoot, []);
+    const docQueryAll = G.Document && G.Document.prototype.querySelectorAll;
+    const getAttr = G.Element && G.Element.prototype.getAttribute;
     const workerBase = () => ctx.workerUrl || (G.location && G.location.href);
 
     function readBlobSync(url) {
@@ -1807,7 +1936,7 @@
     function makeBlobUrl(src) {
       return rApply(createURL, URLC, [new BlobC([src], { type: 'text/javascript' })]);
     }
-    function wrapWorkerUrl(urlArg, opts) {
+    function wrapWorkerUrl(urlArg, opts, keep) {
       const abs = new URLC('' + urlArg, workerBase()).href;
       const isModule = !!(opts && typeof opts === 'object' && opts.type === 'module');
       const child = ObjCreate(null);
@@ -1815,11 +1944,13 @@
       child.site = site;
       child.token = ''; // not needed there
       child.workerUrl = abs;
+      child.dropName = api.dropName;
       const childCfg = JSONstringify(child);
       const bootCall = '(' + bootSrc + ')(' + childCfg + ');\n';
       if (strSlice(abs, 0, 5) === 'data:') {
         // Own opaque origin: it can't import our blob, so put the core in front of its source.
         const src = dataUrlText(abs);
+        api.deaf++;
         return src === null ? null : 'data:text/javascript;charset=utf-8,' + encodeURI_(bootCall + src);
       }
       const boot = bootCall + '//# sourceURL=' + MARK + '.js';
@@ -1838,7 +1969,7 @@
           ? head + 'import ' + JSONstringify(abs) + ';'
           : 'importScripts(' + JSONstringify(bootUrl) + ',' + JSONstringify(abs) + ');');
       }
-      rApply(sto, G, [() => {
+      if (!keep) rApply(sto, G, [() => {
         try {
           rApply(revokeURL, URLC, [bootUrl]);
           rApply(revokeURL, URLC, [mainUrl]);
@@ -1854,6 +1985,19 @@
         return false;
       }
     }
+    // Would this page's security policy stop a blob: worker? The browser only says so after the
+    // worker was made, too late to start the page's own one instead.
+    function blobForbidden(url) {
+      if (reExec(/^\s*data:/i, '' + url)) return false; // wrapped as data:, under the page's own permission
+      if (api.csp.blocked) return true;
+      if (isWorker) return false;
+      const metas = rApply(docQueryAll, G.document, ['meta[http-equiv][content]']);
+      for (let i = 0; i < metas.length; i++) {
+        if (reExec(/^\s*content-security-policy\s*$/i, rApply(getAttr, metas[i], ['http-equiv'])) &&
+          cspBlocksBlob(rApply(getAttr, metas[i], ['content']))) return true;
+      }
+      return false;
+    }
     function workerTrap(t, args, nt) {
       let wrapped;
       const why = (stage, e) => {
@@ -1863,6 +2007,10 @@
       };
       // No URL, or another origin's script: natively an error, which a blob: URL would hide.
       if (!args.length || !sameOriginUrl(args[0])) return rConstruct(t, args, nt);
+      if (blobForbidden(args[0])) {
+        why('starting the worker', 'forbidden by this page\'s security policy');
+        return rConstruct(t, args, nt);
+      }
       try {
         wrapped = wrapWorkerUrl(args[0], args[1]);
       } catch (e) {
@@ -1871,6 +2019,7 @@
       }
       if (wrapped) {
         try {
+          api.workers++;
           return rConstruct(t, [wrapped, args[1]], nt);
         } catch (e) {
           /* CSP worker-src blocked blob: -> fall back to the unpatched worker */
@@ -1898,11 +2047,63 @@
         return rApply(orig, self, args);
       });
     }
-    if (M.sharedWorkers && G.SharedWorker && BlobC && createURL) hookCtor(G, 'SharedWorker', { construct: workerTrap });
+    if (M.sharedWorkers && G.SharedWorker && BlobC && createURL) {
+      // A shared worker is found again by its URL, so the same script must get the same wrapped URL
+      // each time. That works within a page; other tabs get a worker of their own.
+      const sharedUrls = ObjCreate(null);
+      hookCtor(G, 'SharedWorker', {
+        construct: (t, args, nt) => {
+          if (!args.length || !sameOriginUrl(args[0]) || blobForbidden(args[0])) return rConstruct(t, args, nt);
+          let url;
+          try {
+            const type = args[1] && typeof args[1] === 'object' && args[1].type === 'module' ? 'module ' : 'classic ';
+            const key = type + new URLC('' + args[0], workerBase()).href;
+            url = sharedUrls[key] || (sharedUrls[key] = wrapWorkerUrl(args[0], args[1], true));
+            if (url) {
+              api.workers++;
+              return rConstruct(t, [url, args[1]], nt);
+            }
+          } catch (_) { /* can't be wrapped here: the page gets its plain worker */ }
+          return rConstruct(t, args, nt);
+        },
+      });
+    }
+
+    // Live connections the page opened, so they can be closed the moment the VPN drops.
+    if (cfg.closeOnDrop && G.WebSocket && WeakRef_) {
+      const WS = G.WebSocket.prototype;
+      const wsState = rGOPD(WS, 'readyState').get;
+      const wsClose = WS.close;
+      const wsUrl = rGOPD(WS, 'url').get;
+      hookCtor(G, 'WebSocket', {
+        construct: (t, args, nt) => {
+          const ws = rConstruct(t, args, nt);
+          const old = api.sockets;
+          const live = [];
+          for (let i = 0; i < old.length; i++) if (old[i].open()) arrPush(live, old[i]);
+          const ref = new WeakRef_(ws);
+          const host = new URLC(rApply(wsUrl, ws, [])).host;
+          arrPush(live, {
+            __proto__: null,
+            open: () => {
+              const s = deref(ref);
+              return !!s && rApply(wsState, s, []) < 2;
+            },
+            close: () => {
+              const s = deref(ref);
+              if (s) rApply(wsClose, s, []);
+              return host;
+            },
+          });
+          api.sockets = live;
+          return ws;
+        },
+      });
+    }
 
     // Service workers can't be patched from an extension, so their scope always shows the real
-    // values. Opt-in: refuse new registrations with the same error Chrome gives when site storage
-    // is blocked. Breaks offline/push features of PWAs, so it's off by default.
+    // values. So refuse new registrations with the same error Chrome gives when site storage
+    // is blocked. Breaks offline/push features of web apps; "Broken?" turns it off for one site.
     const SWC = G.ServiceWorkerContainer && G.ServiceWorkerContainer.prototype;
     if (M.serviceWorkers && SWC && !isWorker) {
       const swcIsProto = G.Object.prototype.isPrototypeOf;
@@ -1910,6 +2111,17 @@
       const promiseReject = PromiseC.reject;
       // Native rejections created from inside our hook carry our frame in their stack: scrub it.
       const scrubRejection = (p) => rApply(pThen, p, [undefined, (e) => { throw scrub(e); }]);
+      // One installed before Alibi would keep seeing the real device: remove it. The page itself loads
+      // without it from the next visit on; its cookies and other storage stay.
+      const swc = G.navigator.serviceWorker;
+      const SWR = G.ServiceWorkerRegistration && G.ServiceWorkerRegistration.prototype;
+      if (swc && SWR) {
+        const unregister = SWR.unregister;
+        rApply(pThen, rApply(SWC.getRegistrations, swc, []), [(list) => {
+          for (let i = 0; i < list.length; i++) rApply(unregister, list[i], []);
+          if (list.length) api.diag.swRemoved = list.length;
+        }, () => {}]);
+      }
       hookMethod(SWC, 'register', (self, args, orig) => {
         if (!args.length || !rApply(swcIsProto, SWC, [self])) return scrubRejection(rApply(orig, self, args));
         let script;
@@ -1921,6 +2133,7 @@
         } catch (_) {
           return scrubRejection(rApply(orig, self, args)); // invalid URL: native TypeError, nothing registers
         }
+        api.diag.swBlocked = (api.diag.swBlocked || 0) + 1;
         const err = new G.DOMException(
           `Failed to register a ServiceWorker for scope ('${scope}') with script ('${script}'): ` +
             'The user denied permission to use Service Worker.',
@@ -1929,6 +2142,8 @@
         return rApply(promiseReject, PromiseC, [scrub(err)]);
       });
     }
+
+    if (isWorker) api.hear();
 
     // Inside a wrapped worker: make location / relative URLs behave as in the original script.
     if (isWorker && ctx.workerUrl) {
@@ -1987,6 +2202,7 @@
         return 'object';
       };
       const note = (cat, key, val) => {
+        if (api.paused) return; // Alibi's own check is reading
         let c = counters[cat];
         if (!c) {
           c = ObjCreate(null);
@@ -2085,7 +2301,23 @@
     return null;
   }
 
-  function makeApi(token) {
+  /** Does any of these policies (one per line or comma) forbid starting a worker from a blob: URL? */
+  function cspBlocksBlob(text) {
+    const policy = /[^,\n]+/g;
+    for (let p = reExec(policy, text); p; p = reExec(policy, text)) {
+      for (const name of ['worker-src', 'child-src', 'script-src', 'default-src']) {
+        const m = reExec(new RegExp_('(?:^|;)\\s*' + name + '(?:\\s+([^;]*))?(?:;|$)', 'i'), p[0]);
+        if (!m) continue;
+        const list = m[1] || '';
+        if (!reExec(/(?:^|\s)blob:(?:\s|$)/i, list) && !(name === 'script-src' && reExec(/'strict-dynamic'/i, list))) return true;
+        break; // the first directive present decides for this policy
+      }
+    }
+    return false;
+  }
+
+  function makeApi(cfg) {
+    const token = cfg.token;
     const api = {
       __proto__: null,
       __alibi: token,
@@ -2097,6 +2329,26 @@
       blobs: ObjCreate(null),
       // Why something couldn't be covered (read by the site check with the token).
       diag: ObjCreate(null),
+      csp: { __proto__: null, blocked: false }, // page policy forbids blob: workers (told by bridge.js)
+      workers: 0, // started so far: they keep their clock, so the page must too
+      movers: [], // change timezone and language in place, see 'move'
+      paused: false, // the counter ignores Alibi's own site check
+      sockets: [], // open WebSockets, see closeOnDrop
+      dropName: cfg.dropName || (getRandomValues ? randomName() : ''),
+      dropChannel: null,
+      lateHosts: [], // what workers closed: they answer a moment later
+      deaf: 0, // data: workers: no channel reaches them, so the page can't move without them
+      can: ObjCreate(null), // what 'move' is able to change here
+      /** In a worker: do what the page passes on (close connections, follow the VPN's clock). */
+      hear() {
+        if (api.dropChannel || !BC || !api.dropName) return;
+        api.dropChannel = new BC(api.dropName);
+        rApply(bcOn, api.dropChannel, [(e) => {
+          const d = rApply(msgData, e, []);
+          if (d === 'drop') rApply(bcPost, api.dropChannel, [JSONstringify(closeSockets())]);
+          else if (typeof d === 'string' && strSlice(d, 0, 1) === 'm') move(JSONparse(strSlice(d, 1)));
+        }]);
+      },
       adopt(list) {
         for (let i = 0; i < list.length; i++) {
           let found = false;
@@ -2114,7 +2366,19 @@
             if (typeof d === 'string') {
               // "<question>|<name of the event to answer with>" from the isolated world
               const i = strIndexOf(d, '|');
-              const out = strSlice(d, 0, i) === 'diag' ? diag(G) : api.counters;
+              const ask = strSlice(d, 0, i);
+              if (ask === 'move') {
+                const to = JSONparse(strSlice(d, i + 1));
+                const ok = move(to);
+                docDispatch(G.document, new CE(to.reply, { detail: JSONstringify(ok) }));
+                return;
+              }
+              if (ask === 'csp') {
+                if (cspBlocksBlob(strSlice(d, i + 1))) api.csp.blocked = true;
+                return;
+              }
+              if (ask === 'pause' || ask === 'resume') api.paused = ask === 'pause';
+              const out = ask === 'drop' ? dropAll() : ask === 'dropped' ? droppedLate() : ask === 'counters' ? api.counters : diag(G);
               docDispatch(G.document, new CE(strSlice(d, i + 1), { detail: JSONstringify(out) }));
             } else if (d !== null && typeof d === 'object') d.api = api;
           };
@@ -2126,6 +2390,68 @@
       },
     };
     const asked = new WeakMap();
+    function closeSockets() {
+      const hosts = [];
+      for (let i = 0; i < api.sockets.length; i++) {
+        if (api.sockets[i].open()) arrPush(hosts, api.sockets[i].close());
+      }
+      api.sockets = [];
+      return bare(hosts);
+    }
+    function dropAll() {
+      if (api.workers && BC && api.dropName) {
+        const ch = api.dropChannel || (api.dropChannel = new BC(api.dropName));
+        rApply(bcOn, ch, [(e) => {
+          const d = rApply(msgData, e, []);
+          if (typeof d !== 'string' || strSlice(d, 0, 1) !== '[') return;
+          const list = JSONparse(d);
+          for (let i = 0; i < list.length; i++) arrPush(api.lateHosts, list[i]);
+        }]);
+        rApply(bcPost, ch, ['drop']);
+      }
+      return closeSockets();
+    }
+    function droppedLate() {
+      const hosts = bare(api.lateHosts);
+      api.lateHosts = [];
+      if (api.dropChannel) rApply(bcClose, api.dropChannel, []);
+      api.dropChannel = null;
+      return hosts;
+    }
+    /** Follow the VPN without a reload. True when this page now says exactly what a reloaded one would. */
+    function move(to) {
+      let ok = !api.deaf;
+      for (let i = 0; i < api.movers.length; i++) {
+        try {
+          api.movers[i](to);
+        } catch (_) {
+          ok = false; // a zone this browser doesn't know: keep the old one
+        }
+      }
+      const can = api.can;
+      if (!can.timezone && to.timezone !== can.nativeZone) ok = false;
+      if (!can.locale !== !to.locale || !can.languages !== !to.languages) ok = false;
+      const g = to.geo || ObjCreate(null);
+      const was = cfg.geo || ObjCreate(null);
+      if ((g.mode || 'real') !== (was.mode || 'real') || (g.mode === 'vpn' && can.spot === false)) ok = false;
+      // frames and workers the page makes from now on start in the new place
+      if (can.timezone && to.timezone) cfg.timezone = to.timezone;
+      if (can.locale && to.locale) cfg.locale = to.locale;
+      if (can.languages && to.languages) cfg.nav.languages = to.languages;
+      if (cfg.webrtc) cfg.webrtc.exitIp = to.exitIp;
+      if (g.mode === was.mode) cfg.geo = g;
+      if (api.workers && BC && api.dropName) {
+        const ch = new BC(api.dropName);
+        const tell = () => rApply(bcPost, ch, ['m' + JSONstringify(to)]);
+        tell();
+        later(tell, 500); // a worker that was just starting
+        later(() => {
+          tell();
+          rApply(bcClose, ch, []);
+        }, 3000);
+      }
+      return ok;
+    }
     /** Why workers might not be covered (shown by the site check). */
     function diag(G) {
       const W = G.Worker;
@@ -2138,6 +2464,8 @@
         if (!out.workerHooked) out.workerSrc = strSlice(rApply(OUR_TOSTRING, W, []), 0, 100);
       } catch (_) { /* not a function */ }
       out.workerFallback = api.diag.worker || null;
+      out.swBlocked = api.diag.swBlocked || 0;
+      out.swRemoved = api.diag.swRemoved || 0;
       return out;
     }
     return api;

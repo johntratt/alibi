@@ -177,6 +177,7 @@
         </div>
         <h3>Shields</h3>
         <div class="toggles" id="toggles"></div>
+        <p id="counter-off" class="note warn" hidden>The tracker counter is off: Alibi can’t warn you when a site checks your device. Your disguise still works.</p>
         <h3>WebRTC</h3>
         <div class="group">
           <label class="item">
@@ -236,6 +237,7 @@
             <select id="on-exit">
               <option value="mark">Mark for reload</option>
               <option value="reload">Reload in background</option>
+              <option value="all">Reload all, also this one</option>
             </select>
           </label>
         </div>
@@ -244,6 +246,10 @@
           <div class="item">
             <span>Back up, restore or reset</span>
             <button class="pill-btn" id="open-backup">Open</button>
+          </div>
+          <div class="item">
+            <span>Setup guide</span>
+            <button class="pill-btn" id="open-setup">Open</button>
           </div>
         </div>
       </section>
@@ -263,6 +269,8 @@
           </div>
           <p id="real-info" class="device-real ellipsis"></p>
         </div>
+
+        <p class="note" id="private-note" hidden>This is a private window: it has an identity of its own, and gets a new one next time.</p>
 
         <div class="group">
           <label class="item">
@@ -330,7 +338,7 @@
           <div class="score-num" id="audit-score">—</div>
           <div class="score-text">
             <b id="audit-title">Consistency check</b>
-            <small id="audit-sub">Reads this page, an iframe and a worker, the way the site does</small>
+            <small id="audit-sub">Reads this page, an iframe and its workers, the way the site does</small>
           </div>
           <button class="pill-btn" id="audit-run">Run</button>
         </div>

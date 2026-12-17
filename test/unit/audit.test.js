@@ -141,7 +141,7 @@ test('worker row explains why a worker was not covered', () => {
   assert.match(row(replaced, 'worker').fix, /Another extension/);
   const blocked = scoreAudit(base({ worker, diag: { alibi: true, workerHooked: true, workerFallback: 'starting the worker: SecurityError: denied' } }), ctx());
   assert.match(row(blocked, 'worker').detail, /couldn't wrap it \(starting the worker: SecurityError/);
-  assert.match(row(blocked, 'worker').fix, /report the site/);
+  assert.match(row(blocked, 'worker').fix, /only allows its own workers/);
   assert.match(row(scoreAudit(base({ worker }), ctx()), 'worker').fix, /Reload the tab/);
 });
 
@@ -153,4 +153,42 @@ test('sameLanguages: Chrome adding the base language to the header is not a mism
   assert.equal(sameLanguages(['en-US', 'de'], ['en-US']), false); // extra language JS doesn't have
   assert.equal(sameLanguages(['en-GB'], ['en-US']), false);
   assert.equal(sameLanguages(['en', 'en-US'], ['en-US', 'en']), false); // order differs
+});
+
+const pc = (over = {}) => ({ gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002484) Direct3D11 vs_5_0 ps_5_0, D3D11)', cores: 16, memory: 16, canvas: 1, tz: 'Europe/Sofia', lang: 'en-US', fonts: ['Arial'], ...over });
+const device = (over = {}) => base({ device: { page: pc(), worker: pc(), shared: pc(), layoutFonts: [], sw: { installed: 0 }, ...over } });
+const shields = { workers: true, sharedWorkers: true, serviceWorkers: true };
+
+test('workers that tell the same story are fine', () => {
+  const r = scoreAudit(device(), ctx({ fakes: true, modules: shields }));
+  for (const id of ['worker-canvas', 'worker-webgl', 'worker-fonts', 'shared-worker', 'service-worker', 'layout-fonts']) assert.equal(row(r, id).status, 'ok', id);
+});
+
+test('a worker that shows the real device is a mismatch, with a fix', () => {
+  const real = pc({ gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 (0x00002507) Direct3D11 vs_5_0 ps_5_0, D3D11)', cores: 20, canvas: 2 });
+  const r = scoreAudit(device({ worker: real, shared: real }), ctx({ fakes: true, modules: { ...shields, sharedWorkers: false, serviceWorkers: false } }));
+  for (const id of ['worker-canvas', 'worker-webgl', 'shared-worker']) assert.equal(row(r, id).status, 'bad', id);
+  assert.match(row(r, 'shared-worker').detail, /RTX 3050.*20 threads/);
+  assert.match(row(r, 'shared-worker').fix, /Shared workers shield/);
+  assert.equal(row(r, 'service-worker').status, 'warn');
+});
+
+test('service workers: an old one is a warning, and nothing is said when nothing is faked', () => {
+  assert.match(row(scoreAudit(device({ sw: { installed: 1 } }), ctx({ fakes: true, modules: shields })), 'service-worker').detail, /earlier/);
+  assert.equal(row(scoreAudit(device({ sw: { installed: 1 } }), ctx({ fakes: false, modules: shields })), 'service-worker'), undefined);
+});
+
+test('audio: changed or unsteady sound is a mismatch, Brave is not judged', () => {
+  const sound = (audio, modules = { audio: true }) => row(scoreAudit(device({ audio }), ctx({ modules })), 'audio').status;
+  assert.equal(sound({ same: true, exact: true }), 'ok');
+  assert.equal(sound({ same: true, exact: true }, { audio: false }), 'info');
+  assert.equal(sound({ same: false, exact: true }), 'bad');
+  assert.equal(sound({ same: true, exact: false }), 'bad');
+  assert.equal(sound({ same: true, exact: false, brave: true }), 'info');
+});
+
+test('fonts you installed show up in page text', () => {
+  const r = row(scoreAudit(device({ layoutFonts: ['Agency FB', 'Garamond'] }), ctx()), 'layout-fonts');
+  assert.equal(r.status, 'warn');
+  assert.match(r.detail, /Agency FB, Garamond/);
 });

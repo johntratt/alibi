@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { inflateRawSync, crc32 } from 'node:zlib';
 import { zip } from '../../tools/build.js';
 import { releaseNotes } from '../../tools/release-notes.js';
@@ -30,4 +31,11 @@ test('release notes: the version section, with install steps', () => {
   assert.doesNotMatch(n, /OLDER-ITEM|UNRELEASED-ITEM/);
   assert.match(releaseNotes(log, '9.9.9'), /Alibi 9\.9\.9$/);
   assert.match(releaseNotes('## 2.0.0\nlast section', '2.0.0'), /last section$/);
+});
+
+test('the proxy setting is only ever read', () => {
+  const src = readFileSync(new URL('../../background.js', import.meta.url), 'utf8');
+  assert.ok(src.includes('chrome.proxy.settings.get'));
+  assert.ok(!/chrome\.proxy\.settings\.(set|clear)/.test(src));
+  assert.match(readFileSync(new URL('../../PRIVACY.md', import.meta.url), 'utf8'), /`proxy` \| Only to notice/);
 });

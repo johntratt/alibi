@@ -9,7 +9,7 @@
         enabled: q.get('off') == null, masterSeed: 'x', token: 'y', seed: { rotate: q.get('rotate') || 'never' },
         persona: { os: 'auto', tier: 'auto', salt: '', languages: '', timezone: '' },
         modules: { navigator: true, canvas: true, webgl: true, audio: true, rects: true, screen: false, timezone: true,
-          intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false, serviceWorkers: false, fonts: true, detect: true },
+          intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: true, serviceWorkers: true, fonts: true, detect: true },
         vpn: { type: q.get('vpn') || 'extension', syncTimezone: true, syncLanguage: false, geolocation: 'vpn', checkMinutes: 5, provider: q.get('manual') != null ? 'manual' : 'offline', manualCountry: q.get('manual') != null ? 'US' : '', onlineFallback: false, zoneChoice: {} },
         webrtc: { policy: 'auto', jsMode: 'filter' }, deferToBrave: q.get('engine') !== 'alibi', excludedSites: [], autoCheck: { mode: 'problems' },
         home: q.get('home') != null ? { ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 } : { ip: '', countryCode: '', savedAt: 0 },

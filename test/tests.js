@@ -255,6 +255,14 @@
     const copy = new Float32Array(5000); buf.copyFromChannel(copy, 0);
     const cd = buf.getChannelData(0);
     ok('audio getChannelData == copyFromChannel', cd.every((v, i) => v === copy[i]));
+    const c2 = new OfflineAudioContext(1, 5000, 44100);
+    const o2 = c2.createOscillator(); o2.type = 'triangle'; o2.frequency.value = 1e4;
+    const k2 = c2.createDynamicsCompressor(); o2.connect(k2); k2.connect(c2.destination); o2.start(0);
+    const again = (await c2.startRendering()).getChannelData(0);
+    ok('audio: the same sound twice gives the same samples', again.every((v, i) => v === cd[i]));
+    const c3 = new OfflineAudioContext(1, 500, 44100);
+    const flat = new ConstantSourceNode(c3, { offset: 0.3 }); flat.connect(c3.destination); flat.start();
+    ok('audio: a known sound comes back exactly', (await c3.startRendering()).getChannelData(0).every((v) => v === Math.fround(0.3)));
     // CreepJS "trap": values written into a page-made buffer must read back unchanged
     const trap = Math.random();
     const ab = new AudioBuffer({ length: 2000, sampleRate: 44100 });
@@ -262,6 +270,36 @@
     const back = new Float32Array(2000); ab.copyFromChannel(back, 0);
     ok('audio trap reads back exactly', ab.getChannelData(0)[500] === Math.fround(trap) && back[500] === Math.fround(trap) && back[499] === 0);
   } catch (e) { ok('audio', false, e.message); }
+
+  // ---- worker: canvas, graphics card and fonts agree with the page ----
+  await new Promise((resolve) => {
+    const device = () => {
+      const x = new OffscreenCanvas(200, 50).getContext('2d');
+      x.fillStyle = '#f60'; x.fillRect(0, 0, 200, 50); x.fillStyle = '#069'; x.font = '18px Georgia'; x.fillText('Cwm fjordbank 123', 3, 25);
+      const canvas = x.getImageData(0, 0, 200, 50).data.join();
+      const gl = new OffscreenCanvas(8, 8).getContext('webgl');
+      const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      const fonts = ['Arial', 'Georgia', 'Courier New', 'Segoe UI'].map((f) => { x.font = `40px "${f}", monospace`; return x.measureText('mmmwwlli').width; }).join();
+      return { canvas, gpu: gl ? gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : 'none', fonts };
+    };
+    const here = device();
+    const w = new Worker(URL.createObjectURL(new Blob([`postMessage((${device})())`], { type: 'text/javascript' })));
+    const t = setTimeout(() => { ok('worker device responded', false, 'timeout'); resolve(); }, 4000);
+    w.onmessage = ({ data }) => {
+      clearTimeout(t);
+      ok('worker canvas = page canvas', data.canvas === here.canvas);
+      ok('worker graphics card = page graphics card', data.gpu === here.gpu, `${data.gpu} / ${here.gpu}`);
+      ok('worker fonts = page fonts', data.fonts === here.fonts, `${data.fonts} / ${here.fonts}`);
+      resolve();
+    };
+    w.onerror = (e) => { clearTimeout(t); ok('worker device', false, e.message); resolve(); };
+  });
+
+  // ---- media devices ----
+  if (navigator.mediaDevices) {
+    const ids = async () => (await navigator.mediaDevices.enumerateDevices()).map((d) => `${d.kind} ${d.deviceId} ${d.groupId}`).join();
+    ok('device ids are stable', await ids() === await ids());
+  }
 
   // ---- worker ----
   await new Promise((resolve) => {

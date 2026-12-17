@@ -9,7 +9,7 @@ node tools/check-manifest.js
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 # ES modules (import/export): check as .mjs
-for f in background.js popup.js backup.js lib/*.js tools/*.js; do
+for f in background.js popup.js backup.js welcome.js lib/*.js tools/*.js; do
   cp "$f" "$tmp/$(basename "$f" .js).mjs"
   node --check "$tmp/$(basename "$f" .js).mjs"
   echo "ok (module)  $f"

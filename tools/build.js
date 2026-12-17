@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const FILES = [
   'manifest.json', 'background.js', 'bridge.js', 'sitecfg.js', 'frames.js', 'inject.js', 'popup.html', 'popup.css', 'popup.js',
-  'backup.html', 'backup.js', 'LICENSE',
+  'backup.html', 'backup.js', 'welcome.html', 'welcome.js', 'LICENSE',
 ];
 export const DIRS = ['lib', 'icons', 'data'];
 

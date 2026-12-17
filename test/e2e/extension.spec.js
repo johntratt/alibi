@@ -218,9 +218,11 @@ test('VPN drop: sites are blocked until "Allow", the badge says DROP', async ({ 
 });
 
 test('exit change marks tabs that still run the old persona', async ({ alibi, context }) => {
-  await spoofTimezone(alibi);
+  await alibi.set({ persona: { timezone: '' }, modules: { timezone: false } });
   const page = await context.newPage();
-  await page.goto(PAGE);
+  await page.goto(PAGE); // loaded with its real clock, so it can't follow without a reload
+  await alibi.set({ modules: { timezone: true } });
+  await spoofTimezone(alibi);
   // simulate the exit moving: bump the generation and re-sync like refreshGeo does
   const badge = await alibi.worker.evaluate(async (url) => {
     const { gen = 0 } = await chrome.storage.session.get('gen');
@@ -229,12 +231,12 @@ test('exit change marks tabs that still run the old persona', async ({ alibi, co
     await globalThis.alibi.resyncTabs(await globalThis.alibi.getSettings());
     return chrome.action.getBadgeText({ tabId: t.id });
   }, PAGE);
-  expect(badge).toBe('↻');
+  expect(badge).toBe('OLD');
   await page.reload();
   await expect.poll(() => alibi.worker.evaluate(async (url) => {
     const [t] = await chrome.tabs.query({ url });
     return chrome.action.getBadgeText({ tabId: t.id });
-  }, PAGE)).not.toBe('↻');
+  }, PAGE)).not.toBe('OLD');
 });
 
 test('tracker counter: badge shows the techniques a site used, popup data says what it got', async ({ alibi, context }) => {
@@ -276,7 +278,7 @@ test('site broken? a shield turned off for one site stays on everywhere else', a
 
 test('presets, backup page: export, import into a changed setup, reset', async ({ alibi, context, extensionId }) => {
   await alibi.call({ type: 'setSiteRules', site: 'maps.example', rule: { webgl: false, canvas: false } });
-  await alibi.set({ modules: { audio: true }, excludedSites: ['off.example'] });
+  await alibi.set({ modules: { rects: true }, excludedSites: ['off.example'] });
   const before = (await alibi.state()).settings;
 
   const page = await context.newPage();
@@ -293,14 +295,14 @@ test('presets, backup page: export, import into a changed setup, reset', async (
   await expect(page.locator('#msg')).toContainText('reset');
   let s = (await alibi.state()).settings;
   expect(s.siteRules).toEqual({});
-  expect(s.modules.audio).toBe(false);
+  expect(s.modules.rects).toBe(false);
   expect(s.masterSeed).toBe(before.masterSeed); // identity survives a reset
 
   await page.setInputFiles('#file', file);
   await expect(page.locator('#msg')).toContainText('Imported');
   s = (await alibi.state()).settings;
   expect(s.siteRules).toEqual({ 'maps.example': { webgl: false, canvas: false } });
-  expect(s.modules.audio).toBe(true);
+  expect(s.modules.rects).toBe(true);
   expect(s.excludedSites).toContain('off.example');
   expect(s.token).toBe(before.token);
 

@@ -54,3 +54,11 @@ test('presets only use real shields and are recognized again', () => {
   assert.equal(matchPreset({ canvas: false }), 'custom');
   assert.equal(matchPreset({}), '');
 });
+
+test('a backup from before 1.5.0 does not turn the new shields off', () => {
+  const now = { modules: { audio: true, sharedWorkers: true, serviceWorkers: true, canvas: true } };
+  const off = { audio: false, sharedWorkers: false, serviceWorkers: false, canvas: false };
+  const file = (settingsVersion) => JSON.stringify({ kind: 'alibi-settings', settings: { settingsVersion, modules: off } });
+  assert.deepEqual(readBackup(file(4), now).settings.modules, { ...now.modules, canvas: false });
+  assert.deepEqual(readBackup(file(5), now).settings.modules, off);
+});

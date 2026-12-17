@@ -1,0 +1,247 @@
+// Shared and service workers, live connections, the full site check and the setup page (1.5.0).
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
+import { test, expect, ORIGIN } from './fixtures.js';
+
+const PAGE = `${ORIGIN}/test/e2e/page.html`;
+const WORKER = `${ORIGIN}/test/shared-worker.js`;
+
+async function open(context, url = PAGE) {
+  const page = await context.newPage();
+  await page.goto(url);
+  return page;
+}
+/** One answer from the shared worker at `url`, next to what the page itself sees. */
+const askShared = (page, url = WORKER, opts) => page.evaluate(([u, o]) => new Promise((resolve) => {
+  const w = new SharedWorker(u, o);
+  w.port.onmessage = (e) => resolve({ ...e.data, page: { hc: navigator.hardwareConcurrency, dm: navigator.deviceMemory, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+  w.onerror = () => resolve({ error: true });
+  setTimeout(() => resolve({ error: 'timeout' }), 5000);
+}), [url, opts]);
+const register = (page) => page.evaluate((u) => navigator.serviceWorker.register(u).then(() => 'installed', (e) => `${e.name}: ${e.message}`), WORKER);
+
+test('shared workers see the same device as the page', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const r = await askShared(await open(context));
+  expect(r).toMatchObject({ ...r.page, href: WORKER });
+  expect(r.tz).toBe('Asia/Tokyo');
+});
+
+test('shared workers: the same script on one page is still one worker', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false });
+  const page = await open(context);
+  const counts = await page.evaluate(async () => {
+    const url = URL.createObjectURL(new Blob(['let n = 0; onconnect = (e) => e.ports[0].postMessage(++n);']));
+    const ask = (name) => new Promise((resolve) => { new SharedWorker(url, name).port.onmessage = (e) => resolve(e.data); });
+    return [await ask(), await ask(), await ask('other')];
+  });
+  expect(counts).toEqual([1, 2, 1]);
+});
+
+test('workers still start where the page\'s security policy forbids Alibi\'s wrapper', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false });
+  const policies = ["worker-src 'self'", "script-src 'self' 'unsafe-inline' 'unsafe-eval'", "default-src 'self'", 'worker-src *',
+    "child-src 'self'", 'script-src https: http:', "default-src 'none'; worker-src 'self'", "worker-src 'self' blob:", "script-src 'nonce-a' 'strict-dynamic'"];
+  let meta = false;
+  await context.route('**/csp-*', (route) => {
+    const p = policies[Number(route.request().url().split('-').pop())];
+    return route.fulfill({ contentType: 'text/html', headers: meta ? {} : { 'content-security-policy': p }, body: `<title>csp</title>${meta ? `<meta http-equiv="Content-Security-Policy" content="${p}">` : ''}` });
+  });
+  await context.route('**/worker-tz.js', (route) => route.fulfill({ contentType: 'text/javascript', body: 'postMessage(1)' }));
+  for (meta of [false, true]) {
+    for (let i = 0; i < policies.length; i++) {
+      const page = await open(context, `${ORIGIN}/csp-${i}`);
+      expect((await askShared(page)).error, `shared: ${policies[i]}`).toBeUndefined();
+      expect(await page.evaluate((u) => new Promise((resolve) => {
+        const w = new Worker(u);
+        w.onmessage = () => resolve('runs');
+        w.onerror = () => resolve('broken');
+      }), `${ORIGIN}/worker-tz.js`), policies[i]).toBe('runs');
+      await page.close();
+    }
+  }
+});
+
+test('service workers: blocked like in a browser without site storage, allowed again for one site', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false });
+  expect(await register(await open(context))).toMatch(/^SecurityError: Failed to register a ServiceWorker/);
+  await alibi.call({ type: 'setSiteRule', site: 'localhost', module: 'serviceWorkers', on: false });
+  expect(await register(await open(context))).toBe('installed');
+});
+
+test('service workers from before are removed on the next visit, unless they are allowed there', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false });
+  await alibi.call({ type: 'setSiteRule', site: 'localhost', module: 'serviceWorkers', on: false });
+  const page = await open(context);
+  expect(await register(page)).toBe('installed');
+  const left = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
+  await page.reload();
+  expect(await left()).toBe(1);
+  await page.evaluate(() => { localStorage.setItem('kept', 'yes'); });
+  await alibi.call({ type: 'clearSiteRules', site: 'localhost' });
+  await page.reload();
+  await expect.poll(left).toBe(0);
+  expect(await page.evaluate(() => localStorage.getItem('kept'))).toBe('yes');
+  await page.reload();
+  expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBe(null);
+});
+
+test('upgrade: old settings get both worker shields', async ({ alibi }) => {
+  const modules = await alibi.worker.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get('settings');
+    await chrome.storage.local.set({ settings: { ...settings, masterSeed: '', settingsVersion: 4, modules: { ...settings.modules, sharedWorkers: false, serviceWorkers: false } } });
+    return (await globalThis.alibi.getSettings()).modules;
+  });
+  expect(modules).toMatchObject({ sharedWorkers: true, serviceWorkers: true });
+});
+
+/** A WebSocket server that only accepts and keeps the connection. */
+async function socketServer() {
+  const server = createServer();
+  const sockets = new Set();
+  server.on('upgrade', (req, socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket)).on('error', () => {}).on('data', () => socket.end());
+    const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  });
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  return { url: `ws://127.0.0.1:${server.address().port}`, close: () => { for (const s of sockets) s.destroy(); server.close(); } };
+}
+
+test('VPN drop: open WebSockets are closed and new ones fail', async ({ alibi, context }) => {
+  test.skip(!!process.env.ALIBI_OFFLINE, 'needs network');
+  const server = await socketServer();
+  try {
+    await alibi.set({ vpn: { type: 'system' }, connection: { auto: false, onDrop: 'block' } });
+    await alibi.call({ type: 'saveHome' }); // also allows sites without the VPN for now
+    const page = await open(context);
+    const connect = (u) => page.evaluate((url) => new Promise((resolve) => {
+      window.ws = new WebSocket(url);
+      window.wsClosed = new Promise((done) => { window.ws.onclose = () => done(true); });
+      window.ws.onopen = () => resolve('open');
+      window.ws.onerror = () => resolve('failed');
+    }), u);
+    expect(await connect(server.url)).toBe('open');
+    expect(await page.evaluate(() => [Function.prototype.toString.call(WebSocket), WebSocket.prototype.constructor === WebSocket, window.ws instanceof WebSocket]))
+      .toEqual(['function WebSocket() { [native code] }', true, true]);
+    await alibi.worker.evaluate(() => chrome.storage.session.remove('dropOverride'));
+    await alibi.worker.evaluate(() => globalThis.alibi.rebuild('drop'));
+    expect(await page.evaluate(() => Promise.race([window.wsClosed, new Promise((r) => { setTimeout(() => r(false), 5000); })]))).toBe(true);
+    expect((await alibi.state()).status).toMatchObject({ connection: { block: true }, closed: [new URL(server.url).host] });
+    expect(await connect(server.url)).toBe('failed');
+  } finally {
+    server.close();
+  }
+});
+
+test('VPN drop: WebSockets inside workers and shared workers are closed too', async ({ alibi, context }) => {
+  test.skip(!!process.env.ALIBI_OFFLINE, 'needs network');
+  const server = await socketServer();
+  try {
+    await alibi.set({ deferToBrave: false, vpn: { type: 'system' }, connection: { auto: false, onDrop: 'block' } });
+    await alibi.call({ type: 'saveHome' });
+    const page = await open(context);
+    const kinds = await page.evaluate(async (u) => {
+      window.wsDone = {};
+      const code = (send) => `const ws = new WebSocket('${u}'); ws.onopen = () => ${send}('open'); ws.onclose = () => ${send}('closed');`;
+      const url = (s) => URL.createObjectURL(new Blob([s]));
+      const watch = (name, target) => new Promise((done) => { target.onmessage = (e) => { if (e.data === 'open') done(name); else window.wsDone[name] = true; }; });
+      const shared = new SharedWorker(url(`onconnect = (e) => { const p = e.ports[0]; ${code('p.postMessage.bind(p)')} }`));
+      const nested = new Worker(url(`const w = new Worker(URL.createObjectURL(new Blob([${JSON.stringify(code('postMessage'))}]))); w.onmessage = (e) => postMessage(e.data);`));
+      window.keep = [shared, nested];
+      return Promise.all([watch('worker', window.keep[2] = new Worker(url(code('postMessage')))), watch('shared', shared.port), watch('nested', nested)]);
+    }, server.url);
+    expect(kinds).toEqual(['worker', 'shared', 'nested']);
+    await alibi.worker.evaluate(() => chrome.storage.session.remove('dropOverride'));
+    await alibi.worker.evaluate(() => globalThis.alibi.rebuild('drop'));
+    await expect.poll(() => page.evaluate(() => window.wsDone)).toEqual({ worker: true, shared: true, nested: true });
+    const { host } = new URL(server.url);
+    expect((await alibi.state()).status.closed).toEqual([host, host, host]);
+  } finally {
+    server.close();
+  }
+});
+
+test('exit change: "reload all" also reloads the tab in use, after a moment', async ({ alibi, context }) => {
+  await alibi.set({ connection: { onExitChange: 'all' } });
+  const page = await open(context); // loaded with its real clock, so it can't follow without a reload
+  await page.evaluate(() => { window.before = true; document.body.append(Object.assign(document.createElement('input'), { id: 'typed' })); });
+  await alibi.set({ persona: { timezone: 'Asia/Tokyo' } });
+  const stale = () => alibi.worker.evaluate(async (url) => globalThis.alibi.handle({ type: 'tabStale', tabId: (await chrome.tabs.query({ url }))[0].id }), PAGE);
+  expect(await stale()).toBe(false);
+  await page.bringToFront();
+  await alibi.worker.evaluate(async () => {
+    const { gen = 0 } = await chrome.storage.session.get('gen');
+    await chrome.storage.session.set({ gen: gen + 1 });
+    await globalThis.alibi.resyncTabs(await globalThis.alibi.getSettings());
+  });
+  expect(await stale()).toBe(true);
+  expect(await page.evaluate(() => window.before)).toBe(true);
+  // not while there is typed text to lose
+  await page.fill('#typed', 'half a message');
+  await page.waitForTimeout(9500);
+  expect(await page.evaluate(() => window.before)).toBe(true);
+  await page.fill('#typed', '');
+  await alibi.worker.evaluate(async () => globalThis.alibi.resyncTabs(await globalThis.alibi.getSettings()));
+  await expect.poll(() => page.evaluate(() => window.before).catch(() => true), { timeout: 15_000 }).toBeUndefined();
+  expect(await stale()).toBe(false);
+});
+
+async function setupPage(context, extensionId) {
+  const page = await context.newPage();
+  await page.addInitScript(() => { if (chrome.system) chrome.system.display.getInfo = async () => []; }); // crashes headless Chromium
+  await context.route('https://example.com/', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Example</title><p>Example' }));
+  await page.goto(`chrome-extension://${extensionId}/welcome.html`);
+  return page;
+}
+
+test('setup page: goes from the first choice to a passed check', async ({ alibi, context, extensionId }) => {
+  await alibi.set({ deferToBrave: false });
+  const page = await setupPage(context, extensionId);
+  await expect(page.locator('#step-scripts')).toHaveClass('done');
+  await expect(page.locator('#step-vpn')).toHaveClass('todo');
+  await page.click('#vpn [data-v="none"]');
+  await expect(page.locator('#step-vpn')).toHaveClass('done');
+  await page.click('#run-check');
+  await expect(page.locator('#check-status')).toContainText('out of 100', { timeout: 20_000 });
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
+  await expect(page.locator('#step-check')).toHaveClass('done');
+});
+
+test('setup page: says so when user scripts are off', async ({ context, worker, extensionId }) => {
+  await expect.poll(() => worker.evaluate(() => chrome.action.getBadgeText({}))).toBe('!');
+  const page = await setupPage(context, extensionId);
+  await expect(page.locator('#scripts-status')).toContainText('Still off');
+});
+
+test('full check: workers match, and its own reading isn\'t counted as tracking', async ({ alibi, context, extensionId }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const site = await open(context);
+  await register(site);
+  const tabId = await alibi.worker.evaluate(async (url) => (await chrome.tabs.query({ url }))[0].id, PAGE);
+  const ext = await setupPage(context, extensionId);
+  const check = () => ext.evaluate(async (id) => {
+    const { checkTab } = await import('./lib/sitecheck.js');
+    const state = (await chrome.runtime.sendMessage({ type: 'getState' })).result;
+    return Object.fromEntries((await checkTab(id, 'localhost', state)).rows.map((r) => [r.id, r]));
+  }, tabId);
+  const rows = await check();
+  for (const id of ['worker', 'worker-canvas', 'worker-webgl', 'worker-fonts', 'shared-worker', 'service-worker']) expect(rows[id], id).toMatchObject({ status: 'ok' });
+  expect(rows['service-worker'].detail).toContain('tried to install');
+  expect(rows['layout-fonts'].status).toMatch(/ok|warn/);
+  const counters = await alibi.worker.evaluate(async (id) => {
+    const token = await globalThis.alibi.siteToken(await globalThis.alibi.getSettings(), 'localhost');
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [token], func: globalThis.alibi.readCounters });
+    return Object.keys(r.result);
+  }, tabId);
+  expect(counters).not.toContain('canvas');
+  expect(counters).not.toContain('webgl');
+
+  // with the shields off the check must say so
+  await alibi.set({ modules: { sharedWorkers: false, serviceWorkers: false } });
+  await site.reload();
+  const off = await check();
+  expect(off['shared-worker'].status).toBe('bad');
+  expect(off['service-worker'].status).toBe('warn');
+});

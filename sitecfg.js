@@ -10,7 +10,14 @@
  * isolated world (fallback mode). lib/sitetoken.js computes the same token for the extension.
  */
 // eslint-disable-next-line no-unused-vars
-function alibiSiteConfig(all) {
+function alibiSiteConfig(all, isPrivate) {
+  // Private windows get an identity of their own, so a site can't link them to the normal ones.
+  if (all.private) {
+    // Only an isolated-world script can tell. bridge.js has run already and answers by cancelling.
+    if (isPrivate === undefined) isPrivate = !document.dispatchEvent(new CustomEvent('alibi-bridge-private', { cancelable: true }));
+    if (isPrivate) all = { ...all, ...all.private };
+  }
+
   // Rough eTLD+1 without a PSL. Keep in sync with lib/site.js.
   // ccTLD second levels (example.co.uk) and shared hosting suffixes where every subdomain is a
   // different owner (user.github.io): both need three labels to identify the site.
@@ -91,5 +98,6 @@ function alibiSiteConfig(all) {
     geo: all.geo,
     media: all.media,
     fonts: all.fonts,
+    closeOnDrop: all.closeOnDrop,
   };
 }

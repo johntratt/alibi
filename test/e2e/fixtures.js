@@ -16,6 +16,7 @@ export const test = base.extend({
       ...(exe ? { executablePath: exe } : { channel: 'chromium' }),
       headless: !process.env.HEADED,
       args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
+        '--disable-features=DisableLoadExtensionCommandLineSwitch', // Edge
         '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
     });
     await use(context);
@@ -48,6 +49,11 @@ export const test = base.extend({
 async function enableUserScripts(context, id) {
   const page = await context.newPage();
   await page.goto(`chrome://extensions/?id=${id}`);
+  if (page.url().startsWith('edge:')) { // another page there, so use the call behind the switch
+    await page.evaluate((x) => new Promise((done) => { chrome.developerPrivate.updateExtensionConfiguration({ extensionId: x, userScriptsAccess: true }, done); }), id);
+    await page.close();
+    return;
+  }
   // Playwright's CSS engine pierces the page's shadow roots.
   const toggle = page.locator('#allow-user-scripts cr-toggle, #allow-user-scripts #crToggle').first();
   await toggle.waitFor({ timeout: 10_000 });

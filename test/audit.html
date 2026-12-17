@@ -9,9 +9,9 @@
   window.__REAL_TZ__ = Intl.DateTimeFormat().resolvedOptions().timeZone;
   var __ALIBI_CFG__ = {
     v: 1, token: 'audit-token-0123456789', masterSeed: 'seed-audit',
-    modules: { navigator: true, canvas: false, webgl: false, audio: false, rects: false, screen: false,
-      timezone: true, intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: false },
-    nav: { languages: ['de-DE', 'de', 'en-US', 'en'] },
+    modules: { navigator: true, canvas: true, webgl: true, audio: true, rects: false, screen: false,
+      timezone: true, intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: true, serviceWorkers: true },
+    nav: { hardwareConcurrency: 4, deviceMemory: 8, languages: ['de-DE', 'de', 'en-US', 'en'] },
     timezone: q.get('tz') || (window.__REAL_TZ__ === 'Asia/Tokyo' ? 'Europe/Berlin' : 'Asia/Tokyo'),
     realTimezone: window.__REAL_TZ__,
     locale: 'de-DE',
@@ -30,12 +30,13 @@ Expected: score 100 apart from the language-vs-country row. <code>?tz=America/Ne
 <div id="summary">running…</div>
 <ul id="out"></ul>
 <script type="module">
-  import { auditProbe, scoreAudit } from '../lib/audit.js';
+  import { auditProbe, scoreAudit, fullCheck } from '../lib/audit.js';
   const cfg = window.__ALIBI_CFG__;
-  const probe = await auditProbe();
+  const probe = await auditProbe(fullCheck({ persona: { os: 'windows' } }));
   const r = scoreAudit(probe, {
     exit: { ip: '203.0.113.7', countryCode: 'DE', timezone: cfg.timezone, lat: 35.68, lon: 139.69 },
     expectTz: cfg.timezone, syncLanguage: false, geoMode: 'vpn', acceptLanguage: cfg.nav.languages.join(','),
+    fakes: true, modules: cfg.modules,
   });
   const bad = r.rows.filter((x) => x.status === 'bad');
   document.getElementById('summary').textContent = `score ${r.score} · ${bad.length ? 'FAIL: ' + bad.map((x) => x.id).join(', ') : 'PASS'}`;

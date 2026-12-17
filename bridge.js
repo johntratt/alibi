@@ -17,6 +17,21 @@
   const PAIR = 'alibi-bridge-pair';
   let channel = null;
 
+  // "Is this a private window?" Asked once by the core as it starts, never answered to the page.
+  const PRIVATE = 'alibi-bridge-private';
+  const inPrivate = !!(chrome.extension && chrome.extension.inIncognitoContext);
+  const onPrivate = (e) => {
+    document.removeEventListener(PRIVATE, onPrivate);
+    if (inPrivate) e.preventDefault();
+  };
+  document.addEventListener(PRIVATE, onPrivate);
+  // Its own watcher: it must be gone before the first page script, whatever happens to the pairing.
+  const privateWatcher = new MutationObserver(() => {
+    document.removeEventListener(PRIVATE, onPrivate);
+    privateWatcher.disconnect();
+  });
+  privateWatcher.observe(document, { childList: true, subtree: true });
+
   const close = () => {
     document.removeEventListener(PAIR, onPair);
     watcher.disconnect();
@@ -34,10 +49,19 @@
   watcher.observe(document, { childList: true, subtree: true });
   document.dispatchEvent(new CustomEvent(HELLO)); // in case the core ran first
 
+  // The page's security policy, from its response headers: some forbid the way workers are wrapped.
+  const policies = chrome.runtime.sendMessage({ type: 'csp' }).then((r) => (r && r.result) || [], () => []);
+
   chrome.storage.local.get('injectCfg').then(({ injectCfg }) => {
+    if (injectCfg) {
+      policies.then((list) => {
+        if (!list.length) return;
+        document.dispatchEvent(new CustomEvent(alibiSiteConfig(injectCfg, inPrivate).token, { detail: `csp|${list.join('\n')}` }));
+      });
+    }
     if (!injectCfg || !channel) return;
     if (self.alibiOpaqueOnly && (self.origin !== 'null' || /^https?:$/.test(location.protocol))) return;
     // Strings cross the world boundary; objects would arrive as null.
-    document.dispatchEvent(new CustomEvent(channel, { detail: JSON.stringify(alibiSiteConfig(injectCfg)) }));
+    document.dispatchEvent(new CustomEvent(channel, { detail: JSON.stringify(alibiSiteConfig(injectCfg, inPrivate)) }));
   });
 })();

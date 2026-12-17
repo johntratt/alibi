@@ -10,7 +10,7 @@
  *  4. Apply declarativeNetRequest header rules and the WebRTC IP-handling policy,
  *     without ever touching proxy/routing settings owned by a VPN.
  */
-import { buildPersona, osFromPlatform, gpuArchOf, randomHex } from './lib/personas.js';
+import { buildPersona, fakesDevice, osFromPlatform, gpuArchOf, randomHex } from './lib/personas.js';
 import { lookupExit } from './lib/geo.js';
 import { locateCountry } from './lib/geoip.js';
 import { auditProbe, auditDiag, scoreAudit, auditContext, effectiveAcceptLanguage, summarizeAudit } from './lib/audit.js';
@@ -19,7 +19,7 @@ import { siteToken } from './lib/sitetoken.js';
 import { connectionState, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS } from './lib/connection.js';
 import { readCounters, mergeCounters, classifyTracking } from './lib/tracking.js';
 import { setRule } from './lib/siterules.js';
-import { fontConfig } from './lib/fonts.js';
+import { addedFonts, fontConfig } from './lib/fonts.js';
 import { echoIp, loadGeoDb, locateOffline } from './lib/geo.js';
 import { buildHeaderRules, applyHeaderRules } from './lib/headers.js';
 
@@ -34,7 +34,7 @@ const LEGACY_ALARM = 'fps-geo-check';
 const SOURCE_URL = 'alibi-core.js';
 
 export const DEFAULT_SETTINGS = {
-  settingsVersion: 4,
+  settingsVersion: 5,
   enabled: true,
   masterSeed: '',
   token: '',
@@ -47,7 +47,7 @@ export const DEFAULT_SETTINGS = {
     navigator: true,
     canvas: true,
     webgl: true,
-    audio: false, // any audio noise is detectable (known-value lists); real values are low-entropy
+    audio: true, // only in synthesized sound (the fingerprint); known sound stays exact
     rects: false, // DOMRect noise is detectable by CreepJS; real geometry already matches the real OS
     screen: false, // CSS @media can't be patched -> off by default (see RESEARCH.md §3.6)
     timezone: true,
@@ -56,8 +56,9 @@ export const DEFAULT_SETTINGS = {
     media: true,
     geolocation: true,
     workers: true,
-    sharedWorkers: false, // wrapping breaks cross-tab sharing
-    serviceWorkers: false, // true = BLOCK new service-worker registrations (closes the SW-scope leak, breaks PWAs)
+    // These two only act while Alibi changes something they would contradict (see fakesDevice).
+    sharedWorkers: true, // each tab gets its own instead of sharing one
+    serviceWorkers: true, // BLOCK new registrations: they can't be patched and show the real device
     fonts: true, // hide fonts a stock install of the persona's OS wouldn't have (canvas, FontFace, queryLocalFonts)
     detect: true, // count fingerprinting attempts per site (pass-through hooks, nothing leaves the page)
   },
@@ -89,7 +90,7 @@ export const DEFAULT_SETTINGS = {
     homeMatch: 'country', // 'country' | 'ip' (use ip if your VPN server is in your home country)
     auto: false, // true: only protect while the exit is not home (VPN on), fully native at home
     onDrop: 'block', // VPN expected but exit is home: 'block' sites | 'pause' Alibi | 'alert' only
-    onExitChange: 'mark', // open tabs after the exit changed: 'mark' (badge) | 'reload' (background tabs)
+    onExitChange: 'mark', // open tabs after the exit changed: 'mark' (badge) | 'reload' (background tabs) | 'all'
   },
 };
 const BLOCK_RULE = 3001; // session rule while the VPN is down
@@ -139,6 +140,12 @@ async function prepareSettings() {
   if (settings && (s.settingsVersion || 1) < 4) {
     const { rotateOnStartup, ...seed } = s.seed || {};
     s = { ...s, settingsVersion: 4, seed: { ...seed, rotate: rotateOnStartup ? 'startup' : seed.rotate || 'never' } };
+    await chrome.storage.local.set({ settings: s });
+  }
+  // v5 (1.5.0): shared and service workers showed the real device next to the made-up one, and
+  // audio changes no longer touch sound a page knows.
+  if (settings && (s.settingsVersion || 1) < 5) {
+    s = { ...s, settingsVersion: 5, modules: { ...s.modules, sharedWorkers: true, serviceWorkers: true, audio: true } };
     await chrome.storage.local.set({ settings: s });
   }
   if (!s.masterSeed || !s.token) {
@@ -258,8 +265,21 @@ async function unregisterAll() {
   }
 }
 
+/**
+ * Replace scripts in place. Removing them first would leave a moment without any, and a page
+ * opened in that moment would see the real device.
+ */
+async function putScripts(api, get, update, scripts) {
+  const known = new Set((await api[get]()).map((s) => s.id));
+  const fresh = scripts.filter((s) => !known.has(s.id));
+  const changed = scripts.filter((s) => known.has(s.id));
+  if (changed.length) await api[update](changed);
+  if (fresh.length) await api[get === 'getScripts' ? 'register' : 'registerContentScripts'](fresh);
+}
+const putUserScripts = (scripts) => putScripts(chrome.userScripts, 'getScripts', 'update', scripts);
+const putContentScripts = (scripts) => putScripts(chrome.scripting, 'getRegisteredContentScripts', 'updateContentScripts', scripts);
+
 async function registerInjection(cfg, settings) {
-  await unregisterAll();
   const excludeMatches = excludeMatchesFor(settings.excludedSites);
   await chrome.storage.local.set({ injectCfg: cfg });
   const common = {
@@ -268,10 +288,16 @@ async function registerInjection(cfg, settings) {
     allFrames: true,
     matchOriginAsFallback: true,
     persistAcrossSessions: true,
+    excludeMatches, // also when empty: an update keeps what it isn't told
   };
-  if (excludeMatches.length) common.excludeMatches = excludeMatches;
 
   if (await userScriptsAvailable()) {
+    // User scripts can't reach sandboxed and data: frames: serve those through the bridge.
+    // Registered first, because scripts run in that order: the core asks the bridge about private windows.
+    await putContentScripts([
+      { ...common, id: BRIDGE_ID, js: ['frames.js', 'sitecfg.js', 'bridge.js'], world: 'ISOLATED' },
+      { ...common, id: SCRIPT_ID, js: ['inject.js'], world: 'MAIN' },
+    ]).catch((e) => console.warn('sandboxed frames', e)); // the pages themselves are covered
     const code = `(function(__ALIBI_ALL__){\n${await coreSource()}\n})(${JSON.stringify(cfg)});\n//# sourceURL=${SOURCE_URL}`;
     const script = {
       id: SCRIPT_ID,
@@ -280,19 +306,14 @@ async function registerInjection(cfg, settings) {
       runAt: 'document_start',
       allFrames: true,
       world: 'MAIN',
+      excludeMatches,
     };
-    if (excludeMatches.length) script.excludeMatches = excludeMatches;
-    await chrome.userScripts.register([script]);
-    // User scripts can't reach sandboxed and data: frames: serve those through the bridge.
-    await chrome.scripting.registerContentScripts([
-      { ...common, id: BRIDGE_ID, js: ['frames.js', 'sitecfg.js', 'bridge.js'], world: 'ISOLATED' },
-      { ...common, id: SCRIPT_ID, js: ['inject.js'], world: 'MAIN' },
-    ]).catch((e) => console.warn('sandboxed frames', e)); // the pages themselves are covered
+    await putUserScripts([script]);
     return 'userScripts';
   }
 
   // Fallback: static core + async bridge (weak: early inline scripts can win the race).
-  await chrome.scripting.registerContentScripts([
+  await putContentScripts([
     { ...common, id: BRIDGE_ID, js: ['sitecfg.js', 'bridge.js'], world: 'ISOLATED' },
     { ...common, id: SCRIPT_ID, js: ['inject.js'], world: 'MAIN' },
   ]);
@@ -328,9 +349,37 @@ function braveDeferral(settings, real) {
   return !!(real && real.browser === 'brave' && settings.deferToBrave !== false);
 }
 
-function makeInjectConfig(settings, persona, geo, real) {
+/** What private windows use instead: another random identity, replaced when the last one closes. */
+async function privateIdentity(settings, real, geo, persona) {
+  let { privateSeed } = await chrome.storage.session.get('privateSeed');
+  if (!privateSeed) {
+    privateSeed = randomHex(16);
+    await chrome.storage.session.set({ privateSeed });
+  }
+  const own = { ...settings, masterSeed: privateSeed };
+  const p = buildPersona({ settings: own, real, geo: settings.vpn.type !== 'none' ? geo : null });
+  // the request headers are the same for all windows, so what they say has to stay the same too
+  const { userAgent, appVersion, platform, uaData } = persona.nav;
+  p.nav = { ...p.nav, userAgent, appVersion, platform, uaData };
+  if (persona.braveDeferral) Object.assign(p, { label: persona.label, braveDeferral: true });
+  await chrome.storage.session.set({ privatePersona: p });
+  return { settings: own, persona: p };
+}
+
+/** Fonts on this computer that a fresh install of the persona's system doesn't have. */
+async function installedExtras(os) {
+  try {
+    const list = await chrome.fontSettings.getFontList();
+    return addedFonts(os, [...new Set(list.flatMap((f) => [f.fontId, f.displayName]).filter(Boolean))]);
+  } catch {
+    return []; // not available in this browser
+  }
+}
+
+function makeInjectConfig(settings, persona, geo, real, added = []) {
   let m = settings.modules;
   const vpnOn = settings.vpn.type !== 'none';
+  if (!fakesDevice(persona)) m = { ...m, sharedWorkers: false, serviceWorkers: false }; // nothing to contradict
   if (braveDeferral(settings, real)) {
     // Brave also limits fonts to the OS defaults itself
     m = { ...m, canvas: false, audio: false, webgl: false, screen: false, fonts: false };
@@ -369,7 +418,8 @@ function makeInjectConfig(settings, persona, geo, real) {
       lon: geo ? geo.lon : null,
     },
     media: { labels: persona.crossOs ? 'generic' : 'keep', os: persona.os },
-    fonts: m.fonts ? fontConfig(persona.os || (real && real.os)) : null,
+    fonts: m.fonts ? { ...fontConfig(persona.os || (real && real.os)), hide: added } : null,
+    closeOnDrop: vpnOn && !settings.connection.auto && settings.connection.onDrop === 'block',
   };
 }
 
@@ -404,7 +454,9 @@ async function rebuildNow(reason) {
   const { dropOverride = false } = await chrome.storage.session.get('dropOverride');
   const conn = connectionState(settings, geo, dropOverride);
   status.connection = conn;
-  await applyDropBlock(conn.block).catch((e) => status.errors.push(`block: ${e.message}`));
+  const justDropped = await applyDropBlock(conn.block).catch((e) => status.errors.push(`block: ${e.message}`));
+  if (justDropped === true) await chrome.storage.session.set({ dropClosed: await closeConnections(settings) });
+  if (conn.block) status.closed = (await chrome.storage.session.get('dropClosed')).dropClosed || [];
   if (!conn.spoof) {
     // at home (auto mode) or VPN dropped with "pause": fully native, consistent with the real IP
     await unregisterAll();
@@ -421,7 +473,14 @@ async function rebuildNow(reason) {
     persona.label = `Brave handles hardware, GPU, screen, canvas & audio${persona.timezone ? ' · TZ ' + persona.timezone : ''}`;
     persona.braveDeferral = true;
   }
-  const cfg = makeInjectConfig(settings, persona, geo, real);
+  const added = await installedExtras(persona.os || real.os);
+  await chrome.storage.session.set({ addedFonts: added });
+  const cfg = makeInjectConfig(settings, persona, geo, real, added);
+  if (await chrome.extension.isAllowedIncognitoAccess()) {
+    const own = await privateIdentity(settings, real, geo, persona);
+    const { masterSeed, nav, gpu, screen } = makeInjectConfig(own.settings, own.persona, geo, real);
+    cfg.private = { masterSeed, nav, gpu, screen };
+  }
 
   try {
     status.mode = await registerInjection(cfg, settings);
@@ -471,11 +530,30 @@ async function updateBadge(settings, geo, status) {
   await chrome.action.setBadgeBackgroundColor({ color });
 }
 
-/** Block every request made by tabs while the VPN is down (the extension's own lookups go through). */
+/** Close the WebSockets open tabs still have from before the drop (new ones are blocked already). Returns their hosts. */
+async function closeConnections(settings) {
+  const tabs = await chrome.tabs.query({});
+  const ask = async (question) => (await Promise.all(tabs.map(async (t) => {
+    const host = hostOf(t.url);
+    if (!host) return [];
+    const frames = await chrome.scripting.executeScript({
+      target: { tabId: t.id, allFrames: true }, world: 'ISOLATED', func: auditDiag, args: [await siteToken(settings, siteOf(host)), question],
+    }).catch(() => []);
+    return frames.flatMap((f) => (Array.isArray(f.result) ? f.result : []));
+  }))).flat();
+  const closed = await ask('drop');
+  await new Promise((r) => { setTimeout(r, 300); }); // workers answer a moment later
+  return [...closed, ...await ask('dropped')];
+}
+
+/**
+ * Block every request made by tabs while the VPN is down (the extension's own lookups go through).
+ * True when the block was just switched on.
+ */
 async function applyDropBlock(on) {
   const rules = await chrome.declarativeNetRequest.getSessionRules();
   const has = rules.some((r) => r.id === BLOCK_RULE);
-  if (on === has) return;
+  if (on === has) return false;
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: [BLOCK_RULE],
     addRules: on ? [{
@@ -491,6 +569,7 @@ async function applyDropBlock(on) {
       },
     }] : [],
   });
+  return on;
 }
 
 // ---------------- live re-sync of open tabs (P6) ----------------
@@ -502,17 +581,65 @@ async function bumpGeneration() {
   return gen + 1;
 }
 
+const RELOAD_GRACE_MS = 8000; // a moment to finish a sentence before the tab in use reloads
+async function isStale(tabId) {
+  const { gen = 0, tabGen = {} } = await chrome.storage.session.get(['gen', 'tabGen']);
+  const t = await chrome.tabs.get(tabId);
+  return !!hostOf(t.url) && (tabGen[tabId] || 0) < gen;
+}
+async function reloadIfStale(tabId) {
+  if (!await isStale(tabId) || (await chrome.tabs.get(tabId)).audible) return;
+  // never throw away something the user is typing
+  const frames = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: () => [...document.querySelectorAll('input, textarea')].some((e) => !['hidden', 'checkbox', 'radio', 'submit', 'button'].includes(e.type) && e.value !== e.defaultValue) ||
+      !!(document.activeElement && document.activeElement.isContentEditable && document.activeElement.textContent.trim()),
+  }).catch(() => []);
+  if (!frames.some((f) => f.result)) await chrome.tabs.reload(tabId);
+}
+
+/**
+ * Bring an open tab to the new exit without a reload: clock, language, location and WebRTC address,
+ * in its frames and workers too. True when nothing is left that a reload would change.
+ */
+async function moveTab(t, settings, cfg) {
+  const off = (settings.siteRules || {})[siteOf(hostOf(t.url))] || {}; // shields off here: the real values
+  const to = {
+    timezone: (off.timezone !== false && cfg.modules.timezone && cfg.timezone) || cfg.realTimezone,
+    locale: off.intl !== false && cfg.modules.intl ? cfg.locale : null,
+    languages: off.navigator !== false && cfg.modules.navigator !== false ? cfg.nav.languages : null,
+    exitIp: cfg.webrtc.exitIp,
+    geo: cfg.geo,
+  };
+  const frames = await chrome.scripting.executeScript({
+    target: { tabId: t.id, allFrames: true }, world: 'ISOLATED', func: auditDiag,
+    args: [await siteToken(settings, siteOf(hostOf(t.url))), 'move', to],
+  });
+  return frames.length > 0 && frames.every((f) => f.result === true);
+}
+
 async function resyncTabs(settings) {
   const { gen = 0, tabGen = {} } = await chrome.storage.session.get(['gen', 'tabGen']);
   const tabs = await chrome.tabs.query({});
-  for (const t of tabs) {
-    if (!hostOf(t.url) || (tabGen[t.id] || 0) >= gen) continue;
-    if (settings.connection.onExitChange === 'reload' && !t.active && !t.audible) {
+  const [persona, cfg] = await Promise.all([getLocal('persona'), getLocal('injectCfg')]);
+  const old = tabs.filter((t) => hostOf(t.url) && (tabGen[t.id] || 0) < gen);
+  const moved = await Promise.all(old.map((t) => (persona && cfg ? moveTab(t, settings, cfg).catch(() => false) : false)));
+  const { tabGen: now = {} } = await chrome.storage.session.get('tabGen');
+  old.forEach((t, i) => { if (moved[i]) now[t.id] = gen; });
+  await chrome.storage.session.set({ tabGen: now });
+  for (const [i, t] of old.entries()) {
+    if (moved[i]) {
+      chrome.action.setBadgeText({ tabId: t.id, text: null }).catch(() => {}); // in case it was OLD
+      continue;
+    }
+    const mode = settings.connection.onExitChange;
+    if (mode !== 'mark' && !t.active && !t.audible) {
       chrome.tabs.reload(t.id).catch(() => {});
     } else {
-      chrome.action.setBadgeText({ tabId: t.id, text: '↻' }).catch(() => {});
+      if (mode === 'all' && !t.audible) setTimeout(() => reloadIfStale(t.id).catch(() => {}), RELOAD_GRACE_MS);
+      chrome.action.setBadgeText({ tabId: t.id, text: 'OLD' }).catch(() => {});
       chrome.action.setBadgeBackgroundColor({ tabId: t.id, color: '#f59e0b' }).catch(() => {});
-      chrome.action.setTitle({ tabId: t.id, title: 'Alibi: your VPN exit changed. Reload this tab to match it.' }).catch(() => {});
+      chrome.action.setTitle({ tabId: t.id, title: 'Alibi: this tab is from before your VPN changed. Reload it to match.' }).catch(() => {});
     }
   }
 }
@@ -610,7 +737,8 @@ async function scheduleAlarm() {
 }
 
 // ---------------- lifecycle ----------------
-chrome.runtime.onInstalled.addListener(async () => {
+chrome.runtime.onInstalled.addListener(async (details) => {
+  if (details.reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') }).catch(() => {});
   await getSettings();
   await detectReal();
   await scheduleAlarm();
@@ -625,6 +753,17 @@ chrome.runtime.onStartup.addListener(async () => {
   await scheduleAlarm();
   await refreshGeo();
   await rebuild('startup');
+});
+
+// Every private session starts as somebody new.
+chrome.windows.onCreated.addListener((w) => {
+  if (w.incognito) chrome.storage.session.set({ privateOpen: true });
+});
+chrome.windows.onRemoved.addListener(async () => {
+  const { privateOpen } = await chrome.storage.session.get('privateOpen');
+  if (!privateOpen || (await chrome.windows.getAll()).some((w) => w.incognito)) return;
+  await chrome.storage.session.remove(['privateOpen', 'privateSeed']);
+  await rebuild('private windows closed');
 });
 
 chrome.alarms.onAlarm.addListener((a) => {
@@ -801,7 +940,8 @@ async function handle(msg) {
       const [settings, real, geo, persona, status, usAvail] = await Promise.all([
         getSettings(), getLocal('real'), getLocal('geo'), getLocal('persona'), getLocal('status'), userScriptsAvailable(),
       ]);
-      return { settings, real, geo, persona, status, userScriptsAvailable: usAvail };
+      const { privatePersona, addedFonts: extras } = await chrome.storage.session.get(['privatePersona', 'addedFonts']);
+      return { addedFonts: extras, settings, real, geo, persona, status, userScriptsAvailable: usAvail, privatePersona };
     }
     case 'saveSettings': {
       let prev;
@@ -927,6 +1067,8 @@ async function handle(msg) {
       await chrome.storage.session.set({ dropOverride: true });
       return rebuild('continue without VPN');
     }
+    case 'tabStale':
+      return isStale(msg.tabId).catch(() => false);
     case 'redetect': {
       await detectReal();
       return rebuild('redetect');
@@ -941,11 +1083,28 @@ async function handle(msg) {
 // popup is opened or the browser restarts.
 handle({ type: 'sync' }).catch((e) => console.warn('sync on wake', e));
 
+// ---------------- page security policies ----------------
+// Some pages forbid workers from blob: URLs, which is how Alibi starts them. Remember each frame's
+// policy while it loads; bridge.js in that frame asks for it right away.
+const policies = new Map(); // "tab/frame" -> policy strings
+chrome.webRequest.onHeadersReceived.addListener((d) => {
+  const list = (d.responseHeaders || []).filter((h) => h.name.toLowerCase() === 'content-security-policy' && h.value).map((h) => h.value);
+  if (list.length) policies.set(`${d.tabId}/${d.frameId}`, list);
+  else policies.delete(`${d.tabId}/${d.frameId}`);
+}, { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame'] }, ['responseHeaders']);
+chrome.tabs.onRemoved.addListener((tabId) => {
+  for (const k of policies.keys()) if (k.startsWith(`${tabId}/`)) policies.delete(k);
+});
+
 // For the service-worker console and the end-to-end tests (test/e2e). Pages can't reach it.
 globalThis.alibi = { handle, rebuild, refreshGeo, getSettings, resyncTabs, auditDiag, readCounters, siteToken };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  // the popup and Alibi's own pages (backup.html) only; never content scripts on websites
+  if (sender.id === chrome.runtime.id && sender.tab && msg && msg.type === 'csp') {
+    sendResponse({ ok: true, result: policies.get(`${sender.tab.id}/${sender.frameId}`) || [] });
+    return false;
+  }
+  // everything else: the popup and Alibi's own pages only; never content scripts on websites
   const own = (sender.url || '').startsWith(chrome.runtime.getURL(''));
   if (sender.id !== chrome.runtime.id || !own) return false;
   handle(msg).then(
