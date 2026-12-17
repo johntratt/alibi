@@ -308,3 +308,62 @@ test('blocked geolocation: the page can\'t tell that Alibi answers', async ({ al
   });
   expect(r).toEqual({ seen: 0, codes: [1, 1] });
 });
+
+test('canvas: the rgba-float16 way of reading gets the same pattern as the normal one', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false });
+  const read = async (page) => page.evaluate(() => {
+    const x = document.createElement('canvas').getContext('2d');
+    x.fillStyle = '#f60'; x.fillRect(0, 0, 200, 60);
+    x.fillStyle = '#069'; x.font = '18px Arial'; x.fillText('Cwm fjordbank 123', 3, 25);
+    const b = x.getImageData(5, 3, 150, 50).data;
+    const im = x.getImageData(5, 3, 150, 50, { pixelFormat: 'rgba-float16' });
+    if (im.pixelFormat !== 'rgba-float16') return null;
+    const again = x.getImageData(5, 3, 150, 50, { pixelFormat: 'rgba-float16' }).data;
+    return { bytes: [...b], same: b.every((v, i) => im.data[i] === Math.f16round(v / 255)), stable: again.every((v, i) => v === im.data[i]) };
+  });
+  const page = await open(context);
+  const on = await read(page);
+  test.skip(!on, 'this browser has no rgba-float16');
+  await alibi.set({ modules: { canvas: false } });
+  const off = await read(await open(context));
+  expect(on.bytes).not.toEqual(off.bytes);
+  expect(on.stable).toBe(true);
+  // Brave's own randomization, underneath Alibi's, already treats the two formats differently.
+  expect(on.same).toBe(off.same);
+});
+
+test('WebRTC: with the microphone allowed, no way of reading gives the local address', async ({ alibi, context }) => {
+  const probe = (page) => page.evaluate(async () => {
+    await navigator.mediaDevices.getUserMedia({ audio: true });
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'turn:127.0.0.1:9?transport=tcp', username: 'a', credential: 'b' }] });
+    pc.createDataChannel('x');
+    const errors = [];
+    pc.onicecandidateerror = (e) => errors.push(`${e.address} ${e.hostCandidate}`);
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise((r) => setTimeout(r, 2500));
+    const R = await pc.getStats();
+    const each = [];
+    R.forEach(function (v, k, m) { each.push(v, k, this.ok, m === R); }, { ok: 'this' });
+    const stolenNext = Object.getPrototypeOf(R.keys()).next;
+    const it = R.values();
+    const stolen = [];
+    for (let r = stolenNext.call(it); !r.done; r = stolenNext.call(it)) stolen.push(r.value);
+    const ice = pc.sctp.transport.iceTransport;
+    const ways = {
+      get: [...R.keys()].map((k) => R.get(k)), values: [...R.values()], entries: [...R.entries()], loop: [...R], forEach: each, stolen,
+      candidates: ice.getLocalCandidates().map((c) => c.candidate), errors, sdp: pc.localDescription.sdp,
+    };
+    return {
+      leaks: Object.keys(ways).filter((k) => /\b\d+\.\d+\.\d+\.(\d+|x)\b/.test(JSON.stringify(ways[k]).replace(/0\.0\.0\.[0x]|127\.0\.0\.1/g, ''))),
+      locals: ways.values.filter((s) => s.type === 'local-candidate').length,
+      native: [R.get, R.values, R.entries, R.forEach, stolenNext, ice.getLocalCandidates].every((f) => /\[native code\]/.test(Function.prototype.toString.call(f))),
+      iterator: RTCStatsReport.prototype[Symbol.iterator] === RTCStatsReport.prototype.entries, size: R.size === ways.values.length, thisArg: each[2], self: each[3],
+    };
+  });
+  const r = await probe(await open(context));
+  expect(r).toMatchObject({ leaks: [], native: true, iterator: true, size: true, thisArg: 'this', self: true });
+  expect(r.locals).toBeGreaterThan(0);
+  await alibi.set({ modules: { webrtc: false } });
+  const real = await probe(await open(context)); // the test can see a leak when nothing is filtered
+  expect(real.leaks).toEqual(expect.arrayContaining(['get', 'values', 'entries', 'loop', 'forEach', 'stolen', 'candidates']));
+});

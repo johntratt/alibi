@@ -416,6 +416,30 @@
       }
     }
 
+    // Same noise for getImageData(…, { pixelFormat: 'rgba-float16' }): values are 0…1 instead of
+    // 0…255. Decisions use the 8-bit value, so both formats tell the same story about a pixel.
+    function noiseFloatPixels(data, width, x0, y0) {
+      const px = [0, 0, 0, 255];
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] !== 1) continue;
+        let ok = true;
+        for (let c = 0; c < 3; c++) {
+          px[c] = MathFloor(data[i + c] * 255 + 0.5);
+          if (!(px[c] >= 0 && px[c] <= 255)) ok = false; // outside sRGB: no 8-bit counterpart
+        }
+        if (!ok) continue;
+        const p = i >> 2;
+        const r = px[0], g = px[1], b = px[2];
+        noisePixels(px, 1, x0 + (p % width), y0 + ((p / width) | 0));
+        const c = px[0] !== r ? 0 : px[1] !== g ? 1 : px[2] !== b ? 2 : -1;
+        if (c < 0) continue;
+        const old = c === 0 ? r : c === 1 ? g : b;
+        const v = data[i + c];
+        // An 8-bit canvas reads back as exactly n/255; keep the extra precision of a float canvas.
+        data[i + c] = MathAbs(v - old / 255) < 0.00025 ? px[c] / 255 : v + (px[c] - old) / 255;
+      }
+    }
+
     if (M.canvas) {
       const C2D = G.CanvasRenderingContext2D && G.CanvasRenderingContext2D.prototype;
       const OC = G.OffscreenCanvas;
@@ -561,7 +585,8 @@
         const id = rApply(orig, self, args);
         const cv = canvasOf(self);
         if (cv && wsHas(noisy, cv) && id.width * id.height <= MAX_NOISE_PIXELS) {
-          noisePixels(id.data, id.width, args[0] | 0, args[1] | 0);
+          const px = id.data;
+          (px.BYTES_PER_ELEMENT === 1 ? noisePixels : noiseFloatPixels)(px, id.width, args[0] | 0, args[1] | 0);
         }
         return id;
       };
@@ -1269,22 +1294,87 @@
           });
         });
       }
-      hookMethod(PCP, 'getStats', (self, args, orig) =>
-        then(rApply(orig, self, args), (report) => {
-          try {
-            report.forEach((s) => {
-              if (s && s.type === 'local-candidate') {
-                const addr = s.address || s.ip;
-                if (addr && !allowed(addr, s.candidateType || 'host')) {
-                  delete s.address;
-                  delete s.ip;
-                }
-              }
+      // Statistics: the browser hands out a new copy of an entry on every read, so each way of
+      // reading cleans what it returns. Blank ('') is what Chrome itself shows for a hidden address.
+      const SRP = G.RTCStatsReport && G.RTCStatsReport.prototype;
+      const blank = (s, k, typ) => {
+        if (rGOPD(s, k) && s[k] && !allowed(s[k], typ)) s[k] = '';
+      };
+      const cleanStat = (s) => {
+        if (s && s.type === 'local-candidate') {
+          const typ = s.candidateType || 'host';
+          blank(s, 'address', typ);
+          blank(s, 'ip', typ);
+          blank(s, 'relatedAddress', 'host');
+        }
+        return s;
+      };
+      if (SRP) {
+        hookMethod(SRP, 'get', (self, args, orig) => cleanStat(rApply(orig, self, args)));
+        hookMethod(SRP, 'forEach', (self, args, orig) => {
+          const cb = args[0];
+          if (typeof cb !== 'function') return rApply(orig, self, args);
+          return rApply(orig, self, [function (v, k, m) { rApply(cb, this, [cleanStat(v), k, m]); }, args[1]]);
+        });
+        // keys(), values(), entries(): their shared iterator has no name to patch until one exists.
+        let iterDone = false;
+        const viaIterator = (self, args, orig) => {
+          const it = rApply(orig, self, args);
+          if (!iterDone) {
+            iterDone = true;
+            hookMethod(rGetProto(it), 'next', (iter, a, next) => {
+              const r = rApply(next, iter, a);
+              cleanStat(r && isArray(r.value) ? r.value[1] : r && r.value);
+              return r;
             });
-          } catch (_) { /* ignore */ }
-          return report;
-        }),
-      );
+          }
+          return it;
+        };
+        const same = SRP[Symbol.iterator] === SRP.entries;
+        hookMethod(SRP, 'keys', viaIterator);
+        hookMethod(SRP, 'values', viaIterator);
+        hookMethod(SRP, 'entries', viaIterator);
+        if (same) {
+          const d = rGOPD(SRP, Symbol.iterator);
+          d.value = SRP.entries;
+          rDefine(SRP, Symbol.iterator, d);
+        }
+      }
+
+      // The ICE transport lists the same candidates that the events and the SDP leave out.
+      const ITP = G.RTCIceTransport && G.RTCIceTransport.prototype;
+      const ICP = G.RTCIceCandidate && G.RTCIceCandidate.prototype;
+      if (ITP && ICP) {
+        const candText = rGOPD(ICP, 'candidate').get;
+        hookMethod(ITP, 'getLocalCandidates', (self, args, orig) => {
+          const list = rApply(orig, self, args);
+          let n = 0;
+          for (let i = 0; i < list.length; i++) if (candAllowed(rApply(candText, list[i], []))) list[n++] = list[i];
+          list.length = n;
+          return list;
+        });
+        hookMethod(ITP, 'getSelectedCandidatePair', (self, args, orig) => {
+          const pair = rApply(orig, self, args);
+          return pair && pair.local && !candAllowed(rApply(candText, pair.local, [])) ? null : pair;
+        });
+      }
+
+      // Failed servers are reported with part of the local address (192.168.1.x). Chrome's own
+      // masked form is 0.0.0.x.
+      const IEP = G.RTCPeerConnectionIceErrorEvent && G.RTCPeerConnectionIceErrorEvent.prototype;
+      if (IEP) {
+        const errAddress = rGOPD(IEP, 'address');
+        const hide = (a) => (strIndexOf(a, ':') === -1 ? '0.0.0.x' : '[0:0:0:x:x:x:x:x]');
+        hookAccessor(IEP, 'address', (self, og) => {
+          const a = rApply(og, self, []);
+          return a ? hide(a) : a;
+        });
+        hookAccessor(IEP, 'hostCandidate', (self, og) => {
+          const h = rApply(og, self, []);
+          const a = rApply(errAddress.get, self, []);
+          return h && a && strIndexOf(h, a) === 0 ? hide(a) + strSlice(h, a.length) : h;
+        });
+      }
     }
 
     // ==================================================================
