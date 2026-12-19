@@ -1,7 +1,7 @@
 # Contributing to Alibi
 
 Thanks for helping! The most useful thing right now is **testing on setups we haven't covered**
-(see the [test matrix](ROADMAP.md#browser-test-matrix)). Code contributions are welcome too.
+(see the [test matrix](ROADMAP.md#browsers)). Code contributions are welcome too.
 
 ## Setup
 

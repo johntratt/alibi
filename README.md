@@ -53,7 +53,7 @@ away your location (timezone, language, WebRTC, geolocation) follow wherever you
 [Using it with a VPN](#using-it-with-a-vpn) · [When a site breaks](#when-a-site-breaks) ·
 [Tracker counter](#which-sites-are-fingerprinting-you) ·
 [VPN drops](#when-the-vpn-drops-or-isnt-needed) · [Brave](#brave) ·
-[Checking it works](#checking-it-works) · [Limits](#what-it-cant-do) · [Privacy](#privacy)
+[Checking it works](#checking-it-works) · [Limits](#what-still-gives-you-away) · [Privacy](#privacy)
 
 ## New in 2.0
 
