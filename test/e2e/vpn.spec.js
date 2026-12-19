@@ -116,7 +116,9 @@ test('a background the browser stopped anyway blocks on the first thing it reads
   await cdp.send('ServiceWorker.enable');
   await cdp.send('ServiceWorker.stopAllWorkers');
   await new Promise((r) => { setTimeout(r, 1000); });
-  await ext.evaluate(() => chrome.proxy.settings.set({ value: { mode: 'direct' }, scope: 'regular' }));
+  // Nothing answers at this proxy. The faked exit lookup went with the stopped background, and the real
+  // network would confirm a "VPN" wherever this runs outside the made-up home country, and lift the block.
+  await ext.evaluate(() => chrome.proxy.settings.set({ value: { mode: 'fixed_servers', rules: { singleProxy: { host: '127.0.0.1', port: 9 } } }, scope: 'regular' }));
   try {
     await expect.poll(() => ext.evaluate(() => chrome.storage.session.get('timeline').then((r) => (r.timeline || []).map(([, w]) => w))), { timeout: 5000 })
       .toContain('block rule in (after waking)');
@@ -205,11 +207,11 @@ test('a background the browser stopped guards again as soon as it starts, whatev
   await expect.poll(() => ext.evaluate(() => chrome.storage.session.get('guarded').then((r) => r.guarded))).toBe(true);
   const cdp = await context.newCDPSession(ext);
   await cdp.send('ServiceWorker.enable');
+  const stopped = Date.now(); // from here on: the test browser may start it again before the message does
   await cdp.send('ServiceWorker.stopAllWorkers');
   await new Promise((r) => { setTimeout(r, 1000); });
-  const woke = Date.now();
   await ext.evaluate(() => chrome.runtime.sendMessage({ type: 'getState' })); // woken by a message, not by the proxy
-  await expect.poll(() => ext.evaluate((t) => chrome.storage.session.get('timeline').then((r) => (r.timeline || []).filter(([x]) => x >= t).map(([, w]) => w)), woke))
+  await expect.poll(() => ext.evaluate((t) => chrome.storage.session.get('timeline').then((r) => (r.timeline || []).filter(([x]) => x >= t).map(([, w]) => w)), stopped))
     .toContain('guarding again after starting');
   expect(await ext.evaluate(() => chrome.alarms.get('alibi-watch').then((a) => a && a.periodInMinutes))).toBe(0.5);
 });

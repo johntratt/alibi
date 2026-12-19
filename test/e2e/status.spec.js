@@ -46,7 +46,9 @@ test('a site that forbids Alibi\'s workers: they run, and Alibi says "Partly pro
   await expect.poll(() => page.evaluate(() => document.title)).toBe('zones');
   await page.waitForTimeout(300); // the policy reaches the page script a moment after the start
   const seen = await page.evaluate(zones);
-  expect(seen.every((z) => /\//.test(z) && z !== 'Asia/Tokyo')).toBe(true);
+  const real = await alibi.worker.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone); // "UTC" on some machines
+  expect(real).not.toBe('Asia/Tokyo');
+  expect(seen).toEqual(Array(4).fill(real));
   expect(await protection(alibi.worker, site.url)).toMatchObject({ page: true, plain: 4 });
 
   const popup = await context.newPage();
