@@ -1,0 +1,51 @@
+{
+ "browser": "chrome.exe (Chromium)",
+ "vpn": "Windscribe extension 4.3.2, connected",
+ "date": "2026-12-18",
+ "alibi": "1.6.0",
+ "machine": "Windows 11, sleep S3 (hibernation off); woken by the wake timer of a one-off script, no setting changed",
+ "method": "tools/vpnlab.js scenarios --scenario=sleep. The measuring page asked an outside server ten times a second which address it sees; the browser's net log was read for proxy decisions after waking.",
+ "result": {
+  "asleep s": 92,
+  "no answer": "not known: see correction",
+  "first VPN answer after waking, ms": 4217,
+  "VPN still connected": true,
+  "Alibi's timeline, ms after waking": [
+   [
+    6721,
+    "exit lookup answered"
+   ]
+  ],
+  "Alibi background restarted": false,
+  "requests answered, from going to sleep to 2 min after waking": 1203,
+  "answered at home": 0,
+  "answered through the VPN": 1203
+ },
+ "net log, 1 s before sleeping to 2 min after waking": {
+  "proxy changes": 0,
+  "page requests sent without the proxy": 0,
+  "page requests through the proxy": 1206,
+  "network address changes after waking, ms": [
+   1094,
+   4185,
+   4197,
+   4209
+  ],
+  "sent without the proxy, not by a page": [
+   {
+    "at": "+1.16 s",
+    "by": "the browser itself (no origin)",
+    "what": "clients2.google.com/time, the browser's clock check"
+   },
+   {
+    "at": "+3.1 s and +3.5 s",
+    "by": "the VPN extension",
+    "what": "its own server api.windscribe.com, outside its proxy by design"
+   }
+  ],
+  "page requests just after waking": "failed with ERR_NETWORK_IO_SUSPENDED (+1.1 s), then answered through the VPN from +4.2 s"
+ },
+ "finding": "One sleep of 92 s: no page request to the measured server reached the internet without the VPN. The VPN extension kept its proxy across the sleep (no proxy change), so there was nothing for Alibi to block; it ran one exit check at +6.7 s. The browser's own clock check went out directly after waking: browser traffic, which extensions cannot see or block.",
+ "limits": "One run, one VPN extension, a sleep short enough that the VPN extension kept its session. A long sleep, or a VPN that reconnects on waking, was not tested.",
+ "correction": "First published as 1,203 requests with 0 unanswered. That was wrong: the net log showed at least 3 page requests failing at +1.1 s (ERR_NETWORK_IO_SUSPENDED) that the lab had not counted. Likely cause, not proven: the page marked answers as collected before they had arrived, so a collection that timed out lost them. The collector in tools/vpnlab.js was fixed afterwards. The sleep was not repeated, and its net log was deleted, so this can't be checked again. That no page request went out without the proxy comes from the net log, not from the collector, and covers only the one measured server."
+}

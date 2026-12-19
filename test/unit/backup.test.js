@@ -5,7 +5,7 @@ import { presetRule, matchPreset, PRESETS } from '../../lib/presets.js';
 import { SUSPECTS } from '../../lib/siterules.js';
 
 const current = {
-  settingsVersion: 4, token: 'secret', masterSeed: 'seed-1', enabled: true,
+  settingsVersion: 4, masterSeed: 'seed-1', enabled: true,
   modules: { canvas: true, webgl: true }, excludedSites: ['a.example'], siteRules: {}, siteSalts: {},
   home: { ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 }, seed: { rotate: 'never' },
 };
@@ -23,7 +23,7 @@ test('import round trip keeps this install\'s token and identity', () => {
   const other = { ...current, token: 'other', masterSeed: 'seed-2', modules: { canvas: false, webgl: true },
     excludedSites: ['b.example'], siteRules: { 'c.example': { webgl: false } } };
   const { settings, identity } = readBackup(JSON.stringify(makeBackup(other)), current);
-  assert.equal(settings.token, 'secret');
+  assert.equal('token' in settings, false);
   assert.equal(settings.masterSeed, 'seed-1');
   assert.equal(identity, false);
   assert.equal(settings.modules.canvas, false);
@@ -31,7 +31,6 @@ test('import round trip keeps this install\'s token and identity', () => {
   assert.deepEqual(settings.siteRules, { 'c.example': { webgl: false } });
   const withId = readBackup(JSON.stringify(makeBackup(other, { includeIdentity: true })), current);
   assert.equal(withId.settings.masterSeed, 'seed-2');
-  assert.equal(withId.settings.token, 'secret');
 });
 
 test('import ignores unknown keys and wrong types, rejects other files', () => {
@@ -61,4 +60,21 @@ test('a backup from before 1.5.0 does not turn the new shields off', () => {
   const file = (settingsVersion) => JSON.stringify({ kind: 'alibi-settings', settings: { settingsVersion, modules: off } });
   assert.deepEqual(readBackup(file(4), now).settings.modules, { ...now.modules, canvas: false });
   assert.deepEqual(readBackup(file(5), now).settings.modules, off);
+});
+
+test('names every object has are not settings', () => {
+  const file = `{"kind":"alibi-settings","settings":{"toString":"x","constructor":{"name":"y"},"hasOwnProperty":1,"__proto__":{"enabled":false}}}`;
+  const { settings, skipped } = readBackup(file, current);
+  assert.deepEqual(skipped.sort(), ['__proto__', 'constructor', 'hasOwnProperty', 'toString']);
+  assert.equal(settings.enabled, current.enabled);
+  assert.equal(Object.getPrototypeOf(settings), Object.prototype);
+});
+
+test('a file with empty groups or an unusable identity can\'t break the settings', () => {
+  const current = { settingsVersion: 6, masterSeed: 'ab'.repeat(16), vpn: { type: 'system' }, modules: { canvas: true } };
+  const file = (settings) => JSON.stringify({ kind: 'alibi-settings', settings });
+  const r = readBackup(file({ vpn: null, modules: { canvas: null }, masterSeed: 'é' }), current);
+  assert.deepEqual(r.settings, current);
+  assert.deepEqual(r.skipped.sort(), ['masterSeed', 'modules.canvas', 'vpn']);
+  assert.equal(r.identity, false);
 });

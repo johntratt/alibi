@@ -1,0 +1,310 @@
+{
+ "browser": "chrome.exe (Chromium)",
+ "vpn": "Windscribe extension 4.3.2",
+ "date": "2026-12-18",
+ "alibi": "1.6.0 before fix 6c, with one temporary line that recorded the rules at the new background's first line (removed again)",
+ "question": "Which of Alibi's rules exist when the new version starts after a reload?",
+ "finding": "Session rules survive the reload; session storage does not. Connected: session [3003 allow] + dynamic [3002 block] at start, the new background blocked at 69-90 ms and lifted after confirming at 706-797 ms. Disconnected: session [3001 block] + dynamic [3002].",
+ "runs": [
+  {
+   "scenario": "Alibi reloaded: VPN connected",
+   "run": 1,
+   "rules right before": {
+    "dynamic": [
+     3002
+    ],
+    "session": [
+     3003
+    ]
+   },
+   "timeline": [
+    [
+     0,
+     "lab: reload asked"
+    ],
+    [
+     51,
+     "browser: Alibi's background started"
+    ],
+    [
+     63,
+     "Alibi: background started"
+    ],
+    [
+     66,
+     "Alibi: proxy change: not known to be guarded yet"
+    ],
+    [
+     66,
+     "Alibi: LAB rules at start: session [3003] dynamic [3002] session storage keys []"
+    ],
+    [
+     69,
+     "Alibi: block rule in"
+    ],
+    [
+     704,
+     "Alibi: exit lookup answered"
+    ],
+    [
+     706,
+     "Alibi: block rule out"
+    ],
+    [
+     707,
+     "Alibi: exit lookup answered"
+    ]
+   ]
+  },
+  {
+   "scenario": "Alibi reloaded: VPN connected",
+   "run": 2,
+   "rules right before": {
+    "dynamic": [
+     3002
+    ],
+    "session": [
+     3003
+    ]
+   },
+   "timeline": [
+    [
+     0,
+     "lab: reload asked"
+    ],
+    [
+     68,
+     "browser: Alibi's background started"
+    ],
+    [
+     81,
+     "Alibi: background started"
+    ],
+    [
+     84,
+     "Alibi: LAB rules at start: session [3003] dynamic [3002] session storage keys []"
+    ],
+    [
+     84,
+     "Alibi: proxy change: not known to be guarded yet"
+    ],
+    [
+     90,
+     "Alibi: block rule in"
+    ],
+    [
+     763,
+     "Alibi: exit lookup answered"
+    ],
+    [
+     764,
+     "Alibi: exit lookup answered"
+    ],
+    [
+     766,
+     "Alibi: block rule out"
+    ]
+   ]
+  },
+  {
+   "scenario": "Alibi reloaded: VPN connected",
+   "run": 3,
+   "rules right before": {
+    "dynamic": [
+     3002
+    ],
+    "session": [
+     3003
+    ]
+   },
+   "timeline": [
+    [
+     0,
+     "lab: reload asked"
+    ],
+    [
+     64,
+     "browser: Alibi's background started"
+    ],
+    [
+     76,
+     "Alibi: background started"
+    ],
+    [
+     79,
+     "Alibi: proxy change: not known to be guarded yet"
+    ],
+    [
+     79,
+     "Alibi: LAB rules at start: session [3003] dynamic [3002] session storage keys []"
+    ],
+    [
+     82,
+     "Alibi: block rule in"
+    ],
+    [
+     792,
+     "Alibi: exit lookup answered"
+    ],
+    [
+     792,
+     "Alibi: exit lookup answered"
+    ],
+    [
+     797,
+     "Alibi: block rule out"
+    ]
+   ]
+  },
+  {
+   "scenario": "Alibi reloaded: VPN disconnected",
+   "run": 1,
+   "rules right before": {
+    "dynamic": [
+     3002
+    ],
+    "session": [
+     3001
+    ]
+   },
+   "timeline": [
+    [
+     0,
+     "lab: reload asked"
+    ],
+    [
+     56,
+     "browser: Alibi's background started"
+    ],
+    [
+     68,
+     "Alibi: background started"
+    ],
+    [
+     70,
+     "Alibi: proxy change: not known to be guarded yet"
+    ],
+    [
+     70,
+     "Alibi: LAB rules at start: session [3001] dynamic [3002] session storage keys []"
+    ],
+    [
+     123,
+     "Alibi: exit lookup answered"
+    ],
+    [
+     123,
+     "Alibi: exit lookup answered"
+    ],
+    [
+     126,
+     "Alibi: closing connections"
+    ],
+    [
+     427,
+     "Alibi: connections closed"
+    ]
+   ]
+  },
+  {
+   "scenario": "Alibi reloaded: VPN disconnected",
+   "run": 2,
+   "rules right before": {
+    "dynamic": [
+     3002
+    ],
+    "session": [
+     3001
+    ]
+   },
+   "timeline": [
+    [
+     0,
+     "lab: reload asked"
+    ],
+    [
+     67,
+     "browser: Alibi's background started"
+    ],
+    [
+     78,
+     "Alibi: background started"
+    ],
+    [
+     80,
+     "Alibi: proxy change: not known to be guarded yet"
+    ],
+    [
+     81,
+     "Alibi: LAB rules at start: session [3001] dynamic [3002] session storage keys []"
+    ],
+    [
+     134,
+     "Alibi: exit lookup answered"
+    ],
+    [
+     135,
+     "Alibi: exit lookup answered"
+    ],
+    [
+     137,
+     "Alibi: closing connections"
+    ],
+    [
+     438,
+     "Alibi: connections closed"
+    ]
+   ]
+  },
+  {
+   "scenario": "Alibi reloaded: VPN disconnected",
+   "run": 3,
+   "rules right before": {
+    "dynamic": [
+     3002
+    ],
+    "session": [
+     3001
+    ]
+   },
+   "timeline": [
+    [
+     0,
+     "lab: reload asked"
+    ],
+    [
+     64,
+     "browser: Alibi's background started"
+    ],
+    [
+     79,
+     "Alibi: background started"
+    ],
+    [
+     81,
+     "Alibi: proxy change: not known to be guarded yet"
+    ],
+    [
+     82,
+     "Alibi: LAB rules at start: session [3001] dynamic [3002] session storage keys []"
+    ],
+    [
+     129,
+     "Alibi: exit lookup answered"
+    ],
+    [
+     129,
+     "Alibi: exit lookup answered"
+    ],
+    [
+     132,
+     "Alibi: closing connections"
+    ],
+    [
+     434,
+     "Alibi: connections closed"
+    ]
+   ]
+  }
+ ]
+}

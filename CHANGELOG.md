@@ -1,5 +1,81 @@
 # Changelog
 
+## 2.0.0
+
+**A major update, mostly about security. Please update.** It closes a way for pages to read the seed behind
+your identity, blocks sooner when your VPN drops, and only says *Protected* when that's confirmed. You get a
+new identity once. Alibi works next to your VPN: it isn't a VPN or a kill switch, and some requests can still
+get out, see the known limits below.
+
+### Security
+- **A page written for it could read Alibi's identity seed** through one of its own frames, and with it
+  work out your made-up fingerprint on other sites. Fixed. Everybody gets a new identity once with this
+  update, so sites may ask you to sign in again or confirm it's you.
+- Pages no longer get any list of other sites, or your real timezone.
+- The extension and its page script now talk over a private object. Before, it was a secret name, and
+  whoever learned it could have given Alibi orders.
+- Alibi's storage is closed to everything that runs in a page.
+- **While the VPN is down, more is blocked:** shared workers, calls, connections the browser opens ahead
+  of time, and downloads that were already running.
+- Now and then a page opened right after a change lost its connection to Alibi, and couldn't be told
+  about a VPN drop. Fixed.
+- **When a VPN extension disconnects, Alibi blocks sooner.** It sets the block before anything else, and
+  stays running while it guards your VPN, so it doesn't have to start first. If the browser stops it
+  anyway, an open page starts it again, usually at once, and an alarm does within 30 seconds if no page is open.
+  The browser switches before any extension is told, so a request can still get out in that moment:
+  tested with a real VPN extension, see the [network tests](NETWORK_TESTS.md#a-real-vpn-extension). Only the VPN app's firewall or
+  kill switch closes it completely.
+- **Updates wait while the VPN is down.** While the browser replaces an extension, none of its rules
+  apply, for about 50 ms. Alibi now installs an update only once your VPN is confirmed, or at once if
+  there's nothing to guard, and the new version starts blocked until it has confirmed the VPN itself.
+  An update you start yourself in `chrome://extensions` doesn't wait.
+- **Alibi's background starts faster right after an update**: in about 25 ms instead of about 200. It
+  now loads as one file.
+- An exit check that answered late could overwrite a newer one. If the VPN dropped while it was on its
+  way, it could lift the block again. Late answers are now ignored, also when the network changes
+  again during the check, and nothing that started before a change can lift the block set by it.
+- **If the block for an update can't be set, the update isn't installed.** Alibi tries again after 1, 2,
+  4 and 8 minutes, then leaves it to the next browser start, and the popup says so. The same goes for a
+  browser that ignores the restart: before, that update was forgotten without a word. If the VPN drops at
+  that moment, the update goes back to waiting.
+- When the VPN drops, a page with a background worker Alibi can't reach, also one started by another worker, is loaded again, because that
+  worker's open WebSocket would stay open otherwise. Text you typed there and didn't send is lost.
+- A home connection saved without its country, or an exit whose country isn't known, is now compared by
+  address. Before, your home connection could pass for a VPN then.
+- A settings file with empty groups or an unusable identity can't break the settings any more.
+
+### Changed
+- **Without *Allow User Scripts*, Alibi does nothing and says "Not protected".** The old "Partly
+  protected" mode started too late to be trusted.
+- The popup asks the tab whether Alibi is really running there, and in how many of its frames.
+- **No green *Protected* while your VPN isn't confirmed or can't be watched**, also when you chose not to
+  block sites: the popup then says *VPN not confirmed* or *VPN not watched*, and the icon is amber.
+- The popup also isn't green for a tab that doesn't answer (*Can't check this tab*) or a site Alibi is
+  turned off for (*Off for this site*). The icon shows *err* when something failed, before *DROP* if it was the blocking.
+- The site check says "Everything matches" only when there isn't even a warning.
+- With your home connection saved and *Block sites* chosen, sites now also wait while the VPN **can't
+  be confirmed**: when the browser starts, while the network changes, and when the check fails. They load by
+  themselves once it's confirmed.
+- Clearing a site's cookies (*New identity here*) asks for that permission when you use it, not at install.
+- Which addresses belong to one site now comes from the Public Suffix List.
+
+### Added
+- Alibi notices a VPN that lets IPv6 past. Tested with a simulated exit only, not on a network with IPv6.
+- Calls and live streams are closed when the VPN drops, not only WebSockets.
+- **Partly protected here**: the popup says when a frame or background worker on the page runs without Alibi.
+- A link that starts the browser can load before any extension runs. Alibi now finds such a page,
+  reloads it and tells you.
+- [Network tests](NETWORK_TESTS.md): what leaves the browser while sites are blocked, measured in Chrome for Testing, Edge and Brave.
+- [Threat model](THREAT_MODEL.md): what Alibi protects against, what it can't, and how that's tested.
+
+### Known limits
+- If the browser stops Alibi in the same moment as a VPN extension disconnects, a request can get out at
+  home: 19 of 70 tries. Alibi has to start before it can block. Not fixed.
+- A request can also get out in the moment a VPN extension disconnects while Alibi is running, and for
+  about 50 ms while the browser replaces Alibi.
+- Not tested: networks with real IPv6, and Google Chrome itself with a real VPN (tests run in Google's
+  Chrome for Testing, Edge and Brave).
+
 ## 1.5.0
 
 ### Added

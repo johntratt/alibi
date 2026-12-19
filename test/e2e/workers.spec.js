@@ -128,7 +128,7 @@ test('VPN drop: open WebSockets are closed and new ones fail', async ({ alibi, c
     await alibi.worker.evaluate(() => chrome.storage.session.remove('dropOverride'));
     await alibi.worker.evaluate(() => globalThis.alibi.rebuild('drop'));
     expect(await page.evaluate(() => Promise.race([window.wsClosed, new Promise((r) => { setTimeout(() => r(false), 5000); })]))).toBe(true);
-    expect((await alibi.state()).status).toMatchObject({ connection: { block: true }, closed: [new URL(server.url).host] });
+    await expect.poll(async () => (await alibi.state()).status).toMatchObject({ connection: { block: true }, closed: [new URL(server.url).host] });
     expect(await connect(server.url)).toBe('failed');
   } finally {
     server.close();
@@ -157,7 +157,7 @@ test('VPN drop: WebSockets inside workers and shared workers are closed too', as
     await alibi.worker.evaluate(() => globalThis.alibi.rebuild('drop'));
     await expect.poll(() => page.evaluate(() => window.wsDone)).toEqual({ worker: true, shared: true, nested: true });
     const { host } = new URL(server.url);
-    expect((await alibi.state()).status.closed).toEqual([host, host, host]);
+    await expect.poll(async () => (await alibi.state()).status.closed).toEqual([host, host, host]);
   } finally {
     server.close();
   }
@@ -231,9 +231,7 @@ test('full check: workers match, and its own reading isn\'t counted as tracking'
   expect(rows['service-worker'].detail).toContain('tried to install');
   expect(rows['layout-fonts'].status).toMatch(/ok|warn/);
   const counters = await alibi.worker.evaluate(async (id) => {
-    const token = await globalThis.alibi.siteToken(await globalThis.alibi.getSettings(), 'localhost');
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, args: [token], func: globalThis.alibi.readCounters });
-    return Object.keys(r.result);
+    return Object.keys((await globalThis.alibi.askFrames(id, 'counters'))[0]);
   }, tabId);
   expect(counters).not.toContain('canvas');
   expect(counters).not.toContain('webgl');
@@ -245,3 +243,49 @@ test('full check: workers match, and its own reading isn\'t counted as tracking'
   expect(off['shared-worker'].status).toBe('bad');
   expect(off['service-worker'].status).toBe('warn');
 });
+
+for (const kind of ['one the site\'s rules keep Alibi out of', 'one from a data: address', 'one on a site with the workers shield off', 'one started by a worker Alibi does reach']) {
+  test(`VPN drop: the WebSocket of a worker Alibi can't reach is cut too (${kind})`, async ({ alibi, context }) => {
+    await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } });
+    const exit = (ip, countryCode) => alibi.worker.evaluate(async (g) => {
+      globalThis.fetch = async () => new Response(`ip=${g.ip}\nloc=${g.countryCode}\n`);
+      await globalThis.alibi.refreshGeo({ force: true });
+    }, { ip, countryCode });
+    await exit('185.94.192.217', 'BG');
+    await expect.poll(async () => (await alibi.state()).status.connection.block).toBe(false);
+    const data = kind.includes('data:');
+    const off = kind.includes('shield off');
+    const nested = kind.includes('started by a worker');
+    if (off) await alibi.set({ siteRules: { localhost: { workers: false, sharedWorkers: false } } });
+    const open = new Set();
+    const server = createServer((q, r) => {
+      const js = q.url === '/ws-worker.js';
+      r.writeHead(200, { 'content-type': js ? 'text/javascript' : 'text/html', ...(data || off || nested ? {} : { 'content-security-policy': "worker-src 'self'" }) });
+      const ws = `new WebSocket('ws://localhost:${server.address().port}/')`;
+      r.end(js ? (nested ? `new Worker(${JSON.stringify(`data:text/javascript,${ws}`)})` : ws) : '<title>ws</title>');
+    });
+    server.on('upgrade', (req, socket) => {
+      open.add(socket);
+      // the browser's goodbye: a close frame, or the end of the connection
+      const over = () => { open.delete(socket); socket.end(); };
+      socket.on('error', over).on('close', over).on('end', over).on('data', over);
+      const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+      socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    });
+    await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+    const { port } = server.address();
+    try {
+      const page = await context.newPage();
+      await page.goto(`http://localhost:${port}/`);
+      await page.waitForTimeout(300); // the policy reaches the page script a moment after the start
+      await page.evaluate(([d, p]) => { window.w = new Worker(d ? `data:text/javascript,new WebSocket('ws://localhost:${p}/')` : '/ws-worker.js'); }, [data, port]);
+      await expect.poll(() => open.size).toBe(1);
+      await exit('198.51.100.9', 'GR');
+      await expect.poll(() => open.size, { timeout: 10_000 }).toBe(0);
+    } finally {
+      server.closeAllConnections();
+      for (const s of open) s.destroy();
+      server.close();
+    }
+  });
+}

@@ -7,18 +7,23 @@ const PAGE = `${ORIGIN}/test/e2e/page.html`;
 
 // The real timezone's name is only a secret worth searching for when it names a place: CI runs in
 // "UTC", which is also part of ordinary code (getUTCDate).
-const zoneSecret = (tz) => (tz.includes('/') ? [tz] : ['"realTimezone":']);
+const zoneSecret = (tz) => (tz.includes('/') ? [tz] : []);
 
 async function setup(alibi) {
   await alibi.set({ persona: { timezone: TZ }, siteRules: { 'private.example': { canvas: false } } });
   const st = await alibi.state();
-  return { real: st.real.timezone, secrets: [st.settings.masterSeed, st.settings.token, 'private.example', ...zoneSecret(st.real.timezone)] };
+  return { real: st.real.timezone, secrets: [st.settings.masterSeed, 'private.example', ...zoneSecret(st.real.timezone)] };
 }
 async function open(context, url = PAGE) {
   const page = await context.newPage();
   await page.goto(url);
   return page;
 }
+/** Ask Alibi in every frame of a tab, like the popup does. */
+const ask = (alibi, url, question) => alibi.worker.evaluate(async ([u, q]) => {
+  const [t] = await chrome.tabs.query({ url: u });
+  return globalThis.alibi.askFrames(t.id, q);
+}, [url, question]);
 const expectNone = (text, secrets) => { for (const s of secrets) expect(text).not.toContain(s); };
 
 test('traps on Object.prototype never see the settings', async ({ alibi, context }) => {
@@ -32,7 +37,7 @@ test('traps on Object.prototype never see the settings', async ({ alibi, context
       return Object.getOwnPropertyNames(o).map((k) => { try { return k + '=' + dump(o[k], depth + 1); } catch { return k; } }).join();
     };
     const got = [];
-    const names = ['site', 'loadSalt', 'rotate', 'siteSalts', 'siteRules', 'masterSeed', 'seed', 'token', 'realTimezone', 'workerUrl', 'api',
+    const names = ['site', 'loadSalt', 'rotate', 'siteSalts', 'siteRules', 'masterSeed', 'seed', 'sites', 'workerUrl', 'api',
       'kind', 'modules', 'timezone', 'nav', 'gpu', 'screen', 'locale', 'geo', 'webrtc', 'media', 'fonts', 'length', 'env', '0'];
     for (const k of names) {
       Object.defineProperty(Object.prototype, k, { configurable: true, get() { if (this !== window) got.push(dump(this)); }, set() {} });
@@ -66,11 +71,10 @@ for (const type of ['classic', 'module']) {
   });
 }
 
-test('a page that replaced toString or the event API never sees a token', async ({ alibi, context }) => {
+test('a page that replaced toString or the event API hears nothing from Alibi', async ({ alibi, context }) => {
   const { secrets } = await setup(alibi);
   await alibi.set({ modules: { detect: true }, tracking: { badge: true } });
   const page = await open(context);
-  const siteToken = await alibi.worker.evaluate(async () => globalThis.alibi.siteToken(await globalThis.alibi.getSettings(), 'localhost'));
   await page.evaluate(() => {
     window.got = [];
     const note = (v) => { if (typeof v === 'string') window.got.push(v); };
@@ -87,62 +91,35 @@ test('a page that replaced toString or the event API never sees a token', async 
     wrap(f.contentWindow.Function.prototype, 'toString');
     f.contentWindow.length; document.body.append('x');
   });
-  const read = () => alibi.worker.evaluate(async ([u, tk]) => {
-    const [t] = await chrome.tabs.query({ url: u });
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, args: [tk], func: globalThis.alibi.readCounters });
-    return r.result;
-  }, [PAGE, siteToken]);
+  const read = async () => (await ask(alibi, PAGE, 'counters'))[0];
   expect(await read()).toBeTruthy(); // the counter still works there
   await page.waitForTimeout(3500); // the automatic read
-  expectNone((await page.evaluate(() => window.got)).join('\n'), [...secrets, siteToken]);
+  expectNone((await page.evaluate(() => window.got)).join('\n'), [...secrets, 'counters', 'answer', 'covers']);
 });
 
-test('two sites get different tokens, and document.open keeps the counter working', async ({ alibi, context }) => {
+test('document.open keeps the link to Alibi', async ({ alibi, context }) => {
   await setup(alibi);
-  const tokens = await alibi.worker.evaluate(async () => {
-    const s = await globalThis.alibi.getSettings();
-    return Promise.all(['localhost', 'a.example'].map((x) => globalThis.alibi.siteToken(s, x)));
-  });
-  expect(tokens[0]).not.toBe(tokens[1]);
   const page = await open(context);
   await page.evaluate(() => { document.open(); document.write('<p>new'); document.close(); });
-  const r = await alibi.worker.evaluate(async ([u, tk]) => {
-    const [t] = await chrome.tabs.query({ url: u });
-    const [x] = await chrome.scripting.executeScript({ target: { tabId: t.id }, args: [tk], func: globalThis.alibi.readCounters });
-    return x.result;
-  }, [PAGE, tokens[0]]);
-  expect(r).toBeTruthy();
+  expect((await ask(alibi, PAGE, 'state'))[0]).toMatchObject({ ok: true, by: 'own', site: 'localhost' });
 });
 
-test('user scripts off: listening inside its own frames gives a page no secrets', async ({ context, worker }) => {
-  const call = (m) => worker.evaluate((x) => globalThis.alibi.handle(x), m);
-  await call({ type: 'saveSettings', patch: { persona: { timezone: TZ }, siteRules: { 'private.example': { canvas: false } } } });
-  const { settings, real, status } = await call({ type: 'getState' });
-  expect(status.mode).toBe('fallback');
-  const page = await open(context);
-  const heard = await page.evaluate(async () => {
-    const got = [];
-    for (let i = 0; i < 12; i++) {
-      const f = document.createElement('iframe');
-      if (i % 2) f.srcdoc = '<p>x'; else f.src = `/test/e2e/page.html?${i}`;
-      document.body.append(f);
-      let last = null;
-      for (let k = 0; k < 400; k++) {
-        const d = f.contentDocument;
-        if (d && d !== last) {
-          last = d;
-          d.addEventListener('alibi-bridge-pair', (e) => {
-            got.push('paired');
-            if (typeof e.detail === 'string') d.addEventListener(e.detail, (x) => got.push(String(x.detail)), true);
-          }, true);
-        }
-        if (k % 10) await null; else await new Promise((r) => setTimeout(r, 0));
-      }
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    return got.join('\n');
+test('a page can\'t talk to Alibi: not over events, not with elements named like it', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context, `${ORIGIN}/test/e2e/eavesdrop.html`);
+  await page.waitForTimeout(1000);
+  expect(await page.evaluate(() => window.heard)).toEqual([]);
+  // <form id="alibi"> makes window.alibi an element, also for the extension's own scripts
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<form id="alibi"><input name="ask"><input name="kin"></form><object name="alibi"></object>');
+    const f = document.createElement('iframe');
+    f.src = '/test/e2e/page.html';
+    return new Promise((r) => { f.onload = r; document.body.append(f); });
   });
-  expectNone(heard, [settings.masterSeed, settings.token, 'private.example', ...zoneSecret(real.timezone)]);
+  const states = await ask(alibi, `${ORIGIN}/test/e2e/eavesdrop.html`, 'state');
+  expect(states.length).toBeGreaterThan(3);
+  expect(states.filter((x) => !x || !x.ok)).toEqual([]);
+  expect(await page.evaluate(() => Array.from({ length: frames.length }, (_, i) => frames[i]).map((f) => f.Intl.DateTimeFormat().resolvedOptions().timeZone))).toEqual(states.slice(1).map(() => TZ));
 });
 
 test('dates: every way to write one gives what a real browser in that timezone gives', async ({ alibi, context }) => {

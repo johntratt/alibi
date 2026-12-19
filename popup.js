@@ -1,12 +1,13 @@
 // Alibi popup. Extension pages are never spoofed, so this page can read REAL GPU/screen facts.
 import { shortGpu } from './lib/personas.js';
 import { checkTab } from './lib/sitecheck.js';
+import { auditVerdict } from './lib/audit.js';
 import { realGpu, realScreen, userScriptsSwitch } from './lib/realfacts.js';
 import { zonesFor } from './lib/geoip.js';
 import { ZONES } from './lib/zones-data.js';
 import { siteOf } from './lib/site.js';
-import { siteToken } from './lib/sitetoken.js';
-import { readCounters, mergeCounters, classifyTracking, explainTracking } from './lib/tracking.js';
+import { askFrames, tabProtection } from './lib/ask.js';
+import { mergeCounters, classifyTracking, explainTracking } from './lib/tracking.js';
 import { SUSPECTS, candidates, effectiveModules } from './lib/siterules.js';
 import { exitCheckDue } from './lib/connection.js';
 import { sameTz } from './lib/tzname.js';
@@ -64,6 +65,7 @@ const sameScreen = (a, b) => !!a && !!b && a.width === b.width && a.height === b
 
 let state = null;
 let tab = null;
+let covered; // is Alibi really running in this tab's frames? (lib/ask.js) undefined: not asked yet, null: no answer
 let staleTab = false; // opened before the last VPN change
 let farbling = null; // is Brave's fingerprint randomization active on the current tab? null = unknown
 
@@ -105,6 +107,31 @@ async function detectFarbling() {
   render();
 }
 
+/** Runs in the page, but not everywhere: frames without Alibi, or workers that had to start without it. */
+function gaps() {
+  if (!covered || !covered.page) return '';
+  const out = [];
+  if (covered.covered < covered.frames) out.push(`${covered.frames - covered.covered} of ${covered.frames} frames`);
+  if (covered.plain) out.push(`${covered.plain} background worker${covered.plain === 1 ? '' : 's'}`);
+  return out.join(' and ');
+}
+const EARLY_NOTE_MS = 10 * 60_000;
+
+/** True when the tab itself answered that no Alibi is running there, though it should be. */
+function uncovered() {
+  const host = tabHost();
+  return !!host && !!covered && !covered.page && !state.settings.excludedSites.includes(siteOf(host));
+}
+
+/** The tab is a website Alibi should run on, but nothing has confirmed yet that it does. */
+function unconfirmed() {
+  return !!tabHost() && !offHere() && !covered;
+}
+function offHere() {
+  const host = tabHost();
+  return !!host && state.settings.excludedSites.includes(siteOf(host));
+}
+
 function braveConflict() {
   const s = state.settings;
   const site = tab && tab.url && /^https?:/.test(tab.url) ? siteOf(new URL(tab.url).hostname) : '';
@@ -133,9 +160,17 @@ function render() {
   if (!s.enabled) [tone, title, pillText, mark] = ['off', 'Paused', '', 'i-pause'];
   else if (mode === 'error' || errs.length) [tone, title, pillText, mark] = ['err', 'Error', '', 'i-alert'];
   else if (conn.dropped) [tone, title, pillText, mark] = ['err', 'VPN dropped', '', 'i-alert'];
+  else if (conn.block && conn.state === 'stale') [tone, title, pillText, mark] = ['warn', 'VPN not confirmed', '', 'i-alert'];
+  else if (conn.block) [tone, title, pillText, mark] = ['warn', 'Checking your VPN', '', 'i-pause'];
   else if (mode === 'home') [tone, title, pillText, mark] = ['off', 'Home: not needed', '', 'i-pause'];
-  else if (mode === 'fallback') [tone, title, pillText, mark] = ['warn', 'Partly protected', '', 'i-alert'];
+  else if (mode === 'needsUserScripts') [tone, title, pillText, mark] = ['err', 'Not protected', '', 'i-alert'];
+  else if (mode === 'userScripts' && uncovered()) [tone, title, pillText, mark] = ['err', 'Not protected here', '', 'i-alert'];
+  else if (mode === 'userScripts' && gaps()) [tone, title, pillText, mark] = ['warn', 'Partly protected here', '', 'i-alert'];
   else if (mode === 'userScripts' && braveConflict()) [tone, title, pillText, mark] = ['warn', 'Brave in the way', '', 'i-alert'];
+  else if (mode === 'userScripts' && ['stale', 'unknown'].includes(conn.state)) [tone, title, pillText, mark] = ['warn', 'VPN not confirmed', '', 'i-alert'];
+  else if (mode === 'userScripts' && conn.state === 'unguarded') [tone, title, pillText, mark] = ['warn', 'VPN not watched', '', 'i-alert'];
+  else if (mode === 'userScripts' && offHere()) [tone, title, pillText, mark] = ['off', 'Off for this site', '', 'i-pause'];
+  else if (mode === 'userScripts' && unconfirmed()) [tone, title, pillText, mark] = covered === null ? ['warn', 'Can’t check this tab', '', 'i-alert'] : ['off', 'Checking this tab', '', 'i-pause'];
   else if (mode === 'userScripts') [tone, title, pillText, mark] = ['ok', 'Protected', '', 'i-check'];
   else [tone, title, pillText, mark] = ['off', 'Starting', '', 'i-pause'];
   setTone(hero, tone);
@@ -145,15 +180,26 @@ function render() {
   let alertText = '';
   const dropAction = s.connection && s.connection.onDrop;
   if (s.enabled && errs.length) alertText = errs.join(' · ');
+  else if (s.enabled && conn.dropped && conn.leak) alertText = `Your VPN doesn’t carry ${conn.leak === 'ipv6' ? 'IPv6' : 'IPv4'}: sites can see your home address${conn.block ? ', so they are blocked' : ''}. Turn on leak protection in your VPN app.`;
+  else if (s.enabled && conn.block && !conn.dropped) alertText = conn.state === 'stale' ? 'Alibi can’t confirm that your VPN is on, so sites are blocked. It keeps trying.' : 'Sites wait until Alibi has confirmed your VPN.';
   else if (s.enabled && conn.dropped && conn.block) alertText = 'You’re on your home connection: sites are blocked until the VPN is back.'
     + (status.closed && status.closed.length ? ` Closed ${status.closed.length} open connection${status.closed.length === 1 ? '' : 's'}: ${[...new Set(status.closed)].slice(0, 3).join(', ')}.` : '');
   else if (s.enabled && conn.dropped) alertText = dropAction === 'pause' ? 'You’re on your home connection: Alibi is paused.' : 'You’re on your home connection, not the VPN.';
-  else if (s.enabled && mode === 'fallback') alertText = `Turn on ${userScriptsSwitch()} so Alibi starts before page scripts.`;
+  else if (s.enabled && mode === 'needsUserScripts') alertText = `Turn on ${userScriptsSwitch()}. Without it Alibi can’t start before a page does, so it does nothing.`;
+  else if (s.enabled && mode === 'userScripts' && uncovered()) alertText = 'Alibi isn’t running in this tab. Reload it.';
+  else if (s.enabled && mode === 'userScripts' && gaps()) alertText = `${gaps()} on this page can see your real device.`;
   else if (s.enabled && braveConflict()) alertText = 'Brave’s fingerprint blocking is on for this site.';
+  else if (s.enabled && mode === 'userScripts' && ['stale', 'unknown'].includes(conn.state)) alertText = 'Your device is disguised, but Alibi can’t confirm that your VPN is on. Sites aren’t blocked.';
+  else if (s.enabled && mode === 'userScripts' && conn.state === 'unguarded') alertText = 'Your device is disguised, but Alibi can’t notice a VPN drop. Turn your VPN off once and save your home connection in Preferences → Safety.';
+  else if (s.enabled && mode === 'userScripts' && covered === null && unconfirmed()) alertText = 'This tab doesn’t answer, so Alibi can’t tell whether it runs there. It may be busy, or a page extensions can’t look into.';
   else if (s.enabled && staleTab) alertText = 'This tab is from before your VPN changed. Reload it to match.';
+  const { early } = state;
+  if (s.enabled && early && Date.now() - early.at < EARLY_NOTE_MS && (!alertText || conn.block)) {
+    alertText += `${alertText ? ' ' : ''}The browser opened ${early.hosts.slice(0, 2).join(', ')} before Alibi had started, so Alibi loaded it again.${early.exposed ? ' If your VPN was off, the site saw your home address.' : ''}`;
+  }
   $('alert').hidden = !alertText;
   $('persona-label').textContent = alertText;
-  let fix = !s.enabled ? null : mode === 'fallback' ? 'details' : mode === 'userScripts' && braveConflict() ? 'shields' : null;
+  let fix = !s.enabled ? null : mode === 'needsUserScripts' ? 'details' : mode === 'userScripts' && uncovered() ? 'reload' : mode === 'userScripts' && braveConflict() ? 'shields' : null;
   if (s.enabled && conn.block) fix = 'allow';
   if (s.enabled && !fix && staleTab && mode === 'userScripts') fix = 'reload';
   $('open-details').hidden = !fix;
@@ -210,7 +256,9 @@ function render() {
     : (() => {
       const r = (s.siteRules && s.siteRules[site]) || {};
       const n = Object.keys(r).filter((k) => r[k] === false && s.modules[k]).length;
-      return n ? `Protected · ${n} shield${n === 1 ? '' : 's'} off here` : 'Protected on this site';
+      if (mode !== 'userScripts' || uncovered()) return 'Not protected';
+      if (unconfirmed()) return covered === null ? 'Not confirmed: the tab doesn’t answer' : 'Checking…';
+      return `${gaps() ? 'Partly protected' : 'Protected'}${n ? ` · ${n} shield${n === 1 ? '' : 's'} off here` : ' on this site'}`;
     })();
   $('site-protect').disabled = !site || !s.enabled;
   $('site-protect').checked = !!site && !s.excludedSites.includes(site);
@@ -419,8 +467,7 @@ function renderAudit(result, err) {
   const { rows, score } = result;
   num.textContent = score === null ? '—' : String(score);
   num.classList.add(score === null ? 'off' : score >= 90 ? 'ok' : score >= 60 ? 'warn' : 'err');
-  const bad = rows.filter((r) => r.status === 'bad').length;
-  $('audit-title').textContent = bad ? `${bad} mismatch${bad > 1 ? 'es' : ''} found` : 'Everything matches';
+  $('audit-title').textContent = auditVerdict(rows);
   const at = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   $('audit-sub').textContent = `Checked at ${at}. Reload the tab after changing settings.`;
   for (const r of rows) {
@@ -519,9 +566,9 @@ async function runTracking() {
     return renderTracking(null, 'Alibi is off for this site.');
   }
   try {
-    const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, world: 'ISOLATED', func: readCounters, args: [await siteToken(state.settings, siteOf(tabHost()))] });
-    const merged = mergeCounters(frames.map((f) => f.result));
-    if (!frames.some((f) => f.result)) return renderTracking(null, 'Reload the tab: it was opened before Alibi was running.');
+    const frames = await askFrames(tab.id, 'counters');
+    const merged = mergeCounters(frames);
+    if (!frames.some(Boolean)) return renderTracking(null, 'Reload the tab: it was opened before Alibi was running.');
     renderTracking(classifyTracking(merged));
   } catch (e) {
     renderTracking(null, e.message);
@@ -661,7 +708,7 @@ async function refresh() {
 async function renderFromStorage() {
   const local = await chrome.storage.local.get(['settings', 'real', 'geo', 'persona', 'status']);
   if (!local.settings) return false;
-  state = local;
+  state = { ...local, ...await chrome.storage.session.get('early') };
   render();
   return true;
 }
@@ -713,6 +760,7 @@ function bind() {
     idArmed = false;
     $('site-identity').disabled = true;
     try {
+      if (!await chrome.permissions.request({ permissions: ['browsingData'] })) throw new Error('Needs permission to clear this site’s cookies.');
       await send('newSiteIdentity', { site });
       $('site-id-note').textContent = 'Done: new identity, tabs reloaded.';
     } catch (e) {
@@ -839,6 +887,16 @@ function bind() {
   $('on-exit').addEventListener('change', (e) => save({ connection: { onExitChange: e.target.value } }));
 }
 
+/** Ask the tab whether Alibi runs in it. A busy page answers later, so ask again for a while. */
+async function askTab() {
+  if (!tab || !tabHost()) return;
+  for (let i = 0; i < 10 && !covered; i++) {
+    if (i) await new Promise((r) => { setTimeout(r, 1500); });
+    covered = await tabProtection(tab.id).catch(() => null);
+    render();
+  }
+}
+
 (async () => {
   bind();
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -854,6 +912,7 @@ function bind() {
       .catch(() => {})
       .finally(() => $('refresh-geo').classList.remove('spin'));
   }
+  askTab();
   if (tab && tabHost()) send('tabStale', { tabId: tab.id }).then((v) => { staleTab = v === true; if (staleTab) render(); }).catch(() => {});
   detectFarbling();
   // Report real GPU/screen only when they're missing or changed (WebGL init is slow).

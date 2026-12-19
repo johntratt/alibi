@@ -1,9 +1,9 @@
 /**
  * Alibi — MAIN-world core.
  *
- * Delivered either as a chrome.userScripts code string wrapped in
- *   (function(all){ <sitecfg.js>; const __ALIBI_CFG__ = alibiSiteConfig(all); <this file> })(<json>)
- * or (fallback) as a registered content script that receives its config via bridge.js.
+ * Delivered as a chrome.userScripts code string, with a function in front that makes this site's
+ * config (pageScript() in lib/sitecfg.js). Frames user scripts can't reach (sandboxed, data:,
+ * srcdoc) get it as a registered content script, and their config from the background via bridge.js.
  *
  * Design rules (RESEARCH.md §2):
  *  - Hooks are method-shorthand / accessor functions (no `prototype`, own keys = length,name).
@@ -12,7 +12,9 @@
  *    every realm this instance patches (main window, iframes, workers get their own copy).
  *  - Builtins used at call time are captured up-front so later page monkey-patching can't
  *    observe or break us.
- *  - The config only holds values made for this one site (sitecfg.js): a page can get at it.
+ *  - The config only holds values made for this one site: a page can get at it.
+ *  - The extension talks to the core over an object only the two of them hold (bridge.js). Nothing
+ *    here reacts to a name or a value a page could learn.
  *    Objects of ours have no prototype, so getters on Object.prototype never see them.
  *  - Error stacks passing through hooks are scrubbed of our sourceURL marker.
  */
@@ -72,8 +74,6 @@
   const U8 = Uint8Array;
   const TD = TextDecoder;
   const tdDecode = uncurry(TextDecoder.prototype.decode);
-  // Private events on the document: Alibi's isolated-world side and its other instances in
-  // same-origin frames reach this core under a name only they know (the site's token).
   const CE = typeof CustomEvent === 'undefined' ? null : CustomEvent;
   const WeakRef_ = typeof WeakRef === 'undefined' ? null : WeakRef;
   const deref = WeakRef_ && uncurry(WeakRef.prototype.deref);
@@ -89,6 +89,9 @@
   const bcOn = BC && Object.getOwnPropertyDescriptor(BC.prototype, 'onmessage').set;
   const msgData = typeof MessageEvent === 'undefined' ? null : Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'data').get;
   const getDetail = CE && uncurry(rGOPD(CE.prototype, 'detail').get);
+  const FE = typeof FocusEvent === 'undefined' ? null : FocusEvent;
+  const relatedOf = FE && uncurry(rGOPD(FE.prototype, 'relatedTarget').get);
+  const evStopNow = typeof Event === 'undefined' ? null : uncurry(Event.prototype.stopImmediatePropagation);
   const docAdd = uncurry(EventTarget.prototype.addEventListener);
   const docRemove = uncurry(EventTarget.prototype.removeEventListener);
   const docDispatch = uncurry(EventTarget.prototype.dispatchEvent);
@@ -116,10 +119,9 @@
   const MARK = 'alibi-core';
   const MAX_NOISE_PIXELS = 1 << 20; // skip noise on huge canvases (games, editors)
 
-  let wrapperSrc = ''; // raw source text every hooked method has (same for all Alibi instances)
-
-  // Realm Function.prototype objects patched by THIS script instance.
-  const patchedRealms = new WeakSet();
+  // Shared by every Alibi in this site's frames: the texts their hooks show, and the realms
+  // (Function.prototype objects) one of them patched already.
+  const makeFamily = () => ({ __proto__: null, registries: [], patched: new WeakSet() });
 
   /** Find the object in o's prototype chain that owns `k` (worker/window globals). */
   function findOwner(o, k) {
@@ -189,28 +191,16 @@
     } catch (_) {
       return null;
     }
-    if (wsHas(patchedRealms, FP)) return null;
+    const api = ctx.api || makeApi(cfg, ctx.link);
+    if (wsHas(api.family.patched, FP)) return null; // by this one, or by the page above
+    wsAdd(api.family.patched, FP);
+    if (ctx.link) api.serve(ctx.link, G);
 
-    // Is this realm already patched by ANOTHER instance of Alibi (e.g. the frame's own
-    // injected copy)? It answers to the site's token, over an event or through its toString hook.
-    const other = cfg.token ? findInstance(cfg.token, G, FP) : null;
-    if (other) {
-      wsAdd(patchedRealms, FP);
-      if (ctx.api && ctx.api !== other) {
-        other.adopt(ctx.api.registries);
-        ctx.api.adopt(other.registries);
-      }
-      other.listen(G); // the window may have got a new document since
-      return other;
-    }
-    wsAdd(patchedRealms, FP);
-
-    const api = ctx.api || makeApi(cfg);
-    const registry = api.registries[0];
+    const registry = api.registry;
     const M = cfg.modules || ObjCreate(null);
     const isWorker = typeof G.document === 'undefined';
     const site = cfg.site;
-    const SEED = cfg.seed !== undefined ? cfg.seed : hashStr(cfg.masterSeed + '|' + site);
+    const SEED = cfg.seed;
 
     // ---------- realm-native helpers ----------
     const realmToString = FP.toString;
@@ -220,7 +210,7 @@
 
     function nativeSrc(fn) {
       // A function we already wrapped (hooks can stack): report the original native source.
-      const regs = api.registries;
+      const regs = api.family.registries;
       for (let i = 0; i < regs.length; i++) {
         const s = wmGet(regs[i], fn);
         if (s !== undefined) return s;
@@ -253,7 +243,6 @@
           }
         },
       }[key];
-      if (!wrapperSrc) wrapperSrc = rApply(OUR_TOSTRING, w, []);
       finalize(w, orig);
       rDefine(target, key, { value: w, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
       return orig;
@@ -346,12 +335,8 @@
     // 1. Function.prototype.toString (stealth core) — always first.
     // ==================================================================
     hookMethod(FP, 'toString', (self, args, orig) => {
-      // Token API. `this` may be undefined or the token itself: page wrappers around toString
-      // (e.g. error-reporting libraries) may crash on undefined but pass a string through.
-      // Natively both throw, so neither form is observable without the secret.
-      if (cfg.token && (self === undefined || self === cfg.token) && args.length === 1 && args[0] === cfg.token) return api;
       if (self !== null && (typeof self === 'function' || typeof self === 'object')) {
-        const regs = api.registries;
+        const regs = api.family.registries;
         for (let i = 0; i < regs.length; i++) {
           const s = wmGet(regs[i], self);
           if (s !== undefined) return s;
@@ -865,7 +850,7 @@
     // The background already drops T when it equals the real zone. Only fall back to asking the
     // page's Intl when that info is missing: another extension (e.g. a VPN's "time warp") may
     // already have made Intl report T while Date still runs on the real zone.
-    if (T && NDTF && !cfg.tzChecked && !cfg.realTimezone) {
+    if (T && NDTF && !cfg.tzChecked) {
       try {
         if (new NDTF().resolvedOptions().timeZone === T) T = null;
       } catch (_) { /* ignore */ }
@@ -1857,14 +1842,7 @@
       }
       if (DocP) {
         for (const k of ['append', 'prepend', 'replaceChildren', 'moveBefore', 'execCommand']) hookMethod(DocP, k, after);
-        // these can also start a fresh document, which drops every listener
-        for (const k of ['open', 'write', 'writeln']) {
-          hookMethod(DocP, k, (self, args, orig) => {
-            const r = after(self, args, orig);
-            api.listen(G);
-            return r;
-          });
-        }
+        for (const k of ['open', 'write', 'writeln']) hookMethod(DocP, k, after);
       }
       const RangeP = G.Range && G.Range.prototype;
       if (RangeP) for (const k of ['insertNode', 'surroundContents']) hookMethod(RangeP, k, after);
@@ -1945,7 +1923,6 @@
       const child = ObjCreate(null);
       for (const k in cfg) child[k] = cfg[k];
       child.site = site;
-      child.token = ''; // not needed there
       child.workerUrl = abs;
       child.dropName = api.dropName;
       const childCfg = JSONstringify(child);
@@ -2012,6 +1989,7 @@
       if (!args.length || !sameOriginUrl(args[0])) return rConstruct(t, args, nt);
       if (blobForbidden(args[0])) {
         why('starting the worker', 'forbidden by this page\'s security policy');
+        api.plain++;
         return rConstruct(t, args, nt);
       }
       try {
@@ -2029,6 +2007,7 @@
           why('starting the worker', e);
         }
       }
+      api.plain++;
       return rConstruct(t, args, nt);
     }
     if (M.workers && G.Worker && BlobC && createURL) {
@@ -2056,7 +2035,11 @@
       const sharedUrls = ObjCreate(null);
       hookCtor(G, 'SharedWorker', {
         construct: (t, args, nt) => {
-          if (!args.length || !sameOriginUrl(args[0]) || blobForbidden(args[0])) return rConstruct(t, args, nt);
+          if (!args.length || !sameOriginUrl(args[0])) return rConstruct(t, args, nt);
+          if (blobForbidden(args[0])) {
+            api.plain++;
+            return rConstruct(t, args, nt);
+          }
           let url;
           try {
             const type = args[1] && typeof args[1] === 'object' && args[1].type === 'module' ? 'module ' : 'classic ';
@@ -2067,41 +2050,100 @@
               return rConstruct(t, [url, args[1]], nt);
             }
           } catch (_) { /* can't be wrapped here: the page gets its plain worker */ }
+          api.plain++;
           return rConstruct(t, args, nt);
         },
       });
     }
 
-    // Live connections the page opened, so they can be closed the moment the VPN drops.
-    if (cfg.closeOnDrop && G.WebSocket && WeakRef_) {
-      const WS = G.WebSocket.prototype;
-      const wsState = rGOPD(WS, 'readyState').get;
-      const wsClose = WS.close;
-      const wsUrl = rGOPD(WS, 'url').get;
-      hookCtor(G, 'WebSocket', {
+    // Shield off (by hand, or by a kind of site under "Broken?"): the page gets its own workers. Only
+    // count them, so that the page can be loaded again when the VPN drops.
+    for (const name of ['Worker', 'SharedWorker']) {
+      if (!cfg.closeOnDrop || typeof G[name] !== 'function' || (name === 'Worker' ? M.workers : M.sharedWorkers)) continue;
+      hookCtor(G, name, {
         construct: (t, args, nt) => {
-          const ws = rConstruct(t, args, nt);
+          const w = rConstruct(t, args, nt);
+          api.loose++;
+          return w;
+        },
+      });
+    }
+
+    /** Relay only and no relay: a call with these settings opens, and contacts nobody. */
+    const mute = (conf) => ObjCreate(conf, {
+      iceTransportPolicy: { value: 'relay', enumerable: true }, iceServers: { value: [], enumerable: true },
+    });
+    // Live connections the page opened, so they can be closed the moment the VPN drops.
+    // [name, is it still open, what to call it]
+    for (const [name, isOpen, label] of [
+      ['WebSocket', (s, state) => state('readyState') < 2, (s, state) => new URLC(state('url')).host],
+      ['EventSource', (s, state) => state('readyState') < 2, (s, state) => new URLC(state('url')).host],
+      ['RTCPeerConnection', (s, state) => state('signalingState') !== 'closed', () => 'call'],
+      ['WebTransport', null, (s, state, args) => new URLC('' + args[0], workerBase()).host],
+    ]) {
+      if (!cfg.closeOnDrop || !WeakRef_ || typeof G[name] !== 'function') continue;
+      const P = G[name].prototype;
+      const alias = name === 'RTCPeerConnection' && G.webkitRTCPeerConnection === G[name];
+      const isCall = name === 'RTCPeerConnection';
+      const closeIt = P.close;
+      const setConf = P.setConfiguration;
+      const getConf = P.getConfiguration;
+      const getters = ObjCreate(null);
+      for (const k of ['readyState', 'url', 'signalingState']) if (rGOPD(P, k)) getters[k] = rGOPD(P, k).get;
+      hookCtor(G, name, {
+        construct: (t, given, nt) => {
+          let args = given;
+          let wanted = null; // the page's own settings, while the call is muted
+          if (api.held && isCall) { // blocking rules don't reach calls
+            wanted = args[0] && typeof args[0] === 'object' ? args[0] : {};
+            args = [mute(wanted), args[1]];
+          }
+          const made = rConstruct(t, args, nt);
           const old = api.sockets;
           const live = [];
           for (let i = 0; i < old.length; i++) if (old[i].open()) arrPush(live, old[i]);
-          const ref = new WeakRef_(ws);
-          const host = new URLC(rApply(wsUrl, ws, [])).host;
+          const ref = new WeakRef_(made);
+          const host = label(made, (k) => rApply(getters[k], made, []), args);
+          let closed = false;
           arrPush(live, {
             __proto__: null,
             open: () => {
               const s = deref(ref);
-              return !!s && rApply(wsState, s, []) < 2;
+              return !!s && !closed && (!isOpen || isOpen(s, (k) => rApply(getters[k], s, [])));
             },
             close: () => {
               const s = deref(ref);
-              if (s) rApply(wsClose, s, []);
+              closed = true;
+              if (s) rApply(closeIt, s, []);
               return host;
+            },
+            /** Also for a call from before: an ICE restart would contact its servers again. */
+            hold: (on) => {
+              const s = deref(ref);
+              if (!isCall || !s || closed) return;
+              try {
+                if (on && !wanted) {
+                  wanted = rApply(getConf, s, []);
+                  rApply(setConf, s, [mute(wanted)]);
+                } else if (!on && wanted) {
+                  const back = wanted;
+                  wanted = null;
+                  rApply(setConf, s, [back]);
+                }
+              } catch (_) { /* closed meanwhile */ }
             },
           });
           api.sockets = live;
-          return ws;
+          return made;
         },
       });
+      if (alias) G.webkitRTCPeerConnection = G[name];
+      if (isCall) {
+        hookMethod(P, 'setConfiguration', (self, args, orig) => {
+          if (!api.held || !args[0] || typeof args[0] !== 'object') return rApply(orig, self, args);
+          return rApply(orig, self, [mute(args[0])]);
+        });
+      }
     }
 
     // Service workers can't be patched from an extension, so their scope always shows the real
@@ -2191,8 +2233,8 @@
     // 14. Fingerprinting detector — counts what the page reads and what it got back
     // ==================================================================
     // Pure pass-through wrappers stacked on top of the modules above (so the "returned" value is
-    // what Alibi answered). Nothing leaves the page: the extension reads the counters with the
-    // secret token when it wants to show them.
+    // what Alibi answered). Nothing leaves the page: the extension asks for the counters when it
+    // wants to show them.
     if (M.detect !== false && !isWorker) {
       const counters = api.counters;
       const MAX_KEYS = 200;
@@ -2279,29 +2321,7 @@
       passGetter(findOwner(G, 'devicePixelRatio'), 'devicePixelRatio', 'screen');
     }
 
-    api.listen(G);
     return api;
-  }
-
-  /** The Alibi instance that already patched realm `G`, if any. */
-  function findInstance(token, G, FP) {
-    if (CE) {
-      try {
-        const box = ObjCreate(null);
-        box.api = null;
-        docDispatch(G.document, new CE(token, { detail: box }));
-        if (box.api) return box.api;
-      } catch (_) { /* worker, or no document */ }
-    }
-    try {
-      // Only hand the token to the native toString or to Alibi's own hook, never to a page's wrapper.
-      const ts = FP.toString;
-      const src = rApply(OUR_TOSTRING, ts, []);
-      if (src !== 'function toString() { [native code] }' && src !== wrapperSrc) return null;
-      const found = rApply(ts, token, [token]);
-      if (found && found.__alibi === token) return found;
-    } catch (_) { /* native toString throws on a string: not patched */ }
-    return null;
   }
 
   /** Does any of these policies (one per line or comma) forbid starting a worker from a blob: URL? */
@@ -2319,28 +2339,40 @@
     return false;
   }
 
-  function makeApi(cfg) {
-    const token = cfg.token;
+  function makeApi(cfg, link) {
+    let family = null;
+    if (link && link.owner) { // another Alibi of this site is here already
+      const box = ObjCreate(null);
+      box.family = null;
+      docDispatch(link.owner, new CE('join', { __proto__: null, detail: box }));
+      family = box.family;
+    }
+    if (!family) family = makeFamily();
+    const registry = new WeakMap();
+    arrPush(family.registries, registry);
     const api = {
       __proto__: null,
-      __alibi: token,
-      registries: [new WeakMap()],
+      family,
+      registry,
       // Fingerprinting-detector counters (module 14), shared by this instance's realms.
       counters: ObjCreate(null),
       // blob: URL -> the Blob the page made it from, so workers can be wrapped without reading
       // the blob back (some sites' connect-src forbids fetching blob: URLs).
       blobs: ObjCreate(null),
-      // Why something couldn't be covered (read by the site check with the token).
+      // Why something couldn't be covered (read by the site check).
       diag: ObjCreate(null),
       csp: { __proto__: null, blocked: false }, // page policy forbids blob: workers (told by bridge.js)
       workers: 0, // started so far: they keep their clock, so the page must too
+      plain: 0, // workers that had to start without Alibi: they see the real device
       movers: [], // change timezone and language in place, see 'move'
       paused: false, // the counter ignores Alibi's own site check
       sockets: [], // open WebSockets, see closeOnDrop
       dropName: cfg.dropName || (getRandomValues ? randomName() : ''),
       dropChannel: null,
+      held: !!cfg.held, // sites are blocked: new calls must not contact anybody
       lateHosts: [], // what workers closed: they answer a moment later
       deaf: 0, // data: workers: no channel reaches them, so the page can't move without them
+      loose: 0, // workers started while their shield is off: they can't be told about a VPN drop
       can: ObjCreate(null), // what 'move' is able to change here
       /** In a worker: do what the page passes on (close connections, follow the VPN's clock). */
       hear() {
@@ -2348,51 +2380,60 @@
         api.dropChannel = new BC(api.dropName);
         rApply(bcOn, api.dropChannel, [(e) => {
           const d = rApply(msgData, e, []);
-          if (d === 'drop') rApply(bcPost, api.dropChannel, [JSONstringify(closeSockets())]);
+          if (d === 'drop') {
+            rApply(bcPost, api.dropChannel, [JSONstringify(closeSockets())]);
+            // started workers itself that nobody can tell: the page has to know
+            if (api.plain + api.deaf + api.loose) rApply(bcPost, api.dropChannel, ['unreached']);
+          }
           else if (typeof d === 'string' && strSlice(d, 0, 1) === 'm') move(JSONparse(strSlice(d, 1)));
         }]);
       },
-      adopt(list) {
-        for (let i = 0; i < list.length; i++) {
-          let found = false;
-          for (let j = 0; j < api.registries.length; j++) if (api.registries[j] === list[i]) found = true;
-          if (!found) arrPush(api.registries, list[i]);
+      /** Answer the extension over the line it handed us, and other frames of this site over `kin`. */
+      serve(link, G) {
+        if (link.kin) {
+          docAdd(link.kin, 'join', (e) => {
+            const box = getDetail(e);
+            if (box !== null && typeof box === 'object') box.family = family;
+          });
         }
-      },
-      /** Answer Alibi's own side on this realm's document (adding the same listener twice is a no-op). */
-      listen(G) {
-        if (!token || !CE) return;
-        let onAsk = wmGet(asked, G);
-        if (!onAsk) {
-          onAsk = (e) => {
-            const d = getDetail(e);
-            if (typeof d === 'string') {
-              // "<question>|<name of the event to answer with>" from the isolated world
-              const i = strIndexOf(d, '|');
-              const ask = strSlice(d, 0, i);
-              if (ask === 'move') {
-                const to = JSONparse(strSlice(d, i + 1));
-                const ok = move(to);
-                docDispatch(G.document, new CE(to.reply, { detail: JSONstringify(ok) }));
-                return;
-              }
-              if (ask === 'csp') {
-                if (cspBlocksBlob(strSlice(d, i + 1))) api.csp.blocked = true;
-                return;
-              }
-              if (ask === 'pause' || ask === 'resume') api.paused = ask === 'pause';
-              const out = ask === 'drop' ? dropAll() : ask === 'dropped' ? droppedLate() : ask === 'counters' ? api.counters : diag(G);
-              docDispatch(G.document, new CE(strSlice(d, i + 1), { detail: JSONstringify(out) }));
-            } else if (d !== null && typeof d === 'object') d.api = api;
-          };
-          wmSet(asked, G, onAsk);
-        }
-        try {
-          if (G.document) docAdd(G.document, token, onAsk);
-        } catch (_) { /* detached */ }
+        if (!link.line) return;
+        docAdd(link.line, 'ask', (e) => {
+          const d = getDetail(e);
+          const i = strIndexOf(d, '|');
+          const ask = strSlice(d, 0, i);
+          const data = i + 1 < d.length ? JSONparse(strSlice(d, i + 1)) : null;
+          docDispatch(link.line, new CE('answer', { __proto__: null, detail: JSONstringify(answer(ask, data, G)) }));
+        });
+        docAdd(link.line, 'covers', (e) => {
+          let w = null;
+          try {
+            w = rApply(rGOPD(G.HTMLIFrameElement.prototype, 'contentWindow').get, relatedOf(e), []);
+            if (w && wsHas(family.patched, w.Function.prototype)) docDispatch(link.line, new CE('covered'));
+          } catch (_) { /* another kind of frame */ }
+        });
       },
     };
-    const asked = new WeakMap();
+    function answer(ask, data, G) {
+      switch (ask) {
+        case 'state': return bare({ ok: true, by: 'own', site: cfg.site, plain: api.plain, deaf: api.deaf + api.loose });
+        case 'move': return move(data);
+        case 'csp':
+          if (cspBlocksBlob(data)) api.csp.blocked = true;
+          return true;
+        case 'pause': case 'resume':
+          api.paused = ask === 'pause';
+          return true;
+        case 'hold':
+          api.held = !!data;
+          for (let i = 0; i < api.sockets.length; i++) api.sockets[i].hold(api.held);
+          return true;
+        case 'drop': return dropAll();
+        case 'dropped': return droppedLate();
+        case 'counters': return api.counters;
+        case 'diag': return diag(G);
+        default: return null;
+      }
+    }
     function closeSockets() {
       const hosts = [];
       for (let i = 0; i < api.sockets.length; i++) {
@@ -2406,6 +2447,7 @@
         const ch = api.dropChannel || (api.dropChannel = new BC(api.dropName));
         rApply(bcOn, ch, [(e) => {
           const d = rApply(msgData, e, []);
+          if (d === 'unreached') api.loose++;
           if (typeof d !== 'string' || strSlice(d, 0, 1) !== '[') return;
           const list = JSONparse(d);
           for (let i = 0; i < list.length; i++) arrPush(api.lateHosts, list[i]);
@@ -2461,7 +2503,7 @@
       const out = ObjCreate(null);
       out.alibi = true;
       out.workerHooked = false;
-      for (let i = 0; i < api.registries.length; i++) if (wmHas(api.registries[i], W)) out.workerHooked = true;
+      for (let i = 0; i < family.registries.length; i++) if (wmHas(family.registries[i], W)) out.workerHooked = true;
       out.workerSrc = null;
       try {
         if (!out.workerHooked) out.workerSrc = strSlice(rApply(OUR_TOSTRING, W, []), 0, 100);
@@ -2478,43 +2520,79 @@
   // Boot
   // ======================================================================
   const G = self;
-  const start = (raw) => {
+  const start = (raw, link) => {
     const cfg = bare(raw);
-    // sitecfg.js always sets it; the test pages pass a plain config. Frames then share it.
+    // the test pages pass a plain config
     if (cfg.site === undefined) cfg.site = G.location.hostname;
+    if (cfg.seed === undefined) cfg.seed = hashStr(cfg.site);
     const c = ObjCreate(null);
+    c.link = link;
     if (typeof document === 'undefined') c.workerUrl = cfg.workerUrl;
     alibiCore(cfg, G, c);
   };
-  if (BOOT_CFG) {
-    start(BOOT_CFG);
+  /** Ask bridge.js for the private line. If it's already running, its answer is there at once. */
+  const connect = () => {
+    const link = ObjCreate(null);
+    link.line = null;
+    link.kin = null;
+    link.owner = null;
+    link.isPrivate = false;
+    if (typeof document === 'undefined' || !FE) return link;
+    const on = (e) => {
+      const node = relatedOf(e);
+      if (!node) return; // our own question
+      evStopNow(e);
+      link.line = node;
+      docAdd(node, 'kin', (x) => { link.kin = relatedOf(x); });
+      docAdd(node, 'owner', (x) => { link.owner = relatedOf(x); });
+      docAdd(node, 'private', () => { link.isPrivate = true; });
+    };
+    docAdd(document, 'load', on);
+    docDispatch(document, new FE('load')); // no related node: that's the question
+    docRemove(document, 'load', on);
+    return link;
+  };
+  if (typeof BOOT_CFG === 'function') {
+    const begin = (link) => start(BOOT_CFG(link.isPrivate), link);
+    const link = connect();
+    if (link.line || !FE || document.documentElement?.firstChild) return begin(link);
+    // Now and then the browser runs this script before bridge.js. Without the line Alibi couldn't follow
+    // the VPN here, nor know that this is a private window. So wait for it, but no longer than until the
+    // first thing inside <html>, which comes before the page's first script.
+    let begun = false;
+    let watcher = null;
+    const go = () => {
+      if (begun) return;
+      begun = true;
+      docRemove(document, 'load', onReady);
+      watcher.disconnect();
+      begin(connect());
+    };
+    const onReady = (e) => {
+      if (relatedOf(e) !== document) return;
+      evStopNow(e);
+      go();
+    };
+    docAdd(document, 'load', onReady);
+    watcher = new G.MutationObserver(go);
+    watcher.observe(document, { __proto__: null, childList: true, subtree: true });
     return;
   }
-  // Fallback mode: config arrives from bridge.js (ISOLATED world) over DOM events, which the page
-  // can listen to as well. So before any page script has run, both sides agree on a random event
-  // name, and the config is only ever sent under that name. See bridge.js for the other half.
-  if (typeof document === 'undefined' || !getRandomValues) return;
-  const HELLO = 'alibi-bridge-hello';
-  const PAIR = 'alibi-bridge-pair';
-  const rnd = rApply(getRandomValues, cryptoObj, [new Uint32Array(4)]);
-  const channel = 'a' + rnd[0] + '-' + rnd[1] + '-' + rnd[2] + '-' + rnd[3];
-  const onCfg = (e) => {
-    docRemove(document, channel, onCfg);
-    try {
-      const cfg = JSONparse(getDetail(e));
-      if (cfg && cfg.v === 1 && cfg.token) start(cfg);
-    } catch (_) { /* ignore */ }
-  };
-  docAdd(document, channel, onCfg);
-  // The bridge cancels the event to say "got it" (dispatchEvent then returns false).
-  const pair = () => !docDispatch(document, new CE(PAIR, { detail: channel, cancelable: true }));
-  if (!pair()) {
-    // The bridge hasn't run yet: it says hello when it does, still before any page script.
-    const onHello = () => {
-      docRemove(document, HELLO, onHello);
-      pair();
-    };
-    docAdd(document, HELLO, onHello);
+  if (BOOT_CFG) {
+    start(BOOT_CFG, typeof document === 'undefined' ? null : connect());
+    return;
   }
+  // Started by the browser in every frame, but only meant for those user scripts can't reach.
+  if (typeof document === 'undefined' || (G.origin !== 'null' && (/^https?:$/.test(G.location.protocol) || G.location.href.slice(0, 11) === 'about:blank'))) return;
+  const link = connect();
+  if (!link.line) return;
+  let started = false;
+  docAdd(link.line, 'ask', (e) => {
+    const d = getDetail(e);
+    if (started || strSlice(d, 0, 7) !== 'config|') return;
+    started = true;
+    evStopNow(e); // this question is answered; the core listens from now on
+    start(JSONparse(strSlice(d, 7)), link);
+  });
 })(typeof __ALIBI_CFG__ === 'undefined' ? null : __ALIBI_CFG__);
 //# sourceURL=alibi-core.js

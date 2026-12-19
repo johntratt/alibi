@@ -23,30 +23,31 @@ way to read `chrome.storage`. Every "bridge" pattern (ISOLATED script → `Custo
 → MAIN script) is asynchronous, so the first inline `<script>` in `<head>` can read
 real values before the config arrives.
 
-**Decision.** The **primary** path is `chrome.userScripts` (Chrome 120+). The
-background worker builds `"(function(__ALIBI_CFG__){" + inject.js + "})(<json>)"` and
-registers it. The config is a function parameter, so no global is leaked. Since
-Chrome 138 the user has to turn on **"Allow User Scripts"** on the extension's
-details page. When that's off, `chrome.userScripts` is `undefined`. The popup
-detects this and tells the user what to do. The **fallback** path registers
-`inject.js` (MAIN) and `bridge.js` (ISOLATED) with `registerContentScripts` and
-hands over the config by event. It works, but it is racy, and the popup labels it
-"weak mode". Pages can listen to events on their own document, so the event name is
-random: both scripts agree on it at `document_start`, before any page script runs, and
-the bridge answers only that first request. A page can still listen inside its own frames, so what
-the bridge sends holds nothing but values made for that one site (see *What a page gets*).
+**Decision.** `chrome.userScripts` (Chrome 120+) only. `pageScript()` in `lib/sitecfg.js` builds one
+strict script with the config inside, so nothing is asynchronous and no global is leaked. Since Chrome
+138 the user has to turn on **"Allow User Scripts"**. Without it Alibi injects nothing and says "Not
+protected": up to 1.5.0 there was a fallback with content scripts, but a page could run first.
 
 ### What a page gets
 
-Whatever the core holds can be read by a page that tries: a worker can fetch its own source, and
-traps on `Object.prototype` or a replaced `toString` see values passing by. So `sitecfg.js` runs
-first and cuts the settings down to one site: the seed and the token are SHA-256 hashes of the
-install's secrets and the site, only that site's rules are applied, and the real timezone and the
-other sites are left out. The core's own objects have no prototype. The extension reads the tracker
-counter from the isolated world, over an event named after the site's token.
+A page can replace every built-in in its own frame **before** any extension script runs there: poll
+`window[0].document` from a `MessageChannel`, and the new document is reachable between its commit and
+`document_start`. Up to 1.5.0 that was enough to read the seed out of `TextEncoder.encode`. So the code
+that handles the seed uses nothing replaceable: no methods, no iteration, no globals except the unforgeable
+`window` and `location`, and objects without a prototype. After it, only this site's values exist.
 
-In User Scripts mode, sandboxed and `data:` frames (which user scripts can't reach) are served by
-the bridge. It is asynchronous, so a script that runs at once in such a frame sees real values.
+The core and `bridge.js` (isolated world) talk over a text node in no document. The core gets it in
+the `relatedTarget` of one synchronous event at `document_start`; the browser gives each world its own wrapper
+for the same node. A `MessageChannel` port would do too, but answers later. Frames of one site find
+each other through their bridges and share which realms are patched.
+
+The order isn't certain: right after scripts are registered or changed, the browser can run `bridge.js` 17 to 37 ms
+after the core (about 1 in 7 first pages in our test). So the core waits for it, until a `MutationObserver` sees the first
+node inside `<html>`, which is still before the page's first script. Scripts that didn't change aren't registered again.
+
+Sandboxed, `data:` and `srcdoc` frames can't be reached by user scripts. Their core is a content
+script that gets this site's values from the background, so a script that runs at once in such a frame sees real
+values.
 
 ### Frames
 
@@ -75,7 +76,7 @@ After any of these it walks `window[0..length)` and runs `alibiCore` on every
 same-origin child realm **synchronously**, before control goes back to the page. All
 realms patched by one script instance share **one registry** of "native source
 strings". That way the child realm's `toString` reports the parent's hooks as native,
-and the reverse holds too. A secret per-site **token** lets a second instance (the
+and the reverse holds too. A private node handed over by `bridge.js` lets a second instance (the
 child frame's own injected copy) detect an already-patched realm and merge registries
 instead of double-patching. Double-patching would otherwise apply canvas noise twice
 and make the iframe's hash differ from the parent's.

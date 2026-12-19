@@ -1,0 +1,132 @@
+{
+ "browser": "Chromium",
+ "mode": "calls",
+ "result": [
+  {
+   "browser": "Chromium",
+   "phase": "VPN up",
+   "what": "call from before",
+   "result": "not connected",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN up (control)",
+   "what": "ICE restart contacts its server",
+   "result": "8 UDP",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN up (control)",
+   "what": "worker asks again",
+   "result": "1 requests",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN up (control)",
+   "what": "moduleworker asks again",
+   "result": "1 requests",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN up (control)",
+   "what": "sharedworker asks again",
+   "result": "1 requests",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN up (control)",
+   "what": "download is running",
+   "result": "open",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN being checked",
+   "what": "Alibi's state before -> after",
+   "result": "unknown, blocked -> stale, blocked",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN being checked",
+   "what": "ICE restart",
+   "result": "0 UDP, 0 DNS",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN being checked",
+   "what": "worker from before asks again",
+   "result": "0 TCP",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN being checked",
+   "what": "moduleworker from before asks again",
+   "result": "0 TCP",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN being checked",
+   "what": "sharedworker from before asks again",
+   "result": "0 TCP",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN down",
+   "what": "call from before",
+   "result": "closed",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN down",
+   "what": "ICE restart",
+   "result": "InvalidStateError, 0 UDP, 0 DNS",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN down",
+   "what": "new call",
+   "result": "not connected, 0 UDP, 0 DNS",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN down",
+   "what": "download from before",
+   "result": "cut: TypeError, at the server: closed",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN down",
+   "what": "worker from before asks again",
+   "result": "0 TCP",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN down",
+   "what": "moduleworker from before asks again",
+   "result": "0 TCP",
+   "ok": true
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN down",
+   "what": "sharedworker from before asks again",
+   "result": "0 TCP",
+   "ok": true
+  }
+ ]
+}

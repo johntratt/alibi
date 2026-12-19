@@ -1,0 +1,42 @@
+{
+ "browser": "Brave",
+ "mode": "restart",
+ "result": [
+  {
+   "browser": "Brave",
+   "phase": "VPN up (control)",
+   "tried": 132,
+   "answered": 132,
+   "refused": 0,
+   "server saw": 141,
+   "page": "still there"
+  },
+  {
+   "browser": "Brave",
+   "phase": "VPN down",
+   "tried": 132,
+   "answered": 0,
+   "refused": 132,
+   "server saw": 0,
+   "page": "still there"
+  },
+  {
+   "browser": "Brave",
+   "phase": "VPN down, Alibi reloaded",
+   "tried": 39,
+   "answered": 3,
+   "refused": 36,
+   "server saw": 3,
+   "page": "taken away"
+  },
+  {
+   "browser": "Brave",
+   "phase": "afterwards",
+   "tried": 0,
+   "answered": 0,
+   "refused": 0,
+   "server saw": 0,
+   "page": "taken away"
+  }
+ ]
+}

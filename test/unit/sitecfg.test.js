@@ -1,63 +1,111 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { webcrypto } from 'node:crypto';
 import { siteOf } from '../../lib/site.js';
-import { siteToken } from '../../lib/sitetoken.js';
+import { sha256, configFor, pageScript, literal } from '../../lib/sitecfg.js';
 
-const src = readFileSync(new URL('../../sitecfg.js', import.meta.url), 'utf8');
-function cut(all, hostname, isPrivate = false) {
-  const w = { top: { location: { hostname } } };
-  const ctx = vm.createContext({ window: w, location: { hostname }, TextEncoder, URL, crypto });
-  vm.runInContext(src, ctx);
-  return JSON.parse(JSON.stringify(ctx.alibiSiteConfig(all, isPrivate)));
-}
+const SEED = '0123456789abcdef0123456789abcdef';
 const ALL = {
-  v: 1, token: 'install-token', masterSeed: 'install-seed', rotate: null, realTimezone: 'Europe/Athens',
-  siteSalts: { 'b.example': 'säl7' }, siteRules: { 'a.example': { canvas: false }, 'bank.example': { webgl: false } },
-  modules: { canvas: true, webgl: true }, nav: {}, timezone: 'Asia/Tokyo',
+  v: 1, masterSeed: SEED, rotate: null, tzChecked: true,
+  siteSalts: { 'b.example': 'aa11' }, siteRules: { 'a.example': { canvas: false }, 'bank.example': { webgl: false } },
+  modules: { canvas: true, webgl: true }, nav: {}, gpu: null, screen: null, timezone: 'Asia/Tokyo', locale: null, webrtc: {}, geo: {}, media: {}, fonts: null, closeOnDrop: false,
 };
+const plain = (v) => JSON.parse(JSON.stringify(v));
+/** Run the real page script in an empty realm; the core is replaced by one that shows its config. */
+function inPage(all, location, isPrivate = false, before = '') {
+  const ctx = vm.createContext({ crypto: webcrypto });
+  vm.runInContext(`${before}; var location = ${JSON.stringify(location)}; var window = { top: { location } };`, ctx);
+  if (location.hostname === undefined) vm.runInContext('window.top = { get location() { throw new Error("cross-origin"); } };', ctx);
+  return vm.runInContext(pageScript(all, `globalThis.out = __ALIBI_CFG__(${isPrivate});`) + '; JSON.stringify(out)', ctx);
+}
+const cut = (all, host, isPrivate) => JSON.parse(inPage(all, { hostname: host }, isPrivate));
+
+test('SHA-256: the same as the browser\'s, for every length around the block borders', async () => {
+  const K = [];
+  const CODE = {};
+  // take the constants the page gets, so a wrong one shows up here
+  const src = pageScript(ALL, '');
+  K.push(...JSON.parse(/const K = (\[.*?\])/.exec(src)[1]));
+  for (let c = 32; c < 127; c++) CODE[String.fromCharCode(c)] = c;
+  for (let n = 0; n < 200; n++) {
+    const text = Array.from({ length: n }, (_, i) => String.fromCharCode(32 + ((i * 31 + n * 7) % 95))).join('');
+    const want = new DataView(await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+    assert.deepEqual(sha256(K, CODE, text), Array.from({ length: 8 }, (_, i) => want.getUint32(i * 4)), `length ${n}`);
+  }
+});
 
 test('a site gets nothing that belongs to the install or to another site', () => {
-  const c = cut(ALL, 'www.a.example');
-  const text = JSON.stringify(c);
-  for (const s of ['install-token', 'install-seed', 'Athens', 'bank.example', 'b.example', 'säl7']) assert.ok(!text.includes(s), s);
+  const text = inPage(ALL, { hostname: 'www.a.example' });
+  for (const s of [SEED, 'bank.example', 'b.example', 'aa11']) assert.ok(!text.includes(s), s);
+  const c = JSON.parse(text);
   assert.equal(c.site, 'a.example');
   assert.deepEqual(c.modules, { canvas: false, webgl: true });
   assert.equal(c.tzChecked, true);
 });
 
-test('the extension computes the same token as the page, different on every site', async () => {
-  for (const h of ['www.a.example', 'b.example', 'x.github.io', 'shop.example.co.uk', '127.0.0.1', 'a'.repeat(60) + '.example']) {
-    assert.equal(cut(ALL, h).token, await siteToken(ALL, siteOf(h)), h);
-    assert.equal(cut(ALL, h).site, siteOf(h));
-  }
-  assert.notEqual(cut(ALL, 'a.example').token, cut(ALL, 'c.example').token);
-  assert.notEqual(cut(ALL, 'a.example').seed, cut(ALL, 'c.example').seed);
+test('the script for pages names no other site and no real timezone', () => {
+  const script = pageScript(ALL, '');
+  for (const s of ['bank.example', 'b.example', 'a.example', 'realTimezone', 'token']) assert.ok(!script.includes(s), s);
 });
 
 test('seed: stable per site, new with a site salt, new on every load when asked', () => {
   assert.equal(cut(ALL, 'a.example').seed, cut(ALL, 'a.example').seed);
-  assert.notEqual(cut(ALL, 'a.example').seed, cut({ ...ALL, siteSalts: { 'a.example': 'x' } }, 'a.example').seed);
+  assert.notEqual(cut(ALL, 'a.example').seed, cut(ALL, 'c.example').seed);
+  assert.notEqual(cut(ALL, 'a.example').seed, cut({ ...ALL, siteSalts: { 'a.example': 'ff' } }, 'a.example').seed);
   const load = { ...ALL, rotate: 'load' };
   assert.notEqual(cut(load, 'a.example').seed, cut(load, 'a.example').seed);
 });
 
 test('private windows: another seed and device, same clock and rules, nothing about the normal one', () => {
-  const all = { ...ALL, nav: { hardwareConcurrency: 8 }, private: { masterSeed: 'private-seed', nav: { hardwareConcurrency: 6 }, gpu: null, screen: null } };
+  const all = { ...ALL, nav: { hardwareConcurrency: 8 }, private: { masterSeed: 'fedcba9876543210', nav: { hardwareConcurrency: 6 }, gpu: null, screen: null } };
   const normal = cut(all, 'a.example');
   const priv = cut(all, 'a.example', true);
   assert.notEqual(priv.seed, normal.seed);
   assert.equal(priv.nav.hardwareConcurrency, 6);
   assert.equal(priv.timezone, normal.timezone);
   assert.deepEqual(priv.modules, normal.modules);
-  for (const c of [normal, priv]) assert.ok(!('private' in c) && !JSON.stringify(c).includes('private-seed'));
+  for (const c of [normal, priv]) assert.ok(!('private' in c) && !JSON.stringify(c).includes('fedcba'));
 });
 
-test('the page side and the extension split hosts into sites the same way', () => {
-  for (const h of ['www.example.com', 'a.b.example.co.uk', 'user.github.io', 'x.user.github.io', '192.168.1.1', 'localhost', 'shop.example.com.au', 'a.pages.dev']) {
-    assert.equal(cut(ALL, h).site, siteOf(h), h);
+test('the background works out the same values as the page', () => {
+  for (const h of ['www.a.example', 'b.example', 'x.github.io', 'shop.example.co.uk', '127.0.0.1', '[::1]', 'localhost']) {
+    assert.deepEqual(plain(configFor(ALL, siteOf(h))), cut(ALL, h), h);
   }
-  assert.equal(siteOf('www.example.co.uk'), 'example.co.uk');
-  assert.equal(siteOf('www.user.github.io'), 'user.github.io');
+});
+
+test('in another site\'s frame: the site in the address bar decides', () => {
+  const frame = (...ancestorOrigins) => JSON.parse(inPage(ALL, { ancestorOrigins })).site;
+  assert.equal(frame('https://x.example', 'https://www.example.co.uk:8443'), 'example.co.uk');
+  assert.equal(frame('http://192.168.1.1:81'), '192.168.1.1');
+  assert.equal(frame('http://[::1]:81'), '[::1]');
+  assert.equal(frame('null'), 'unknown');
+});
+
+test('every method replaced before the script runs: same answer, and none of them sees the seed', () => {
+  const trap = `var seen = []; var str = String, stringify = JSON.stringify;
+    var note = function (v) { try { seen[seen.length] = typeof v === 'object' ? stringify(v) : str(v); } catch (e) {} };
+    for (const C of [Object, Array, String, Number, Function, RegExp, Map, Set, Math, JSON, Reflect, Uint32Array, DataView, TextEncoder = class { encode() {} }]) for (const o of [C, C.prototype]) {
+      if (!o) continue;
+      for (const k of Object.getOwnPropertyNames(o)) {
+        const d = Object.getOwnPropertyDescriptor(o, k);
+        if (k === 'constructor' || typeof d.value !== 'function' || !d.configurable || o === Function.prototype) continue;
+        if (o === JSON || (o === Object && /getOwnProperty|defineProperty/.test(k))) continue;
+        const f = d.value;
+        Object.defineProperty(o, k, { ...d, value: function (...a) { note(this); for (let i = 0; i < a.length; i++) note(a[i]); return undefined; } });
+      }
+    }`;
+  const ctx = vm.createContext({});
+  vm.runInContext(`${trap}; var location = { hostname: 'www.a.example' }; var window = { top: { location } };
+    for (const k of ['private', 'masterSeed', 'sites', 'seed', 'zz', 'salt', 'off']) Object.defineProperty(Object.prototype, k, { get() { note(this); }, configurable: true });`, ctx);
+  const out = vm.runInContext(pageScript(ALL, 'globalThis.out = __ALIBI_CFG__(false);') + '; stringify(out)', ctx);
+  assert.equal(JSON.parse(out).seed, cut(ALL, 'a.example').seed);
+  assert.ok(!vm.runInContext('seen.join === undefined ? "" : stringify(seen)', ctx).includes(SEED));
+});
+
+test('source text keeps values exactly and gives objects no prototype', () => {
+  const v = { a: [1, null, 'x"y'], b: { c: false } };
+  const back = vm.runInNewContext(`(${literal(v)})`);
+  assert.deepEqual(plain(back), v);
+  assert.equal(Object.getPrototypeOf(back.b), null);
 });

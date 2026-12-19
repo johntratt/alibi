@@ -1,0 +1,275 @@
+{
+ "browser": "chrome.exe",
+ "alibi": "1.6.0 (background as one file)",
+ "vpn": "Free VPN For Chrome - VPN Extension - Windscribe 4.3.2",
+ "date": "2026-12-18",
+ "how": "VPN extension off, so Alibi blocks every page request. A page on this computer's network address sends a request every 2 ms; a server there counts what arrives. Alibi is then reloaded from chrome://extensions, as an update would. Batch 1: runs 1-11, batch 2: runs 12-20 (two browser starts).",
+ "reloads": 20,
+ "reloads with requests through": 20,
+ "requests through per reload": {
+  "median": 26,
+  "p95": 29,
+  "min": 25,
+  "max": 31
+ },
+ "first through, ms after the reload": {
+  "median": 10,
+  "p95": 15,
+  "min": 8,
+  "max": 16
+ },
+ "last through, ms after the reload": {
+  "median": 53,
+  "p95": 63,
+  "min": 50,
+  "max": 64
+ },
+ "new background started, ms after the reload": {
+  "median": 70,
+  "p95": 79,
+  "min": 64,
+  "max": 80
+ },
+ "runs": [
+  {
+   "run": 1,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 26,
+   "first and last of those (ms after the reload)": [
+    9,
+    53
+   ],
+   "new background started": 69,
+   "block rule in again": null
+  },
+  {
+   "run": 2,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 25,
+   "first and last of those (ms after the reload)": [
+    13,
+    52
+   ],
+   "new background started": 69,
+   "block rule in again": null
+  },
+  {
+   "run": 3,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 27,
+   "first and last of those (ms after the reload)": [
+    9,
+    54
+   ],
+   "new background started": 73,
+   "block rule in again": null
+  },
+  {
+   "run": 4,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 26,
+   "first and last of those (ms after the reload)": [
+    9,
+    53
+   ],
+   "new background started": 69,
+   "block rule in again": null
+  },
+  {
+   "run": 5,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 26,
+   "first and last of those (ms after the reload)": [
+    11,
+    52
+   ],
+   "new background started": 66,
+   "block rule in again": null
+  },
+  {
+   "run": 6,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 25,
+   "first and last of those (ms after the reload)": [
+    10,
+    52
+   ],
+   "new background started": 68,
+   "block rule in again": null
+  },
+  {
+   "run": 7,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 25,
+   "first and last of those (ms after the reload)": [
+    8,
+    50
+   ],
+   "new background started": 68,
+   "block rule in again": null
+  },
+  {
+   "run": 8,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 25,
+   "first and last of those (ms after the reload)": [
+    8,
+    50
+   ],
+   "new background started": 65,
+   "block rule in again": null
+  },
+  {
+   "run": 9,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 26,
+   "first and last of those (ms after the reload)": [
+    9,
+    53
+   ],
+   "new background started": 69,
+   "block rule in again": null
+  },
+  {
+   "run": 10,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 25,
+   "first and last of those (ms after the reload)": [
+    9,
+    50
+   ],
+   "new background started": 64,
+   "block rule in again": null
+  },
+  {
+   "run": 11,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 26,
+   "first and last of those (ms after the reload)": [
+    9,
+    53
+   ],
+   "new background started": 72,
+   "block rule in again": null
+  },
+  {
+   "run": 12,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 29,
+   "first and last of those (ms after the reload)": [
+    15,
+    64
+   ],
+   "new background started": 79,
+   "block rule in again": null
+  },
+  {
+   "run": 13,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 26,
+   "first and last of those (ms after the reload)": [
+    10,
+    53
+   ],
+   "new background started": 70,
+   "block rule in again": null
+  },
+  {
+   "run": 14,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 28,
+   "first and last of those (ms after the reload)": [
+    13,
+    58
+   ],
+   "new background started": 74,
+   "block rule in again": null
+  },
+  {
+   "run": 15,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 29,
+   "first and last of those (ms after the reload)": [
+    16,
+    60
+   ],
+   "new background started": 79,
+   "block rule in again": null
+  },
+  {
+   "run": 16,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 29,
+   "first and last of those (ms after the reload)": [
+    15,
+    59
+   ],
+   "new background started": 74,
+   "block rule in again": null
+  },
+  {
+   "run": 17,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 29,
+   "first and last of those (ms after the reload)": [
+    13,
+    59
+   ],
+   "new background started": 74,
+   "block rule in again": null
+  },
+  {
+   "run": 18,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 31,
+   "first and last of those (ms after the reload)": [
+    15,
+    63
+   ],
+   "new background started": 80,
+   "block rule in again": null
+  },
+  {
+   "run": 19,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 28,
+   "first and last of those (ms after the reload)": [
+    15,
+    57
+   ],
+   "new background started": 73,
+   "block rule in again": null
+  },
+  {
+   "run": 20,
+   "blocked before": "blocked",
+   "arrived in the 150 ms before": 0,
+   "arrived after the reload": 29,
+   "first and last of those (ms after the reload)": [
+    14,
+    58
+   ],
+   "new background started": 75,
+   "block rule in again": null
+  }
+ ]
+}

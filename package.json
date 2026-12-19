@@ -4,7 +4,10 @@
   "type": "module",
   "description": "Development scripts for the Alibi browser extension. The extension itself has no dependencies.",
   "scripts": {
+    "bundle": "node tools/bundle.js",
     "check": "bash tools/check.sh",
+    "netlab": "node tools/netlab.js",
+    "netreport": "node tools/netreport.js",
     "geoip": "node tools/update-geoip.js",
     "test": "node --test \"test/unit/*.test.js\"",
     "e2e": "playwright test",

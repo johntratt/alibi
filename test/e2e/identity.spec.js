@@ -249,6 +249,17 @@ test('private windows are somebody else, and somebody new each time', async () =
     expect(first.canvas).not.toBe(normal.canvas);
     expect(second.canvas).not.toBe(normal.canvas);
     expect(second.canvas).not.toBe(first.canvas);
+    // nothing about private windows on disk, and nothing in memory once the last one closed
+    const kept = () => worker.evaluate(async () => {
+      const { privateSeed, injectCfg } = await chrome.storage.session.get(['privateSeed', 'injectCfg']);
+      return { seed: privateSeed, used: injectCfg.private.masterSeed, disk: JSON.stringify(await chrome.storage.local.get()) };
+    });
+    const before = await kept();
+    expect(before.disk).not.toContain(before.seed);
+    expect(before.disk).not.toContain('"private"');
+    await look(true);
+    await expect.poll(async () => (await kept()).seed).not.toBe(before.seed);
+    await expect.poll(async () => (await kept()).used).not.toBe(before.seed);
   } finally {
     if (context) await context.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

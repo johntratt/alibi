@@ -4,24 +4,44 @@
  * Responsibilities
  *  1. Keep user settings, the master seed and the real-browser facts.
  *  2. Discover the VPN exit node (IP / country / timezone) and rebuild when it changes.
- *  3. Build the coherent persona and hand it to the MAIN-world core:
- *       - primary:  chrome.userScripts (config baked into the code string, synchronous)
- *       - fallback: chrome.scripting.registerContentScripts + ISOLATED bridge (racy)
+ *  3. Build the coherent persona and hand it to the MAIN-world core with chrome.userScripts (config
+ *     baked into the code string, synchronous). Without "Allow User Scripts" nothing is injected:
+ *     a page could look before Alibi starts, and the popup must not call that protection.
  *  4. Apply declarativeNetRequest header rules and the WebRTC IP-handling policy,
  *     without ever touching proxy/routing settings owned by a VPN.
  */
 import { buildPersona, fakesDevice, osFromPlatform, gpuArchOf, randomHex } from './lib/personas.js';
 import { lookupExit } from './lib/geo.js';
 import { locateCountry } from './lib/geoip.js';
-import { auditProbe, auditDiag, scoreAudit, auditContext, effectiveAcceptLanguage, summarizeAudit } from './lib/audit.js';
+import { auditProbe, scoreAudit, auditContext, effectiveAcceptLanguage, summarizeAudit } from './lib/audit.js';
 import { siteOf, hostOf } from './lib/site.js';
-import { siteToken } from './lib/sitetoken.js';
-import { connectionState, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS } from './lib/connection.js';
-import { readCounters, mergeCounters, classifyTracking } from './lib/tracking.js';
+import { askFrames, pageStart, tabProtection } from './lib/ask.js';
+import { configFor, pageScript } from './lib/sitecfg.js';
+import { connectionState, isGuarded, DOUBT_ERRORS, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS } from './lib/connection.js';
+import { mergeCounters, classifyTracking } from './lib/tracking.js';
 import { setRule } from './lib/siterules.js';
 import { addedFonts, fontConfig } from './lib/fonts.js';
-import { echoIp, loadGeoDb, locateOffline } from './lib/geo.js';
+import { echoIp, echoOtherFamily, loadGeoDb, locateOffline } from './lib/geo.js';
 import { buildHeaderRules, applyHeaderRules } from './lib/headers.js';
+
+// ---------------- timeline of the background, for the network lab ----------------
+// Times and fixed labels only, never sites or addresses. In session storage, which lives in memory
+// and is gone when the browser closes. tools/netlab.js reads it to line up the background's moves
+// with what the network saw.
+const timeline = [];
+let timelineWrite = null;
+function mark(what) {
+  timeline.push([Date.now(), what]);
+  if (timeline.length > 80) timeline.shift();
+  timelineWrite ??= setTimeout(() => {
+    timelineWrite = null;
+    chrome.storage.session.get('timeline').then(({ timeline: before = [] }) => {
+      const merged = [...before.filter(([t]) => t < timeline[0][0]), ...timeline].slice(-200);
+      return chrome.storage.session.set({ timeline: merged });
+    }).catch(() => {});
+  }, 50);
+}
+mark('background started');
 
 const SCRIPT_ID = 'alibi-core';
 const BRIDGE_ID = 'alibi-bridge';
@@ -34,10 +54,9 @@ const LEGACY_ALARM = 'fps-geo-check';
 const SOURCE_URL = 'alibi-core.js';
 
 export const DEFAULT_SETTINGS = {
-  settingsVersion: 5,
+  settingsVersion: 6,
   enabled: true,
   masterSeed: '',
-  token: '',
   // New identity: 'never' | 'startup' | 'hour' | 'day' | 'load' (per-site parts only, every page load)
   seed: { rotate: 'never' },
   siteSalts: {}, // { site: salt } per-site "new identity" (P10)
@@ -85,7 +104,7 @@ export const DEFAULT_SETTINGS = {
   // toolbar icon: 'off' | 'problems' (badge only when something doesn't match) | 'always'
   autoCheck: { mode: 'off' },
   // Saved with the VPN off (Preferences → Safety). Lets Alibi tell VPN from home.
-  home: { ip: '', countryCode: '', savedAt: 0 },
+  home: { ip: '', ip2: '', countryCode: '', savedAt: 0 }, // ip2: the other address family
   connection: {
     homeMatch: 'country', // 'country' | 'ip' (use ip if your VPN server is in your home country)
     auto: false, // true: only protect while the exit is not home (VPN on), fully native at home
@@ -93,7 +112,13 @@ export const DEFAULT_SETTINGS = {
     onExitChange: 'mark', // open tabs after the exit changed: 'mark' (badge) | 'reload' (background tabs) | 'all'
   },
 };
-const BLOCK_RULE = 3001; // session rule while the VPN is down
+const BLOCK_RULE = 3001; // session rule while the VPN is down or not confirmed
+// Session rules are gone when the browser starts. So a permanent rule holds back pages until
+// Alibi has confirmed the VPN, and this session's rule lets them through.
+const STARTUP_RULE = 3002;
+const CONFIRMED_RULE = 3003;
+const RETRY_ALARM = 'alibi-retry';
+const WATCH_ALARM = 'alibi-watch'; // only starts the background: see stayAwake
 
 // ---------------- storage helpers ----------------
 function deepMerge(base, patch) {
@@ -116,7 +141,7 @@ async function getSettings() {
     throw e;
   }
   const { settings } = await chrome.storage.local.get('settings');
-  if (!settings || !settings.masterSeed || !settings.token) { // storage was cleared meanwhile
+  if (!settings || !settings.masterSeed) { // storage was cleared meanwhile
     settingsReady = prepareSettings();
     return settingsReady;
   }
@@ -148,8 +173,15 @@ async function prepareSettings() {
     s = { ...s, settingsVersion: 5, modules: { ...s.modules, sharedWorkers: true, serviceWorkers: true, audio: true } };
     await chrome.storage.local.set({ settings: s });
   }
-  if (!s.masterSeed || !s.token) {
-    s = { ...s, masterSeed: s.masterSeed || randomHex(16), token: s.token || randomHex(16) };
+  // v6: no more token (pages and the extension talk over an object now, see bridge.js), and the
+  // seed is replaced once: before this version a page could read it.
+  if (settings && (s.settingsVersion || 1) < 6) {
+    const { token, ...rest } = s;
+    s = { ...rest, settingsVersion: 6, masterSeed: '' };
+    await chrome.storage.local.remove('injectCfg');
+  }
+  if (!s.masterSeed) {
+    s = { ...s, masterSeed: randomHex(16) };
     await chrome.storage.local.set({ settings: s });
   }
   return s;
@@ -172,6 +204,10 @@ function updateSettings(change) {
 
 async function getLocal(key) {
   return (await chrome.storage.local.get(key))[key] || null;
+}
+
+async function getSession(key) {
+  return (await chrome.storage.session.get(key))[key] || null;
 }
 
 // ---------------- real-browser facts ----------------
@@ -220,9 +256,7 @@ let coreSourceCache = null;
 async function coreSource() {
   if (!coreSourceCache) {
     const read = async (f) => (await fetch(chrome.runtime.getURL(f))).text();
-    const [siteCfg, core] = await Promise.all([read('sitecfg.js'), read('inject.js')]);
-    // the page's copy of the settings is cut down to its own site before the core starts
-    coreSourceCache = `${siteCfg}\nconst __ALIBI_CFG__ = alibiSiteConfig(__ALIBI_ALL__);\n${core}`;
+    coreSourceCache = await read('inject.js');
   }
   return coreSourceCache;
 }
@@ -270,9 +304,12 @@ async function unregisterAll() {
  * opened in that moment would see the real device.
  */
 async function putScripts(api, get, update, scripts) {
-  const known = new Set((await api[get]()).map((s) => s.id));
+  const known = new Map((await api[get]()).map((s) => [s.id, s]));
   const fresh = scripts.filter((s) => !known.has(s.id));
-  const changed = scripts.filter((s) => known.has(s.id));
+  // Only what really changed: after an update the browser loads the file again, and a page opened
+  // in that moment gets it late.
+  const same = (a, b) => Object.keys(b).every((k) => JSON.stringify(a[k] ?? []) === JSON.stringify(b[k]));
+  const changed = scripts.filter((s) => known.has(s.id) && !same(known.get(s.id), s));
   if (changed.length) await api[update](changed);
   if (fresh.length) await api[get === 'getScripts' ? 'register' : 'registerContentScripts'](fresh);
 }
@@ -280,8 +317,12 @@ const putUserScripts = (scripts) => putScripts(chrome.userScripts, 'getScripts',
 const putContentScripts = (scripts) => putScripts(chrome.scripting, 'getRegisteredContentScripts', 'updateContentScripts', scripts);
 
 async function registerInjection(cfg, settings) {
+  if (!await userScriptsAvailable()) {
+    await unregisterAll();
+    return 'needsUserScripts';
+  }
   const excludeMatches = excludeMatchesFor(settings.excludedSites);
-  await chrome.storage.local.set({ injectCfg: cfg });
+  await chrome.storage.session.set({ injectCfg: cfg }); // in memory only: it holds the private windows' identity
   const common = {
     matches: ['<all_urls>'],
     runAt: 'document_start',
@@ -291,37 +332,26 @@ async function registerInjection(cfg, settings) {
     excludeMatches, // also when empty: an update keeps what it isn't told
   };
 
-  if (await userScriptsAvailable()) {
-    // User scripts can't reach sandboxed and data: frames: serve those through the bridge.
-    // Registered first, because scripts run in that order: the core asks the bridge about private windows.
-    await putContentScripts([
-      { ...common, id: BRIDGE_ID, js: ['frames.js', 'sitecfg.js', 'bridge.js'], world: 'ISOLATED' },
-      { ...common, id: SCRIPT_ID, js: ['inject.js'], world: 'MAIN' },
-    ]).catch((e) => console.warn('sandboxed frames', e)); // the pages themselves are covered
-    const code = `(function(__ALIBI_ALL__){\n${await coreSource()}\n})(${JSON.stringify(cfg)});\n//# sourceURL=${SOURCE_URL}`;
-    const script = {
-      id: SCRIPT_ID,
-      matches: ['<all_urls>'],
-      js: [{ code }],
-      runAt: 'document_start',
-      allFrames: true,
-      world: 'MAIN',
-      excludeMatches,
-    };
-    await putUserScripts([script]);
-    return 'userScripts';
-  }
-
-  // Fallback: static core + async bridge (weak: early inline scripts can win the race).
+  // Registered first, because scripts run in that order: the core asks the bridge for its line.
+  // The second one is for frames user scripts can't reach (sandboxed, data:, srcdoc).
   await putContentScripts([
-    { ...common, id: BRIDGE_ID, js: ['sitecfg.js', 'bridge.js'], world: 'ISOLATED' },
+    { ...common, id: BRIDGE_ID, js: ['bridge.js', 'tie.js'], world: 'ISOLATED' },
     { ...common, id: SCRIPT_ID, js: ['inject.js'], world: 'MAIN' },
   ]);
-  return 'fallback';
+  await putUserScripts([{
+    id: SCRIPT_ID,
+    matches: ['<all_urls>'],
+    js: [{ code: `${pageScript(cfg, await coreSource())}\n//# sourceURL=${SOURCE_URL}` }],
+    runAt: 'document_start',
+    allFrames: true,
+    world: 'MAIN',
+    excludeMatches,
+  }]);
+  return 'userScripts';
 }
 
 // ---------------- WebRTC policy (VPN aware) ----------------
-async function applyWebRtcPolicy(settings) {
+async function applyWebRtcPolicy(settings, blocked = false) {
   const setting = chrome.privacy.network.webRTCIPHandlingPolicy;
   const cur = await setting.get({});
   const control = cur.levelOfControl;
@@ -331,6 +361,7 @@ async function applyWebRtcPolicy(settings) {
     if (settings.vpn.type === 'system') want = 'default_public_interface_only';
     if (settings.vpn.type === 'extension') want = 'disable_non_proxied_udp';
   }
+  if (blocked) want = 'disable_non_proxied_udp'; // the blocking rules don't reach calls
   if (!ours) {
     // A VPN extension (or enterprise policy) owns this setting: respect it.
     return { control, value: cur.value, managedBy: control };
@@ -392,18 +423,16 @@ function makeInjectConfig(settings, persona, geo, real, added = []) {
   }
   return {
     v: 1,
-    token: settings.token,
     masterSeed: settings.masterSeed,
     rotate: settings.seed.rotate === 'load' ? 'load' : null,
     siteSalts: settings.siteSalts || {},
     siteRules: settings.siteRules || {},
-    marker: 'alibi-core',
     modules: { ...m, timezone: m.timezone && !!persona.timezone, intl: m.intl && !!persona.locale },
     nav: persona.nav,
     gpu: persona.gpu,
     screen: persona.screen,
     timezone: persona.timezone,
-    realTimezone: real ? real.timezone : null,
+    tzChecked: !!(real && real.timezone), // buildPersona compared it with the real zone already
     locale: persona.locale,
     webrtc: {
       mode: m.webrtc ? settings.webrtc.jsMode : 'off',
@@ -443,6 +472,13 @@ async function rebuildNow(reason) {
     await unregisterAll();
     await applyHeaderRules([]);
     await applyDropBlock(false).catch(() => {});
+    await applyStartupGuard(false).catch(() => {});
+    await applyNoGuessing(false).catch(() => {});
+    await holdPages(false).catch(() => {});
+    stayAwake(false);
+    tiePages(false);
+    guardedNow = false;
+    await chrome.storage.session.set({ guarded: false });
     status.webrtc = await applyWebRtcPolicy(settings).catch((e) => ({ error: e.message }));
     status.mode = 'disabled';
     await chrome.storage.local.set({ status, persona: null });
@@ -451,17 +487,37 @@ async function rebuildNow(reason) {
   }
 
   // Home / VPN / dropped (P4, P5)
-  const { dropOverride = false } = await chrome.storage.session.get('dropOverride');
-  const conn = connectionState(settings, geo, dropOverride);
+  const conn = await currentConnection(settings, geo);
   status.connection = conn;
-  const justDropped = await applyDropBlock(conn.block).catch((e) => status.errors.push(`block: ${e.message}`));
-  if (justDropped === true) await chrome.storage.session.set({ dropClosed: await closeConnections(settings) });
-  if (conn.block) status.closed = (await chrome.storage.session.get('dropClosed')).dropClosed || [];
+  await applyDropBlock(conn.block).catch((e) => status.errors.push(`block: ${e.message}`));
+  // Asleep, the background needs to start before it hears that the VPN let go of the proxy: with a
+  // real VPN extension one request got out at home in 9 of 20 disconnects then, and in none of 20
+  // while it was running. So it stays running for as long as it guards the VPN.
+  status.keptAwake = conn.block || isGuarded(settings);
+  stayAwake(status.keptAwake);
+  // the popup must not say "protected" while open tabs are still being told
+  const before = await getLocal('status');
+  if (before && before.connection) await chrome.storage.local.set({ status: { ...before, connection: conn } });
+  await holdPages(conn.block).catch((e) => status.errors.push(`hold: ${e.message}`));
+  guardedNow = isGuarded(settings);
+  // for a background that the browser stopped anyway: the first thing it reads after waking
+  if ((await chrome.storage.session.get('guarded')).guarded !== guardedNow) await chrome.storage.session.set({ guarded: guardedNow });
+  tiePages(guardedNow, settings.excludedSites);
+  if (update.problem) status.errors.push(update.problem);
+  updateWhenSafe(isGuarded(settings), conn).catch((e) => console.warn('update', e));
+  await applyNoGuessing(isGuarded(settings)).catch((e) => status.errors.push(`preconnect: ${e.message}`));
+  await applyStartupGuard(isGuarded(settings)).catch((e) => status.errors.push(`startup guard: ${e.message}`));
+  if (!conn.block) await chrome.storage.session.remove('dropClosed');
+  else if (conn.state !== 'unknown') { // a moment of checking is no reason to cut calls and chats
+    let { dropClosed } = await chrome.storage.session.get('dropClosed');
+    if (!dropClosed) await chrome.storage.session.set({ dropClosed: dropClosed = await closeConnections() });
+    status.closed = dropClosed;
+  }
   if (!conn.spoof) {
     // at home (auto mode) or VPN dropped with "pause": fully native, consistent with the real IP
     await unregisterAll();
     await applyHeaderRules([]);
-    status.webrtc = await applyWebRtcPolicy({ ...settings, enabled: false }).catch((e) => ({ error: e.message }));
+    status.webrtc = await applyWebRtcPolicy({ ...settings, enabled: false }, conn.block).catch((e) => ({ error: e.message }));
     status.mode = conn.dropped ? 'dropped' : 'home';
     await chrome.storage.local.set({ status, persona: null });
     await updateBadge(settings, geo, status);
@@ -489,12 +545,13 @@ async function rebuildNow(reason) {
     status.mode = 'error';
   }
   try {
-    await applyHeaderRules(buildHeaderRules(persona, settings));
+    // without the page scripts, changed headers would only contradict what the page says
+    await applyHeaderRules(status.mode === 'userScripts' ? buildHeaderRules(persona, settings) : []);
   } catch (e) {
     status.errors.push(`headers: ${e.message}`);
   }
   try {
-    status.webrtc = await applyWebRtcPolicy(settings);
+    status.webrtc = await applyWebRtcPolicy(settings, conn.block);
   } catch (e) {
     status.errors.push(`webrtc: ${e.message}`);
   }
@@ -507,69 +564,223 @@ async function updateBadge(settings, geo, status) {
   let text = '';
   let color = '#3b82f6';
   const conn = status.connection || {};
+  const errors = status.errors || [];
   if (!settings.enabled) {
     text = 'off';
     color = '#6b7280';
+  } else if (errors.some((e) => /^(block|hold|startup guard):/.test(e))) { // before "DROP", which says that blocking works
+    text = 'err';
+    color = '#ef4444';
   } else if (conn.dropped) {
     text = 'DROP';
     color = '#ef4444';
+  } else if (conn.block) {
+    text = conn.state === 'stale' ? 'VPN?' : '…';
+    color = '#f59e0b';
   } else if (conn.state === 'home' && !conn.spoof) {
     text = 'home';
     color = '#6b7280';
-  } else if (status.mode === 'fallback') {
+  } else if (status.mode === 'needsUserScripts') {
     text = '!';
-    color = '#f59e0b';
-  } else if (status.mode === 'error') {
+    color = '#ef4444';
+  } else if (status.mode === 'error' || errors.length) {
     text = 'err';
     color = '#ef4444';
   } else if (settings.vpn.type !== 'none' && geo && geo.countryCode) {
     text = geo.countryCode;
-    color = geo.stale ? '#f59e0b' : '#16a34a';
+    color = ['vpn', 'home'].includes(conn.state) && !geo.stale ? '#16a34a' : '#f59e0b'; // green only for an exit that was checked
   }
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color });
 }
 
-/** Close the WebSockets open tabs still have from before the drop (new ones are blocked already). Returns their hosts. */
-async function closeConnections(settings) {
-  const tabs = await chrome.tabs.query({});
-  const ask = async (question) => (await Promise.all(tabs.map(async (t) => {
-    const host = hostOf(t.url);
-    if (!host) return [];
-    const frames = await chrome.scripting.executeScript({
-      target: { tabId: t.id, allFrames: true }, world: 'ISOLATED', func: auditDiag, args: [await siteToken(settings, siteOf(host)), question],
-    }).catch(() => []);
-    return frames.flatMap((f) => (Array.isArray(f.result) ? f.result : []));
-  }))).flat();
-  const closed = await ask('drop');
-  await new Promise((r) => { setTimeout(r, 300); }); // workers answer a moment later
-  return [...closed, ...await ask('dropped')];
+/**
+ * While an extension is replaced by a new version, the browser drops its rules for about 50 ms.
+ * It waits with an update while the extension is busy, so be busy as long as sites are blocked.
+ */
+let awake = null;
+function stayAwake(on) {
+  if (on && !awake) awake = setInterval(() => chrome.runtime.getPlatformInfo(), 20_000);
+  if (!on && awake) awake = clearInterval(awake) || null;
+  // If the browser stops the background anyway (an update, memory, a crash), an alarm starts it
+  // again within about 30 seconds instead of at the next event, which may be the VPN dropping.
+  if (on) chrome.alarms.get(WATCH_ALARM).then((a) => a || chrome.alarms.create(WATCH_ALARM, { periodInMinutes: 0.5 })).catch(() => {});
+  else chrome.alarms.clear(WATCH_ALARM).catch(() => {});
 }
 
 /**
- * Block every request made by tabs while the VPN is down (the extension's own lookups go through).
- * True when the block was just switched on.
+ * Lines that open pages hold to this background (tie.js). When the browser stops it, they break, and
+ * the pages start it again at once; the alarm above needs up to 30 seconds.
+ */
+const ties = new Set();
+let tied = false;
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'alibi-tie' || !port.sender || port.sender.id !== chrome.runtime.id) return;
+  if (!ties.size) mark('an open page holds a line');
+  ties.add(port);
+  port.onDisconnect.addListener(() => { void chrome.runtime.lastError; ties.delete(port); });
+  // just started, it may not know yet whether it guards
+  chrome.storage.session.get('guarded').then(({ guarded }) => port.postMessage(!!guarded)).catch(() => {});
+});
+/** Tell the pages whether to wake Alibi. Pages from before (an update, guarding just turned on) get a line too. */
+function tiePages(on, excluded = []) {
+  if (on === tied) return;
+  tied = on;
+  for (const port of ties) try { port.postMessage(on); } catch { /* closed meanwhile */ }
+  if (!on) return;
+  chrome.tabs.query({}).then((tabs) => {
+    for (const t of tabs) {
+      const host = hostOf(t.url);
+      if (host && !excluded.includes(siteOf(host))) chrome.scripting.executeScript({ target: { tabId: t.id }, injectImmediately: true, files: ['tie.js'] }).catch(() => {});
+    }
+  }).catch(() => {});
+}
+
+/**
+ * The browser connects to sites and looks up names ahead of time, before any rule is asked. Off for
+ * as long as Alibi watches over the VPN: the browser remembers it, so it also counts at the next start.
+ */
+async function applyNoGuessing(on) {
+  const guess = chrome.privacy.network.networkPredictionEnabled;
+  const { levelOfControl, value } = await guess.get({});
+  if (on && value && /^control/.test(levelOfControl)) await guess.set({ value: false });
+  if (!on && levelOfControl === 'controlled_by_this_extension') await guess.clear({});
+}
+
+/** Blocking rules can't reach calls (WebRTC): tell the open pages. */
+async function holdPages(on) {
+  const { pagesHeld = false } = await chrome.storage.session.get('pagesHeld');
+  if (on === pagesHeld) return;
+  await chrome.storage.session.set({ pagesHeld: on });
+  const tabs = await chrome.tabs.query({});
+  await Promise.all(tabs.map((t) => (hostOf(t.url) ? askFrames(t.id, 'hold', on).catch(() => {}) : null)));
+}
+
+/** Close the WebSockets open tabs still have from before the drop (new ones are blocked already). Returns their hosts. */
+async function closeConnections() {
+  mark('closing connections');
+  const tabs = await chrome.tabs.query({});
+  const ask = async (question) => (await Promise.all(tabs.map(async (t) => {
+    if (!hostOf(t.url)) return [];
+    return (await askFrames(t.id, question).catch(() => [])).flatMap((r) => (Array.isArray(r) ? r : []));
+  }))).flat();
+  const closed = await ask('drop');
+  await new Promise((r) => { setTimeout(r, 300); }); // workers answer a moment later
+  closed.push(...await ask('dropped'));
+  // Nobody could tell a page without Alibi (too early, or turned off for that site), or a worker Alibi
+  // doesn't reach, and blocking rules don't end calls and open WebSockets. Load the page again: it is blocked then, and comes back with the VPN.
+  await Promise.all(tabs.map(async (t) => {
+    if (!hostOf(t.url) || await pageStart(t.id) === null) return; // blocked already
+    const p = await tabProtection(t.id);
+    if (!p || p.covered < p.frames || p.plain || p.deaf) await chrome.tabs.reload(t.id).then(() => mark('page Alibi couldn\'t tell reloaded'), () => {});
+  }));
+  mark('connections closed');
+  return closed;
+}
+
+// A confirmation names the exit it's about. A rebuild reads the exit first and the confirmation a moment
+// later: with a plain yes, an answer saved in between ("you're at home") passed for a yes to the exit
+// before it, and the block was lifted for about 30 ms.
+const exitKey = (geo) => JSON.stringify([geo.ip, geo.countryCode, !!geo.stale, geo.other && geo.other.ip].map((x) => x ?? null));
+/** Save what a check found, as confirmed. Both at once: a doubt that comes later is also written later, and wins. */
+const saveExit = (geo, more = {}) => Promise.all([
+  chrome.storage.local.set({ geo }),
+  chrome.storage.session.set({ ...more, exitConfirmed: exitKey(geo) }),
+]);
+
+/** The connection state right now, including whether this exit was confirmed since the browser started. */
+async function currentConnection(settings, geo) {
+  const { dropOverride = false, exitConfirmed } = await chrome.storage.session.get(['dropOverride', 'exitConfirmed']);
+  return connectionState(settings, geo && { ...geo, unverified: exitConfirmed !== exitKey(geo) }, dropOverride);
+}
+
+const ALL_TYPES = ['main_frame', 'sub_frame', 'stylesheet', 'script', 'image', 'font', 'object', 'xmlhttprequest',
+  'ping', 'csp_report', 'media', 'websocket', 'webtransport', 'webbundle', 'other'];
+
+/**
+ * The permanent rule for the moment between the browser's start and Alibi's. The browser keeps
+ * requests of other extensions (a VPN) away from these rules.
+ */
+async function applyStartupGuard(on) {
+  const has = (await chrome.declarativeNetRequest.getDynamicRules()).some((r) => r.id === STARTUP_RULE);
+  if (on === has) return;
+  await chrome.declarativeNetRequest.updateDynamicRules({
+    removeRuleIds: [STARTUP_RULE],
+    addRules: on ? [{ id: STARTUP_RULE, priority: 900, action: { type: 'block' }, condition: { urlFilter: '*', resourceTypes: ALL_TYPES, excludedInitiatorDomains: [chrome.runtime.id] } }] : [],
+  });
+}
+
+const DROP_BLOCK = {
+  id: BLOCK_RULE,
+  priority: 1000,
+  action: { type: 'block' },
+  // without resourceTypes a rule skips main_frame, so list every type
+  // and no tab ids: shared and service workers belong to none
+  condition: { urlFilter: '*', resourceTypes: ALL_TYPES, excludedInitiatorDomains: [chrome.runtime.id] },
+};
+
+// While one of these is out, nothing lifts the block. The block of a proxy change goes in at once, but
+// a rebuild that started before it still believes in the VPN and would lift it; the same goes for the
+// block an update needs until the browser has unloaded this version.
+const keeps = new Set();
+function keepBlocked() {
+  const keep = {};
+  keeps.add(keep);
+  return () => keeps.delete(keep);
+}
+
+/**
+ * Block every request while the VPN is down or not confirmed (the extension's own lookups go
+ * through). Pages that were held back load once it's lifted.
  */
 async function applyDropBlock(on) {
   const rules = await chrome.declarativeNetRequest.getSessionRules();
   const has = rules.some((r) => r.id === BLOCK_RULE);
-  if (on === has) return false;
+  const open = rules.some((r) => r.id === CONFIRMED_RULE);
+  if (on === has && open === !on) return;
+  if (!on && keeps.size) return; // asked last, right before: whoever keeps it rebuilds afterwards
   await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [BLOCK_RULE],
-    addRules: on ? [{
-      id: BLOCK_RULE,
-      priority: 1000,
-      action: { type: 'block' },
-      // without resourceTypes a rule skips main_frame, so list every type
-      condition: {
-        urlFilter: '*',
-        excludedTabIds: [chrome.tabs.TAB_ID_NONE],
-        resourceTypes: ['main_frame', 'sub_frame', 'stylesheet', 'script', 'image', 'font', 'object', 'xmlhttprequest',
-          'ping', 'csp_report', 'media', 'websocket', 'webtransport', 'webbundle', 'other'],
-      },
-    }] : [],
+    removeRuleIds: [BLOCK_RULE, CONFIRMED_RULE],
+    addRules: [on ? DROP_BLOCK : { id: CONFIRMED_RULE, priority: 950, action: { type: 'allow' }, condition: { urlFilter: '*', resourceTypes: ALL_TYPES } }],
   });
-  return on;
+  mark(on ? 'block rule in' : 'block rule out');
+  if (on) return;
+  const { heldTabs = [] } = await chrome.storage.session.get('heldTabs');
+  if (!heldTabs.length) return;
+  await chrome.storage.session.remove('heldTabs');
+  for (const id of heldTabs) chrome.tabs.reload(id).catch(() => {});
+}
+
+/** Remember tabs whose page was blocked while the VPN wasn't confirmed, to load them afterwards. */
+async function holdTab(tabId) {
+  const s = await getSettings();
+  if (!isGuarded(s) || !(await currentConnection(s, await getLocal('geo'))).block) return;
+  const { heldTabs = [] } = await chrome.storage.session.get('heldTabs');
+  if (!heldTabs.includes(tabId)) await chrome.storage.session.set({ heldTabs: [...heldTabs, tabId] });
+}
+
+/**
+ * The network changed under us: the last answer is worth nothing until it's confirmed again. With
+ * the VPN expected, sites wait for that (usually well under a second).
+ */
+let doubts = 0; // a lookup that started before the last doubt confirms nothing
+// Lookups can answer out of order. An answer from before a newer one that already came in, or from
+// before the network changed, describes a connection that is gone: it must not undo a newer answer,
+// for example lift the block because it still saw the VPN. A newer lookup always follows a doubt.
+let lookups = 0;
+let newestAnswered = 0;
+const outdated = (seq, started) => seq < newestAnswered || started !== doubts;
+async function doubtExit(why) {
+  for (let asked = -1; asked !== doubts;) { // changed again during the check: its answer is old, start over
+    const s = await getSettings();
+    if (!s.enabled || s.vpn.type === 'none' || s.vpn.provider === 'manual') return;
+    if (isGuarded(s)) {
+      await chrome.storage.session.set({ exitConfirmed: false });
+      await rebuild(`checking the VPN: ${why}`);
+    }
+    asked = doubts;
+    await refreshGeo();
+  }
 }
 
 // ---------------- live re-sync of open tabs (P6) ----------------
@@ -602,28 +813,25 @@ async function reloadIfStale(tabId) {
  * Bring an open tab to the new exit without a reload: clock, language, location and WebRTC address,
  * in its frames and workers too. True when nothing is left that a reload would change.
  */
-async function moveTab(t, settings, cfg) {
+async function moveTab(t, settings, cfg, real) {
   const off = (settings.siteRules || {})[siteOf(hostOf(t.url))] || {}; // shields off here: the real values
   const to = {
-    timezone: (off.timezone !== false && cfg.modules.timezone && cfg.timezone) || cfg.realTimezone,
+    timezone: (off.timezone !== false && cfg.modules.timezone && cfg.timezone) || (real && real.timezone),
     locale: off.intl !== false && cfg.modules.intl ? cfg.locale : null,
     languages: off.navigator !== false && cfg.modules.navigator !== false ? cfg.nav.languages : null,
     exitIp: cfg.webrtc.exitIp,
     geo: cfg.geo,
   };
-  const frames = await chrome.scripting.executeScript({
-    target: { tabId: t.id, allFrames: true }, world: 'ISOLATED', func: auditDiag,
-    args: [await siteToken(settings, siteOf(hostOf(t.url))), 'move', to],
-  });
-  return frames.length > 0 && frames.every((f) => f.result === true);
+  const frames = await askFrames(t.id, 'move', to);
+  return frames.length > 0 && frames.every((r) => r === true);
 }
 
 async function resyncTabs(settings) {
   const { gen = 0, tabGen = {} } = await chrome.storage.session.get(['gen', 'tabGen']);
   const tabs = await chrome.tabs.query({});
-  const [persona, cfg] = await Promise.all([getLocal('persona'), getLocal('injectCfg')]);
+  const [persona, cfg, real] = await Promise.all([getLocal('persona'), getSession('injectCfg'), getLocal('real')]);
   const old = tabs.filter((t) => hostOf(t.url) && (tabGen[t.id] || 0) < gen);
-  const moved = await Promise.all(old.map((t) => (persona && cfg ? moveTab(t, settings, cfg).catch(() => false) : false)));
+  const moved = await Promise.all(old.map((t) => (persona && cfg ? moveTab(t, settings, cfg, real).catch(() => false) : false)));
   const { tabGen: now = {} } = await chrome.storage.session.get('tabGen');
   old.forEach((t, i) => { if (moved[i]) now[t.id] = gen; });
   await chrome.storage.session.set({ tabGen: now });
@@ -649,13 +857,37 @@ async function refreshGeo({ force = false } = {}) {
   const settings = await getSettings();
   if (!force && (!settings.enabled || settings.vpn.type === 'none')) return { changed: false, geo: await getLocal('geo') };
   const prev = await getLocal('geo');
+  const started = doubts;
+  const seq = ++lookups;
+  const look = () => lookupExit(settings.vpn.provider, {
+    zoneChoice: settings.vpn.zoneChoice,
+    onlineFallback: settings.vpn.onlineFallback,
+    manualCountry: settings.vpn.manualCountry,
+  });
+  /** Rebuild when what Alibi has to do about the connection changed, though the exit didn't. */
+  const settle = async (geo, why) => {
+    await rebuildQueue; // one under way may still have the exit from before
+    const was = ((await getLocal('status')) || {}).connection || {};
+    const is = await currentConnection(settings, geo);
+    if (was.state !== is.state || was.block !== is.block || was.leak !== is.leak) await rebuild(why);
+  };
   try {
-    const geo = await lookupExit(settings.vpn.provider, {
-      zoneChoice: settings.vpn.zoneChoice,
-      onlineFallback: settings.vpn.onlineFallback,
-      manualCountry: settings.vpn.manualCountry,
+    const guarded = isGuarded(settings);
+    // one failed request must not cut the user off: try once more before calling it stale
+    const geo = await look().catch(async (e) => {
+      if (!guarded) throw e;
+      await new Promise((r) => { setTimeout(r, 1500); });
+      return look();
     });
-    await chrome.storage.local.set({ geo });
+    if (guarded && geo.provider !== 'manual') geo.other = await echoOtherFamily(geo.ip);
+    if (outdated(seq, started)) {
+      mark('exit lookup answered too late: ignored');
+      return { changed: false, geo: await getLocal('geo'), outdated: true };
+    }
+    newestAnswered = seq;
+    mark('exit lookup answered');
+    await saveExit(geo); // right after the check above
+    await chrome.alarms.clear(RETRY_ALARM);
     const changed =
       !prev || prev.ip !== geo.ip || prev.timezone !== geo.timezone || prev.countryCode !== geo.countryCode || prev.stale;
     if (changed) {
@@ -665,22 +897,28 @@ async function refreshGeo({ force = false } = {}) {
         await bumpGeneration();
         await resyncTabs(settings);
       }
-    }
+    } else await settle(geo, 'connection checked');
     return { changed, geo };
   } catch (e) {
     // VPN reconnecting / offline: keep the last known exit, mark stale (never silently revert
     // to the real timezone mid-session).
+    if (outdated(seq, started)) return { changed: false, geo: await getLocal('geo'), outdated: true, error: e.message };
+    newestAnswered = seq;
     if (prev) {
+      mark('exit lookup failed');
       const geo = { ...prev, stale: true, lastError: e.message };
-      await chrome.storage.local.set({ geo });
+      await saveExit(geo); // looked, and it can't be said: 'stale', not 'unknown'
+      await settle(geo, 'VPN not confirmed');
       await updateBadge(settings, geo, (await getLocal('status')) || {});
+      if (isGuarded(settings)) await chrome.alarms.create(RETRY_ALARM, { delayInMinutes: 0.5 });
       return { changed: false, geo, error: e.message };
     }
+    if (isGuarded(settings)) await chrome.alarms.create(RETRY_ALARM, { delayInMinutes: 0.5 });
     return { changed: false, geo: null, error: e.message };
   }
 }
 
-const freshIdentity = (s) => ({ ...s, masterSeed: randomHex(16), token: randomHex(16), persona: { ...s.persona, salt: randomHex(4) } });
+const freshIdentity = (s) => ({ ...s, masterSeed: randomHex(16), persona: { ...s.persona, salt: randomHex(4) } });
 
 /** New master seed: new GPU pick, core count, canvas pattern and device IDs everywhere. */
 async function newIdentity(reason) {
@@ -701,6 +939,7 @@ async function newSiteIdentity(site) {
     try { origins.add(new URL(t.url).origin); } catch { /* skip */ }
   }
   // cookies are removed for the whole registrable domain; storage per listed origin
+  if (!chrome.browsingData) throw new Error('Alibi needs your permission to clear this site’s cookies');
   await chrome.browsingData.remove({ origins: [...origins] }, {
     cookies: true, localStorage: true, indexedDB: true, cacheStorage: true, serviceWorkers: true, fileSystems: true, cache: true,
   });
@@ -736,6 +975,178 @@ async function scheduleAlarm() {
   }
 }
 
+// ---------------- pages that were faster than Alibi ----------------
+/**
+ * A link or start page that opens the browser can be requested before the browser has loaded any
+ * extension, whatever rules that extension has stored. Nothing can take that request back. So find
+ * such pages, load them again behind the protection, and tell the user.
+ */
+async function catchEarlyPages(updated = false) {
+  const since = updated ? performance.timeOrigin - 3000 : 0;
+  const ready = Date.now(); // the stored rules stand by now
+  const s = await getSettings();
+  if (!s.enabled) return;
+  const guarded = !updated && isGuarded(s); // through an update the blocking rules stay
+  const done = new Set();
+  const found = [];
+  const look = async (t) => {
+    const host = hostOf(t.url);
+    if (!host || done.has(t.id) || s.excludedSites.includes(siteOf(host))) return;
+    const began = await pageStart(t.id);
+    if (began === null || (began && began < since)) return;
+    const bare = ((await getLocal('status')) || {}).mode === 'userScripts' && !((await tabProtection(t.id)) || {}).page;
+    const exposed = guarded && began < ready;
+    if (done.has(t.id) || (!bare && !exposed)) return;
+    done.add(t.id);
+    found.push(host);
+    await chrome.storage.session.set({ early: { at: Date.now(), exposed: guarded, hosts: [...new Set(found)] } });
+    await chrome.tabs.reload(t.id).catch(() => {});
+  };
+  for (const wait of [0, 400, 1200, 3000, 5000]) { // an answer may still be on its way
+    await new Promise((r) => { setTimeout(r, wait); });
+    await Promise.all((await chrome.tabs.query({})).map(look));
+  }
+}
+
+// ---------------- updates ----------------
+// While the browser replaces one version of Alibi with the next, neither one's rules are in force:
+// with the VPN down, requests went out at home 15 to 50 ms after the switch began, in 7 of 10 tries.
+// The browser keeps an update waiting while the background runs, and it runs while it guards the
+// VPN. So Alibi installs it itself, at a moment when that gap can't let anything out at home: the
+// VPN confirmed, or nothing to guard. Otherwise it waits (at the latest for the next browser start).
+// ---- updates: installed only at a safe moment, and never without the block in place ----
+//
+// The state lives in session storage, so a background the browser stopped and started again keeps
+// its count and its next attempt; a browser restart clears it (the browser installs a waiting update
+// when it starts, before Alibi runs, with the start-up guard 3002 in place).
+//   ready     an update is waiting
+//   attempts  attempts for this version: those that couldn't set the block, and the one that installs it
+//   nextAt    no attempt before this time (backoff after a failure)
+//   gaveUp    the attempts ran out: no automatic attempts until the browser restarts
+const UPDATE_ALARM = 'alibi-update-retry'; // one name: there is never more than one retry timer
+const UPDATE_BACKOFF_MIN = [1, 2, 4, 8]; // minutes to wait after failure 1, 2, 3, 4
+const UPDATE_MAX_ATTEMPTS = UPDATE_BACKOFF_MIN.length + 1; // 5 attempts, about 15 minutes
+let update = { ready: false, version: null, attempts: 0, nextAt: 0, gaveUp: false, problem: null };
+let updating = false; // an attempt is under way: no second one starts beside it
+const updateLoaded = chrome.storage.session.get('update').then(({ update: u }) => { if (u) update = { ...update, ...u }; }).catch(() => {});
+// alarms outlive a browser restart, the state doesn't: a timer without a waiting update goes
+updateLoaded.then(() => { if (!update.ready) chrome.alarms.clear(UPDATE_ALARM).catch(() => {}); });
+const saveUpdate = () => chrome.storage.session.set({ update }).catch((e) => console.warn('update state', e));
+
+/**
+ * Install a waiting update, if this is a safe moment: nothing to guard, or the VPN confirmed.
+ *
+ * While guarding, the block has to be in before the browser replaces Alibi. Session rules outlive
+ * that, so the new version starts blocked; without it the allow-rule of the confirmed VPN would
+ * outrank the start-up guard until the new version's first rebuild (69-90 ms after the reload began,
+ * measured), and a VPN dropping right then would not be blocked.
+ *
+ * If the block can't be set, or isn't there when read back, Alibi does NOT reload. It keeps running,
+ * puts its rules back as the connection needs them (directly, not through a rebuild, so a failure
+ * can't start another attempt), says so in the popup, and doesn't try again for 1, 2, 4 and then 8
+ * minutes. After 5 failed attempts it stops trying until the browser restarts. A VPN that drops
+ * while the block goes in is no failure: the update goes back to waiting.
+ * Resolves to whether it reloaded.
+ */
+async function updateWhenSafe(guarded, conn) {
+  await updateLoaded;
+  if (!update.ready || update.gaveUp || updating || Date.now() < update.nextAt) return false;
+  if (guarded && !confirmed(conn)) return false;
+  updating = true;
+  const before = doubts;
+  const release = guarded ? keepBlocked() : () => {};
+  mark(`installing the update now (attempt ${update.attempts + 1})`);
+  try {
+    if (guarded) {
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [BLOCK_RULE, CONFIRMED_RULE], addRules: [DROP_BLOCK] });
+      // The VPN may have dropped meanwhile. The block doesn't cover the gap while the browser swaps
+      // the versions, so then this is no longer a safe moment.
+      const now = await connectionNow();
+      const ids = (await chrome.declarativeNetRequest.getSessionRules()).map((r) => r.id);
+      if (!ids.includes(BLOCK_RULE) || ids.includes(CONFIRMED_RULE)) throw new Error(`the block isn't in after setting it (rules: ${ids.join(', ') || 'none'})`);
+      if (doubts !== before || !confirmed(now)) {
+        release();
+        mark('update: the VPN changed meanwhile, waiting again');
+        await restoreRules();
+        await chrome.alarms.create(UPDATE_ALARM, { delayInMinutes: 1 }).catch(() => {}); // in case nothing else asks again
+        updating = false;
+        return false;
+      }
+      mark('block rule in (before the update)');
+    }
+  } catch (e) {
+    release();
+    update.attempts++;
+    try { await updateFailed(e); } finally { updating = false; } // a fault in there must not stop all later attempts
+    return false;
+  }
+  // Nothing is waited for between the check above and the reload, and nothing lifts the block until
+  // the browser has unloaded this version.
+  // `updating` stays set: another rebuild can run before that, and must not reload again.
+  update = { ...update, attempts: update.attempts + 1, nextAt: Date.now() + 60_000, problem: null };
+  let refused = null;
+  try { chrome.runtime.reload(); } catch (e) { refused = e; }
+  // A reload clears both of these. If the browser doesn't do it, the update is still waiting, also for
+  // a background that was stopped and started again meanwhile.
+  saveUpdate();
+  chrome.alarms.create(UPDATE_ALARM, { when: update.nextAt }).catch(() => {});
+  setTimeout(async () => { // still here: the browser didn't do it
+    release();
+    try { await updateFailed(refused || new Error('no restart within 10 s'), 'the browser did not restart Alibi'); } finally { updating = false; }
+    await rebuild('the update did not start');
+  }, refused ? 0 : 10_000);
+  return !refused;
+}
+const confirmed = (conn) => !!conn && conn.state === 'vpn' && !conn.block && !conn.leak;
+const connectionNow = async () => currentConnection(await getSettings(), await getLocal('geo'));
+/** The rules as the connection needs them, without a rebuild. If it can't be told: blocked. */
+async function restoreRules() {
+  const conn = await connectionNow().catch(() => null);
+  await applyDropBlock(conn ? conn.block : true).catch((x) => console.warn('rules after an update attempt', x));
+}
+
+async function updateFailed(e, what = 'the block could not be set first') {
+  console.warn('update', e);
+  const failed = update.attempts;
+  if (failed >= UPDATE_MAX_ATTEMPTS) {
+    update.gaveUp = true;
+    update.problem = `update not installed: ${what} (${e.message}). Tried ${failed} times; it installs when the browser restarts`;
+    await chrome.alarms.clear(UPDATE_ALARM).catch(() => {});
+    mark(`update: gave up after ${failed} attempts`);
+  } else {
+    const wait = UPDATE_BACKOFF_MIN[failed - 1];
+    update.nextAt = Date.now() + wait * 60_000;
+    update.problem = `update postponed: ${what} (${e.message}). Attempt ${failed} of ${UPDATE_MAX_ATTEMPTS}; next in ${wait} min`;
+    await chrome.alarms.create(UPDATE_ALARM, { when: update.nextAt }).catch(() => {});
+    mark(`update postponed: ${what} (attempt ${failed}, next in ${wait} min)`);
+  }
+  await saveUpdate();
+  // The swap may have half happened. Put the rules back as the connection needs them, without a
+  // rebuild: a rebuild would come back here. If even that fails, whatever is in place stays; the
+  // dynamic guard 3002 (block) is under it either way while guarding.
+  await restoreRules();
+  // in line with the rebuilds, which write the same status (one may be running right now)
+  const problem = update.problem;
+  rebuildQueue = rebuildQueue.then(async () => {
+    const status = (await getLocal('status')) || {};
+    status.errors = [...(status.errors || []).filter((x) => !/^update (postponed|not installed)/.test(x)), problem];
+    await chrome.storage.local.set({ status });
+  }).catch((x) => console.warn('update status', x));
+}
+
+/** The browser says an update is ready. A version that already used up its attempts doesn't get new ones. */
+async function onUpdateAvailable(details = {}) {
+  await updateLoaded;
+  const version = details.version || null;
+  if (update.gaveUp && update.version === version) { mark('update available again: still waiting for a browser restart'); return; }
+  if (update.version !== version) update = { ...update, version, attempts: 0, nextAt: 0, gaveUp: false, problem: null };
+  update.ready = true;
+  await saveUpdate();
+  mark('update waiting for a safe moment');
+  await rebuild('update available');
+}
+chrome.runtime.onUpdateAvailable.addListener((d) => { onUpdateAvailable(d).catch((e) => console.warn('update', e)); });
+
 // ---------------- lifecycle ----------------
 chrome.runtime.onInstalled.addListener(async (details) => {
   if (details.reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') }).catch(() => {});
@@ -744,15 +1155,21 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   await scheduleAlarm();
   await refreshGeo();
   await rebuild('installed');
+  // an update takes the page scripts away for a moment
+  if (details.reason === 'update') await catchEarlyPages(true);
 });
 
 chrome.runtime.onStartup.addListener(async () => {
   const s = await getSettings();
+  const early = () => catchEarlyPages().catch((e) => console.warn('early pages', e));
+  if (isGuarded(s)) early(); // the block from last time already holds: don't wait for anything
   if (s.seed.rotate === 'startup') await updateSettings(freshIdentity);
   await detectReal();
+  await rebuild('startup'); // right away: private windows must not start as who they were last time
+  if (!isGuarded(s)) early();
   await scheduleAlarm();
   await refreshGeo();
-  await rebuild('startup');
+  await rebuild('startup, VPN checked');
 });
 
 // Every private session starts as somebody new.
@@ -767,14 +1184,18 @@ chrome.windows.onRemoved.addListener(async () => {
 });
 
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === ALARM) refreshGeo();
+  if (a.name === ALARM || a.name === RETRY_ALARM) refreshGeo();
   if (a.name === ROTATE_ALARM) newIdentity('scheduled rotation');
+  if (a.name === UPDATE_ALARM) rebuild('update: time to try again');
 });
 
-chrome.privacy.network.webRTCIPHandlingPolicy.onChange.addListener(async (details) => {
-  const status = (await getLocal('status')) || {};
-  status.webrtc = { control: details.levelOfControl, value: details.value };
-  await chrome.storage.local.set({ status });
+chrome.privacy.network.webRTCIPHandlingPolicy.onChange.addListener((details) => {
+  // in line with the rebuilds: they write the same status
+  rebuildQueue = rebuildQueue.then(async () => {
+    const status = (await getLocal('status')) || {};
+    status.webrtc = { control: details.levelOfControl, value: details.value };
+    await chrome.storage.local.set({ status });
+  }).catch(() => {});
 });
 
 // ---------------- faster exit-change detection (P4, P6) ----------------
@@ -792,8 +1213,16 @@ function recheckSoon(why) {
     if (s.enabled && s.vpn.type !== 'none') refreshGeo().catch((e) => console.warn('recheck', why, e));
   }, wait);
 }
+let doubting = null;
+const doubtNow = (why) => { doubts++; doubting = doubting || doubtExit(why).catch((e) => console.warn('doubt', e)).finally(() => { doubting = null; }); };
 chrome.webRequest.onErrorOccurred.addListener((d) => {
-  if (d.tabId >= 0 && ROUTE_ERRORS.includes(d.error)) recheckSoon(d.error);
+  if (d.tabId < 0) { // no tab: only Alibi's own exit check says something about its answer
+    if (d.error === 'net::ERR_NETWORK_CHANGED' && d.initiator === `chrome-extension://${chrome.runtime.id}`) doubtNow(d.error);
+    return;
+  }
+  if (d.error === 'net::ERR_BLOCKED_BY_CLIENT' && d.type === 'main_frame') holdTab(d.tabId).catch(() => {});
+  else if (DOUBT_ERRORS.includes(d.error)) doubtNow(d.error);
+  else if (ROUTE_ERRORS.includes(d.error)) recheckSoon(d.error);
 }, { urls: ['<all_urls>'] });
 if (self.navigator && navigator.connection) navigator.connection.addEventListener('change', () => recheckSoon('connection change'));
 
@@ -802,23 +1231,76 @@ if (self.navigator && navigator.connection) navigator.connection.addEventListene
 // then once more in case the new server was still connecting.
 // The last value seen is kept in session storage: the background sleeps after ~30 s idle and
 // forgets its variables, and the change that wakes it must still count as a change.
+//
+// The browser uses the new proxy before this event arrives, so every step before the block counts:
+// a real VPN extension let one request out at home in 3 of 8 disconnects (75-132 ms) while the
+// block went through storage and the rebuild queue. When this worker already knows the VPN is
+// guarded, the block rule goes in first, in the same task as the event.
 let proxyQueue = Promise.resolve();
 let proxyTimers = [];
+let guardedNow = false; // set by every rebuild; false after the worker wakes, then the usual path
+let proxySeen; // the last key in this worker's life
 function onProxyChange(details) {
-  proxyQueue = proxyQueue.then(() => handleProxyChange(details)).catch((e) => console.warn('proxy change', e));
-}
-async function handleProxyChange(details) {
   const key = proxyKey(details);
-  const { proxyKey: last } = await chrome.storage.session.get('proxyKey');
-  if (key === last) return;
-  await chrome.storage.session.set({ proxyKey: key });
-  if (last === undefined) return; // first reading since the browser started: nothing changed
-  const s = await getSettings();
-  if (!exitCheckDue(s, null, Date.now())) return; // VPN mode off or exit picked by hand
+  const fast = guardedNow && proxySeen !== undefined && key !== proxySeen;
+  proxySeen = key;
+  mark(fast ? 'proxy change: blocking first' : guardedNow ? 'proxy change: first reading' : 'proxy change: not known to be guarded yet');
+  let release = null;
+  if (fast) {
+    doubts++; // an exit check under way saw the old proxy
+    release = keepBlocked();
+  }
+  if (fast) chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [BLOCK_RULE, CONFIRMED_RULE], addRules: [DROP_BLOCK] }).then(() => mark('block rule in (fast)'), (e) => console.warn('fast block', e));
+  proxyQueue = proxyQueue.then(() => handleProxyChange(details, release));
+}
+/** `release`: lets go of the block that went in with the event, null when there was none. */
+async function handleProxyChange(details, release) {
+  const key = proxyKey(details);
+  // nothing to check after all: a rebuild sets the rules right again, and an exit check follows in
+  // place of one that was declared old
+  const undo = async () => {
+    if (!release) return;
+    release();
+    release = null;
+    await rebuild('proxy change: nothing to check');
+    refreshGeo().catch((e) => console.warn('proxy recheck', e));
+  };
+  try {
+    const { proxyKey: last, guarded } = await chrome.storage.session.get(['proxyKey', 'guarded']);
+    // woken by this change: block on the first thing read, before settings and the rebuild queue
+    if (!release && guarded && last !== undefined && key !== last) {
+      doubts++;
+      release = keepBlocked();
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [BLOCK_RULE, CONFIRMED_RULE], addRules: [DROP_BLOCK] })
+        .then(() => mark('block rule in (after waking)'), (e) => console.warn('block after waking', e));
+    }
+    if (key === last) return await undo();
+    await chrome.storage.session.set({ proxyKey: key });
+    if (last === undefined) return await undo(); // first reading since the browser started: nothing changed
+    const s = await getSettings();
+    if (!exitCheckDue(s, null, Date.now())) return await undo(); // VPN mode off or exit picked by hand
+    doubts++;
+    if (isGuarded(s)) { // hold pages back while the VPN extension switches
+      await chrome.storage.session.set({ exitConfirmed: false });
+      await rebuild('checking the VPN: proxy change');
+    } else await undo();
+  } catch (e) {
+    console.warn('proxy change', e);
+  } finally {
+    if (release) release(); // from here the rules follow what is known: not confirmed
+  }
   for (const t of proxyTimers) clearTimeout(t);
   proxyTimers = PROXY_RECHECK_DELAYS_MS.map((ms) =>
     setTimeout(() => refreshGeo().catch((e) => console.warn('proxy recheck', e)), ms));
 }
+// Started again after the browser stopped it: whatever woke it, carry on guarding at once (fast
+// block, staying awake) instead of waiting for the next rebuild. The usual path checks the rest.
+chrome.storage.session.get('guarded').then(({ guarded }) => {
+  if (!guarded) return;
+  guardedNow = true;
+  stayAwake(true);
+  mark('guarding again after starting');
+}).catch(() => {});
 if (chrome.proxy && chrome.proxy.settings) {
   chrome.proxy.settings.get({}, (d) => onProxyChange(d));
   chrome.proxy.settings.onChange.addListener(onProxyChange);
@@ -886,11 +1368,11 @@ async function trackTab(tabId, url) {
   if (!settings.enabled || !settings.modules.detect || settings.tracking.badge === false) return;
   let frames;
   try {
-    frames = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: 'ISOLATED', func: readCounters, args: [await siteToken(settings, siteOf(hostOf(url)))] });
+    frames = await askFrames(tabId, 'counters');
   } catch {
     return;
   }
-  const r = classifyTracking(mergeCounters(frames.map((f) => f.result)));
+  const r = classifyTracking(mergeCounters(frames));
   if (!r.count || problemTabs.has(tabId)) return;
   const site = siteOf(hostOf(url));
   try {
@@ -940,8 +1422,8 @@ async function handle(msg) {
       const [settings, real, geo, persona, status, usAvail] = await Promise.all([
         getSettings(), getLocal('real'), getLocal('geo'), getLocal('persona'), getLocal('status'), userScriptsAvailable(),
       ]);
-      const { privatePersona, addedFonts: extras } = await chrome.storage.session.get(['privatePersona', 'addedFonts']);
-      return { addedFonts: extras, settings, real, geo, persona, status, userScriptsAvailable: usAvail, privatePersona };
+      const { privatePersona, addedFonts: extras, early } = await chrome.storage.session.get(['privatePersona', 'addedFonts', 'early']);
+      return { early, addedFonts: extras, settings, real, geo, persona, status, userScriptsAvailable: usAvail, privatePersona };
     }
     case 'saveSettings': {
       let prev;
@@ -974,9 +1456,13 @@ async function handle(msg) {
     case 'sync': {
       const [status, avail] = await Promise.all([getLocal('status'), userScriptsAvailable()]);
       const s = await getSettings();
-      const want = !s.enabled ? 'disabled' : avail ? 'userScripts' : 'fallback';
+      const want = !s.enabled ? 'disabled' : avail ? 'userScripts' : 'needsUserScripts';
       const atHome = status && (status.mode === 'home' || status.mode === 'dropped');
-      if (!status || (status.mode !== want && !(atHome && want !== 'disabled'))) {
+      const was = (status && status.connection) || {};
+      const is = await currentConnection(s, await getLocal('geo')); // an old answer may have expired meanwhile
+      const moved = s.enabled && (was.state !== is.state || was.block !== is.block);
+      if (moved && is.block) refreshGeo().catch(() => {});
+      if (moved || !status || (status.mode !== want && !(atHome && want !== 'disabled'))) {
         await rebuild('sync');
         return { rebuilt: true };
       }
@@ -1022,14 +1508,14 @@ async function handle(msg) {
     }
     case 'restoreSettings': {
       // already checked against the current settings by lib/backup.js (readBackup)
-      const s = await updateSettings((prev) => ({ ...msg.settings, token: prev.token, settingsVersion: prev.settingsVersion }));
+      const s = await updateSettings((prev) => ({ ...msg.settings, settingsVersion: prev.settingsVersion }));
       await scheduleAlarm().catch(() => {});
       await scheduleRotation().catch(() => {});
       refreshGeo({ force: s.enabled }).catch(() => {});
       return rebuild('settings imported');
     }
     case 'resetSettings': {
-      await updateSettings((prev) => ({ ...structuredClone(DEFAULT_SETTINGS), token: prev.token, masterSeed: prev.masterSeed,
+      await updateSettings((prev) => ({ ...structuredClone(DEFAULT_SETTINGS), masterSeed: prev.masterSeed,
         persona: { ...DEFAULT_SETTINGS.persona, salt: prev.persona.salt }, siteSalts: prev.siteSalts, home: prev.home, settingsVersion: DEFAULT_SETTINGS.settingsVersion }));
       await scheduleAlarm().catch(() => {});
       await scheduleRotation().catch(() => {});
@@ -1056,10 +1542,10 @@ async function handle(msg) {
       // Run with the VPN off: the IP the echo sees now is the home connection.
       const echo = await echoIp();
       const place = locateOffline(await loadGeoDb(), echo.ip, { loc: echo.loc });
-      const home = { ip: echo.ip, countryCode: (place && place.countryCode) || echo.loc || '', savedAt: Date.now() };
+      const other = await echoOtherFamily(echo.ip);
+      const home = { ip: echo.ip, ip2: other ? other.ip : '', countryCode: (place && place.countryCode) || echo.loc || '', savedAt: Date.now() };
       await updateSettings((s) => ({ ...s, home }));
-      await chrome.storage.session.set({ dropOverride: true }); // VPN is off on purpose right now
-      await chrome.storage.local.set({ geo: { ...(place || {}), ip: echo.ip, checkedAt: Date.now(), stale: false } });
+      await saveExit({ ...(place || {}), ip: echo.ip, checkedAt: Date.now(), stale: false }, { dropOverride: true }); // VPN is off on purpose right now
       await rebuild('home saved');
       return home;
     }
@@ -1079,8 +1565,8 @@ async function handle(msg) {
 }
 
 // Every service-worker wake-up: re-check the injection mode. Flipping "Allow User Scripts"
-// fires no event, so without this the extension stays in weak (fallback) mode until the
-// popup is opened or the browser restarts.
+// fires no event, so without this Alibi would stay off until the popup is opened or the browser
+// restarts.
 handle({ type: 'sync' }).catch((e) => console.warn('sync on wake', e));
 
 // ---------------- page security policies ----------------
@@ -1097,12 +1583,29 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 // For the service-worker console and the end-to-end tests (test/e2e). Pages can't reach it.
-globalThis.alibi = { handle, rebuild, refreshGeo, getSettings, resyncTabs, auditDiag, readCounters, siteToken };
+globalThis.alibi = { handle, rebuild, refreshGeo, getSettings, resyncTabs, askFrames, tabProtection, catchEarlyPages, onUpdateAvailable, doubtNow };
+
+// Content scripts could read local storage by default, and with it the seed: a broken-into page
+// process can do whatever a content script can.
+chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch((e) => console.warn('storage access', e));
+
+/** The values for a frame user scripts can't reach. Which site it gets is the browser's word, not the frame's. */
+async function frameConfig(sender) {
+  const [status, cfg] = await Promise.all([getLocal('status'), getSession('injectCfg')]);
+  if (!cfg || !status || status.mode !== 'userScripts') return null;
+  const site = siteOf(hostOf(sender.tab.url)) || 'unknown';
+  const own = await configFor(cfg, site, sender.tab.incognito);
+  return { ...own, held: !!status.connection?.block };
+}
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id === chrome.runtime.id && sender.tab && msg && msg.type === 'csp') {
     sendResponse({ ok: true, result: policies.get(`${sender.tab.id}/${sender.frameId}`) || [] });
     return false;
+  }
+  if (sender.id === chrome.runtime.id && sender.tab && msg && msg.type === 'frameConfig') {
+    frameConfig(sender).then((result) => sendResponse({ ok: true, result }), () => sendResponse({ ok: false }));
+    return true;
   }
   // everything else: the popup and Alibi's own pages only; never content scripts on websites
   const own = (sender.url || '').startsWith(chrome.runtime.getURL(''));

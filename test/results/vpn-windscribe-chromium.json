@@ -1,0 +1,86 @@
+{
+ "browser": "chromium",
+ "mode": "vpn",
+ "vpn": "Windscribe browser extension 4.3.2, real servers",
+ "date": "2026-12-17/18",
+ "method": "A page asked https://www.cloudflare.com/cdn-cgi/trace ten times a second which address it sees, while the extension was connected, switched and disconnected. Addresses are kept only as home / VPN n.",
+ "result": {
+  "control: Alibi blocking off": {
+   "disconnects": 3,
+   "home seen": "every time, until reconnecting"
+  },
+  "old reaction (block after storage and the rebuild queue)": {
+   "disconnects": 28,
+   "with one request out at home": 7,
+   "requests sent after the switch-off (ms)": [
+    24,
+    18,
+    14,
+    29
+   ],
+   "first refused request after the switch-off (ms)": [
+    32,
+    43,
+    48,
+    60,
+    62,
+    65,
+    66,
+    76,
+    81,
+    85,
+    88,
+    90,
+    91,
+    93,
+    95,
+    107,
+    115,
+    120,
+    123,
+    129
+   ],
+   "note": "8 rounds with switching (3 leaked, 75-132 ms first to last) + 20 without"
+  },
+  "fast block (rule first, in the event task)": {
+   "disconnects": 32,
+   "with one request out at home": 2,
+   "requests sent after the switch-off (ms)": [
+    25,
+    3
+   ],
+   "first refused request after the switch-off (ms)": [
+    8,
+    22,
+    23,
+    31,
+    44,
+    48,
+    54,
+    58,
+    61,
+    62,
+    65,
+    77,
+    77,
+    81,
+    89,
+    92,
+    92,
+    92,
+    94,
+    101
+   ],
+   "note": "12 rounds with switching (1 leaked) + 20 without; first refused times are of the 20"
+  },
+  "switching location": {
+   "switches": 20,
+   "home seen": 0
+  },
+  "Alibi reloaded while disconnected": {
+   "reloads": 1,
+   "with one request out at home": 1,
+   "note": "the known gap while the browser replaces an extension"
+  }
+ }
+}

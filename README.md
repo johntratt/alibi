@@ -23,13 +23,22 @@
   <a href="https://github.com/johntratt/alibi/releases"><img src="https://img.shields.io/github/downloads/johntratt/alibi/total?color=555" alt="Downloads" /></a>
 </p>
 
-<p align="center">
-  <img src="docs/popup-main.jpg" width="260" alt="Alibi popup: protected, VPN exit in the Netherlands" />
-  &nbsp;
-  <img src="docs/popup-check.jpg" width="260" alt="What this site sees: timezone, iframe, worker and language all match the VPN exit" />
-  &nbsp;
-  <img src="docs/popup-identity.jpg" width="260" alt="Alibi preferences: the device sites see" />
-</p>
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/popup-main.jpg" width="200" alt="Alibi popup: protected, VPN exit in the Netherlands" /></td>
+    <td align="center"><img src="docs/popup-check.jpg" width="200" alt="What this site sees: timezone, iframe, worker and sound all match the VPN exit" /></td>
+    <td align="center"><img src="docs/popup-tracking.jpg" width="200" alt="Tracking: what the site read, and whether the answer was made up or real" /></td>
+    <td align="center"><img src="docs/popup-dropped.jpg" width="200" alt="VPN dropped: sites are blocked until the VPN is back" /></td>
+  </tr>
+  <tr>
+    <td align="center">Matches your VPN exit</td>
+    <td align="center">Checks what a site sees</td>
+    <td align="center">Shows what it tried</td>
+    <td align="center">Blocks sites if the VPN drops</td>
+  </tr>
+</table>
+
+<p align="center"><sub>Pictures of version 2.0 with made-up example addresses and hardware.</sub></p>
 
 ---
 
@@ -40,11 +49,30 @@ to everything, but sites like CreepJS spot that noise right away.
 So Alibi does it differently. Each site sees one normal-looking device, and the things that give
 away your location (timezone, language, WebRTC, geolocation) follow wherever your VPN exits.
 
-**Contents:** [What it does](#what-it-does) · [Install](#install) ·
+**Contents:** [New in 2.0](#new-in-20) · [What it does](#what-it-does) · [Install](#install) ·
 [Using it with a VPN](#using-it-with-a-vpn) · [When a site breaks](#when-a-site-breaks) ·
 [Tracker counter](#which-sites-are-fingerprinting-you) ·
 [VPN drops](#when-the-vpn-drops-or-isnt-needed) · [Brave](#brave) ·
 [Checking it works](#checking-it-works) · [Limits](#what-it-cant-do) · [Privacy](#privacy)
+
+## New in 2.0
+
+A major update, mostly about security. **If you have an older version, please update.**
+
+- **An important security fix.** In 1.5.0 a page written for it could work out your made-up
+  fingerprint on other sites. Everybody gets a new identity once, so sites may ask you to sign in again.
+- **Sooner when the VPN drops.** Alibi blocks before it does anything else, stays running while it
+  guards your VPN, and is started again if the browser stops it.
+- **More is blocked or closed when the VPN drops:** calls, live streams, shared workers and running downloads.
+- **"Protected" has to be true.** The popup asks the tab itself, and only turns green when Alibi really
+  runs there and your VPN is confirmed.
+- **Updates wait for a safe moment,** because no rule applies while the browser replaces an extension.
+- **Tested in the open:** a [threat model](THREAT_MODEL.md) and [network tests](NETWORK_TESTS.md) with a
+  real VPN extension, including what still goes wrong.
+
+Alibi works next to your VPN. It isn't a VPN or a kill switch, and it can't stop every leak: see
+[What still gives you away](#what-still-gives-you-away). Everything that changed is in the
+[changelog](CHANGELOG.md).
 
 ## What it does
 
@@ -96,8 +124,8 @@ one of the two turned on.
    **Developer mode**.
 3. Click **Load unpacked** and pick the folder with `manifest.json` in it.
 4. Alibi opens a short setup page: say whether you use a VPN, turn on **Allow User Scripts**, and
-   run the check. Without user scripts Alibi starts a few milliseconds late, and early page scripts
-   can still see real values: the toolbar icon shows **!** until it's on. (Before Chrome 138 the
+   run the check. Without user scripts Alibi changes nothing: the popup says *Not protected* and
+   the toolbar icon shows **!** until it's on. (Before Chrome 138 the
    switch is *Developer mode* on the extensions page.)
 5. Pin Alibi, and compare the exit in the popup with the one in your VPN client.
 
@@ -139,6 +167,26 @@ A few things worth knowing:
   of the online services.
 - DNS and IPv6 leaks are your VPN's problem, not Alibi's. Check them at
   [browserleaks.com/dns](https://browserleaks.com/dns) and [/ip](https://browserleaks.com/ip).
+
+## What the popup tells you
+
+Green *Protected* only appears when the open tab answered that Alibi runs there. Everything else:
+
+| The popup says | What it means | What to do |
+|---|---|---|
+| **Not protected** | *Allow User Scripts* is off. Alibi changes nothing | Turn it on: `chrome://extensions` → Alibi → Details |
+| **Not protected here** | Alibi doesn't run in this tab | Reload the tab |
+| **Partly protected here** | A frame or background worker on this page runs without Alibi | Reload. If it stays, the site's own rules forbid it |
+| **Can't check this tab** | The tab doesn't answer: busy, or a page extensions can't look into | Wait, or reload the tab |
+| **Off for this site** | You turned Alibi off here | Turn the site back on in the popup |
+| **Checking your VPN** | Sites wait until Alibi has seen your VPN's exit | Nothing, it takes a few seconds |
+| **VPN not confirmed** | The check fails, or sees nothing it knows. With *Block sites*, sites wait | Connect the VPN. Alibi tries again every 30 seconds |
+| **VPN not watched** | Your home connection isn't saved, so Alibi can't notice a drop | **Preferences → Safety → Save current**, with the VPN off |
+| **VPN dropped** | You're on your home connection | Connect the VPN, or press **Allow** |
+| **Brave in the way** | Brave also changes what Alibi changes | See [Brave](#brave) |
+| **Error** | Something failed, for example setting the block. The popup says what | Reload Alibi on the extensions page. If it comes back, [report it](../../issues) |
+
+Nothing loads at all? Look at the popup first: sites are probably waiting for your VPN.
 
 ## When a site breaks
 
@@ -189,8 +237,8 @@ VPN exit and your real hardware class everywhere.
 
 **Preferences → Safety → Back up, restore or reset** opens a page where you can save your settings
 to a JSON file, load one, or reset everything to the defaults. The file is made in the browser and
-never uploaded. Alibi's internal secret is never in it, and your identity and home connection are
-only included if you tick the box (meant for moving to a new browser: two browsers sharing an
+never uploaded. Your identity and home connection are
+only in it if you tick the box (meant for moving to a new browser: two browsers sharing an
 identity look like one device). Importing checks every value against the current settings and
 ignores anything unknown. Reset keeps your identity and home connection.
 
@@ -203,8 +251,8 @@ site sees → Tracking** explains each one in plain words: what the site did, wh
 whether that was made up or real. The exact values are under *Technical details*. Normal use doesn't count: a site has to
 read canvas pixels back, or ask for the GPU name, or test ten fonts, before it shows up.
 
-The counting happens in the page and never leaves it: the popup reads it with a secret only the
-extension knows. Turn it off with the *Tracker counter* shield or the switch in the Tracking tab.
+The counting happens in the page and never leaves it: only the popup can read it, over a
+connection the page can't use. Turn it off with the *Tracker counter* shield or the switch in the Tracking tab.
 
 ## When the VPN drops, or isn't needed
 
@@ -215,11 +263,14 @@ can tell three situations apart:
 - **On the VPN**: everything is matched to the exit, as usual.
 - **Home, on purpose**: with *Only protect when the VPN is on*, Alibi stays completely off at
   home, so sites see one consistent real you, and switches back on as soon as the exit changes.
+- **Not confirmed** (the browser just started, the network changed, or the check failed): with *Block
+  sites*, sites wait until Alibi has confirmed the VPN, then load by themselves.
 - **Home, but the VPN should be on** (it dropped): the badge turns red (**DROP**) and, depending on
   *If the VPN drops*, Alibi blocks all sites, pauses itself, or only warns. Blocked pages show
   Chrome's "blocked by an extension" error. Press **Allow** in the popup to carry on without the VPN
   until the exit changes. WebSockets a page already had open are closed, and the popup says to which
-  servers. Connections opened inside its workers are closed too.
+  servers. Connections opened inside its workers are closed too, and so are calls and running downloads.
+  A page with a worker Alibi can't reach is loaded again instead, so unsent text there is lost.
 
 Alibi doesn't only wait for its timer. When a VPN browser extension switches servers (it changes
 the browser's proxy setting), Alibi re-checks the exit right away and once more a few seconds later.
@@ -315,12 +366,12 @@ There's also a local test page (over 80 checks) and a few others. See
 ### Latest results
 
 <!-- results -->
-Alibi 1.5.0 on Windows:
+Alibi 2.0.0 on Windows:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 76/76 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 71/71 pass |
+| Unit tests (`npm test`) | 114/114 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 132/132 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |
@@ -343,16 +394,32 @@ Some things just aren't reachable from an extension:
 - **Workers on sites that forbid Alibi's way of starting them.** Some sites' security rules only
   allow workers from their own files. Alibi leaves those alone, because the site would break, so
   they see your real device.
+- **A link that starts the browser.** Chrome for Testing and Edge load that page before any extension runs, so the site
+  can see your real device, and your real IP if the VPN isn't on yet. Alibi reloads the page and tells you.
+  Brave doesn't do this. Start the browser first, or use your VPN app's kill switch.
+- **The moment of an update.** While the browser replaces Alibi, no blocking rule is active, for about
+  50 ms. Alibi waits with updates until your VPN is confirmed, but one you start yourself doesn't wait.
+- **The moment a VPN extension disconnects.** The browser switches before any extension is told. In
+  tests with a real VPN extension and a page asking 10 times a second, one request got out in 3 of 260
+  disconnects. When Alibi's background was stopped in the same moment, it was 19 of 70: a known limit that
+  Alibi can't fix. With a page asking
+  100 times a second it was 6 of 20. Alibi
+  works next to your VPN, not instead of it: the VPN app's firewall or kill switch closes that moment.
+- **A page that looks very early.** A page can look into its own frame before the browser starts any
+  extension, and sees your real timezone there. That takes a script written for it.
 - **Audio** differs on every site, like the canvas. A site with a list of all genuine results could
   tell that yours isn't on it.
 - **`navigator.brave`**: sites can always tell it's Brave.
 
-Alibi makes you harder to track. It doesn't make you anonymous.
+Alibi makes you harder to track. It doesn't make you anonymous. The full picture is in the
+[threat model](THREAT_MODEL.md), and what leaves the browser while sites are blocked in the
+[network tests](NETWORK_TESTS.md).
 
 ## Privacy
 
-No analytics, no account, no server. The only request Alibi makes is asking an IP echo for your
-exit IP (Cloudflare, or ipify as a backup), and only when you've picked a VPN. The location is
+No analytics, no account, no server. By itself Alibi only asks an IP echo for your
+exit IP (Cloudflare, or ipify as a backup), and only when you've picked a VPN. The setup page opens
+`example.com` when you press its check button. The location is
 looked up on your device. ipwho.is and ipapi.co are only contacted if you choose them. Everything
 else stays in local storage. Full details in [PRIVACY.md](PRIVACY.md).
 

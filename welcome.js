@@ -1,5 +1,6 @@
 // First-run setup: VPN type, "Allow User Scripts", then one real check.
 import { checkTab } from './lib/sitecheck.js';
+import { auditVerdict } from './lib/audit.js';
 import { realGpu, realScreen, userScriptsSwitch } from './lib/realfacts.js';
 
 const $ = (id) => document.getElementById(id);
@@ -36,7 +37,7 @@ function render() {
   mark('step-scripts', userScriptsAvailable);
   $('open-details').hidden = userScriptsAvailable;
   if (userScriptsAvailable) say('scripts-status', 'On. Alibi starts before every site.', 'ok');
-  else say('scripts-status', 'Still off: you are only partly protected, and Alibi’s icon shows “!”.', 'warn');
+  else say('scripts-status', 'Still off: Alibi isn’t protecting you yet, and its icon shows “!”.', 'err');
 }
 
 async function refresh() {
@@ -73,7 +74,7 @@ async function runCheck() {
     const problems = rows.filter((r) => r.status === 'bad' || r.status === 'warn');
     const bad = problems.some((r) => r.status === 'bad');
     mark('step-check', !bad);
-    say('check-status', `${score} out of 100. ${bad ? 'Something doesn’t match yet:' : problems.length ? 'It works. Good to know:' : 'Everything matches.'}`, bad ? 'err' : 'ok');
+    say('check-status', `${score} out of 100. ${bad ? 'Something doesn’t match yet:' : problems.length ? 'It works. Good to know:' : `${auditVerdict(rows)}.`}`, bad ? 'err' : 'ok');
     for (const r of problems) {
       const li = document.createElement('li');
       li.textContent = `${r.label}: ${r.detail}. ${r.fix}`;

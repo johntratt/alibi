@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreAudit, tzOffset, parseAcceptLanguage, sameLanguages } from '../../lib/audit.js';
+import { scoreAudit, tzOffset, parseAcceptLanguage, sameLanguages, auditVerdict } from '../../lib/audit.js';
 
 const YEAR = 2026;
 const JAN = Date.UTC(YEAR, 0, 15, 12);
@@ -95,7 +95,7 @@ test('parseAcceptLanguage drops q-values', () => {
 test('fix suggestions follow the actual settings', async () => {
   const { fixFor } = await import('../../lib/audit.js');
   const row = { id: 'date', status: 'bad' };
-  assert.match(fixFor(row, { mode: 'fallback' }), /Allow User Scripts/);
+  assert.match(fixFor(row, { mode: 'needsUserScripts' }), /Allow User Scripts/);
   assert.match(fixFor(row, { modules: { timezone: false } }), /Timezone shield/);
   assert.match(fixFor(row, { exit, syncTimezone: false, modules: {} }), /Turn on Timezone/);
   assert.match(fixFor(row, { exit, syncTimezone: true, modules: {} }), /Reload the tab/);
@@ -191,4 +191,13 @@ test('fonts you installed show up in page text', () => {
   const r = row(scoreAudit(device({ layoutFonts: ['Agency FB', 'Garamond'] }), ctx()), 'layout-fonts');
   assert.equal(r.status, 'warn');
   assert.match(r.detail, /Agency FB, Garamond/);
+});
+
+test('the verdict says "Everything matches" only when nothing is off', () => {
+  const rows = (...l) => l.map((status) => ({ status }));
+  assert.equal(auditVerdict(rows('ok', 'info', 'ok')), 'Everything matches');
+  assert.equal(auditVerdict(rows('ok', 'warn')), 'No mismatch, 1 to know');
+  assert.equal(auditVerdict(rows('bad', 'warn', 'ok')), '1 mismatch found');
+  assert.equal(auditVerdict(rows('bad', 'bad')), '2 mismatches found');
+  assert.equal(auditVerdict(rows('info')), 'Nothing to compare here');
 });

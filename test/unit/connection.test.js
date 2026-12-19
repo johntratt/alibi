@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectionState, isHome, exitCheckDue, proxyKey } from '../../lib/connection.js';
+import { connectionState, isGuarded, isHome, exitCheckDue, proxyKey } from '../../lib/connection.js';
 
 const home = { ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 };
 const settings = (over = {}) => ({
+  enabled: true,
   vpn: { type: 'system' },
   home,
   connection: { homeMatch: 'country', auto: false, onDrop: 'block' },
@@ -22,7 +23,7 @@ test('isHome by country or by IP', () => {
 });
 
 test('no home saved or no VPN: nothing changes', () => {
-  assert.deepEqual(connectionState(settings({ home: { ip: '', countryCode: '' } }), homeExit), { state: 'off', spoof: true, dropped: false, block: false });
+  assert.deepEqual(connectionState(settings({ home: { ip: '', countryCode: '' } }), homeExit), { state: 'unguarded', spoof: true, dropped: false, block: false });
   assert.equal(connectionState(settings({ vpn: { type: 'none' } }), homeExit).dropped, false);
 });
 
@@ -45,13 +46,39 @@ test('"Allow" lifts the block but keeps the warning', () => {
   assert.deepEqual(connectionState(settings(), homeExit, true), { state: 'home', spoof: true, dropped: true, block: false });
 });
 
-test('unknown exit (lookup not done yet): keep protecting, never block', () => {
-  assert.equal(connectionState(settings(), null).block, false);
+test('not confirmed yet, or can\'t be confirmed: sites wait', () => {
+  assert.deepEqual(connectionState(settings(), null), { state: 'unknown', spoof: true, dropped: false, block: true });
+  assert.deepEqual(connectionState(settings(), { ...vpnExit, unverified: true }), { state: 'unknown', spoof: true, dropped: false, block: true });
+  assert.deepEqual(connectionState(settings(), { ...vpnExit, stale: true }), { state: 'stale', spoof: true, dropped: false, block: true });
+  const now = 1e12;
+  assert.equal(connectionState(settings(), { ...vpnExit, checkedAt: now - 11 * 60_000 }, false, now).state, 'vpn');
+  assert.equal(connectionState(settings(), { ...vpnExit, checkedAt: now - 13 * 60_000 }, false, now).state, 'stale');
+});
+
+test('...unless you allowed it, chose another action, use auto mode, or Alibi can\'t know', () => {
+  for (const [s, o] of [[settings(), true], [settings({ connection: { onDrop: 'alert' } }), false], [settings({ connection: { auto: true } }), false], [settings({ home: { ip: '', countryCode: '' } }), false]]) {
+    assert.equal(connectionState(s, null, o).block, false);
+    assert.equal(connectionState(s, { ...vpnExit, stale: true }, o).block, false);
+  }
 });
 
 test('manual country: no IP to compare, so never "home" or "dropped"', () => {
   const geo = { ip: '', countryCode: 'GR', provider: 'manual' };
-  assert.deepEqual(connectionState(settings(), geo), { state: 'unknown', spoof: true, dropped: false, block: false });
+  assert.deepEqual(connectionState(settings(), geo), { state: 'manual', spoof: true, dropped: false, block: false });
+});
+
+test('a VPN that lets IPv6 past counts as dropped', () => {
+  const geo = { ...vpnExit, other: { ip: '2001:db8:1:2:3::9', countryCode: 'GR' } };
+  assert.deepEqual(connectionState(settings(), geo), { state: 'home', spoof: true, dropped: true, block: true, leak: 'ipv6' });
+  const byIp = settings({ home: { ...home, ip2: '2001:db8:1:2::1' }, connection: { homeMatch: 'ip' } });
+  assert.equal(connectionState(byIp, geo).leak, 'ipv6', 'same network, another device part');
+  assert.equal(connectionState(byIp, { ...geo, other: { ip: '2001:db8:1:3::9', countryCode: 'GR' } }).state, 'vpn');
+  assert.equal(connectionState(settings(), { ...vpnExit, other: { ip: '2001:db8::1', countryCode: 'BG' } }).state, 'vpn');
+});
+
+test('the startup guard exists only when a drop would block', () => {
+  assert.equal(isGuarded(settings()), true);
+  for (const o of [{ enabled: false }, { vpn: { type: 'none' } }, { home: null }, { connection: { auto: true } }, { connection: { onDrop: 'pause' } }, { vpn: { type: 'system', provider: 'manual' } }]) assert.equal(isGuarded(settings(o)), false);
 });
 
 test('exitCheckDue: only when following a VPN and the answer is old', () => {
@@ -74,4 +101,11 @@ test('proxyKey: same setting, same key; another server, another key', () => {
   assert.notEqual(proxyKey(fixed('a.example')), proxyKey(fixed('b.example')));
   assert.notEqual(proxyKey({ value: { mode: 'system' } }), proxyKey(pac('x')));
   assert.equal(proxyKey(undefined), '');
+});
+
+test('a country that isn\'t known can\'t make the home connection pass for a VPN', () => {
+  const noCountry = { ip: '198.51.100.9', ip2: '2001:db8:1:2::9', countryCode: '' };
+  assert.equal(isHome({ ip: '198.51.100.9', countryCode: 'GR' }, noCountry), true, 'home saved without a country');
+  assert.equal(isHome({ ip: '2001:db8:1:2::77', countryCode: '' }, { ...noCountry, countryCode: 'GR' }), true, 'IPv6 exit without a country');
+  assert.equal(isHome({ ip: '185.94.192.217', countryCode: '' }, { ...noCountry, countryCode: 'GR' }), false);
 });

@@ -3,22 +3,45 @@
 import { test as base, chromium, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { bundle, OUT } from '../../tools/bundle.js';
 
 const EXT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+// The browser runs background.bundle.js, made from background.js and lib/: make it from the sources
+// being tested, so the tests always run what would ship.
+{
+  const { code } = bundle(EXT);
+  const out = path.join(EXT, OUT);
+  if (!existsSync(out) || readFileSync(out, 'utf8') !== code) writeFileSync(out, code);
+}
 export const ORIGIN = 'http://localhost:8765';
+
+/** ALIBI_BROWSER=path/to/brave.exe runs the suite in another Chromium build. '' = temporary profile. */
+export async function launch(profile, more = [], without = []) {
+  const exe = process.env.ALIBI_BROWSER;
+  const context = await chromium.launchPersistentContext(profile, {
+    ...(exe ? { executablePath: exe } : { channel: 'chromium' }),
+    headless: !process.env.HEADED,
+    ignoreDefaultArgs: without,
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
+      '--disable-features=DisableLoadExtensionCommandLineSwitch', // Edge
+      '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', ...more],
+  });
+  // Chromium and Brave crash on this call (exit code 0x80000003) when they run without a window.
+  // With one they don't: HEADED=1 runs the real call.
+  if (!process.env.HEADED) {
+    await context.addInitScript(() => {
+      if (globalThis.chrome?.system?.display) chrome.system.display.getInfo = async () => [];
+    });
+  }
+  return context;
+}
 
 export const test = base.extend({
   // eslint-disable-next-line no-empty-pattern
   context: async ({}, use) => {
-    // ALIBI_BROWSER=path/to/brave.exe runs the suite in another Chromium build (temporary profile).
-    const exe = process.env.ALIBI_BROWSER;
-    const context = await chromium.launchPersistentContext('', {
-      ...(exe ? { executablePath: exe } : { channel: 'chromium' }),
-      headless: !process.env.HEADED,
-      args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
-        '--disable-features=DisableLoadExtensionCommandLineSwitch', // Edge
-        '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
-    });
+    const context = await launch('');
     await use(context);
     await context.close();
   },
@@ -46,7 +69,7 @@ export const test = base.extend({
   },
 });
 
-async function enableUserScripts(context, id) {
+export async function enableUserScripts(context, id) {
   const page = await context.newPage();
   await page.goto(`chrome://extensions/?id=${id}`);
   if (page.url().startsWith('edge:')) { // another page there, so use the call behind the switch

@@ -1,0 +1,86 @@
+{
+ "browser": "Chromium",
+ "mode": "starts",
+ "result": [
+  {
+   "browser": "Chromium",
+   "start": "clicked link",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 0
+  },
+  {
+   "browser": "Chromium",
+   "start": "clicked link",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 10
+  },
+  {
+   "browser": "Chromium",
+   "start": "start page",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 0
+  },
+  {
+   "browser": "Chromium",
+   "start": "start page",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 10
+  },
+  {
+   "browser": "Chromium",
+   "start": "restored tab",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 0
+  },
+  {
+   "browser": "Chromium",
+   "start": "restored tab",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 0,
+   "connection left": 0,
+   "request left": 0,
+   "then held back": 0
+  },
+  {
+   "browser": "Chromium",
+   "start": "opened later",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 0
+  },
+  {
+   "browser": "Chromium",
+   "start": "opened later",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 0,
+   "connection left": 0,
+   "request left": 0,
+   "then held back": 0
+  }
+ ]
+}

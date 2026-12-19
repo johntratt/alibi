@@ -8,12 +8,12 @@
   const q = new URLSearchParams(location.search);
   window.__REAL_TZ__ = Intl.DateTimeFormat().resolvedOptions().timeZone;
   var __ALIBI_CFG__ = {
-    v: 1, token: 'audit-token-0123456789', masterSeed: 'seed-audit',
+    v: 1, seed: 123456789,
     modules: { navigator: true, canvas: true, webgl: true, audio: true, rects: false, screen: false,
       timezone: true, intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: true, serviceWorkers: true },
     nav: { hardwareConcurrency: 4, deviceMemory: 8, languages: ['de-DE', 'de', 'en-US', 'en'] },
     timezone: q.get('tz') || (window.__REAL_TZ__ === 'Asia/Tokyo' ? 'Europe/Berlin' : 'Asia/Tokyo'),
-    realTimezone: window.__REAL_TZ__,
+    tzChecked: true,
     locale: 'de-DE',
     webrtc: { mode: 'filter', exitIp: '203.0.113.7' },
     geo: { mode: 'vpn', lat: 35.68, lon: 139.69 },

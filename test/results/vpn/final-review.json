@@ -1,0 +1,32 @@
+{
+ "vpn": "Windscribe extension 4.3.2",
+ "date": "2026-12-19",
+ "alibi": "1.6.0, the release package after the final review of tie.js",
+ "situation": "background stopped by the lab 1.6 s before the disconnect, one page open",
+ "browsers": {
+  "Chrome for Testing": {
+   "disconnects": 10,
+   "a request left without the VPN": 0,
+   "proxy change to block, ms (median, max)": [
+    2,
+    6
+   ]
+  },
+  "Edge": {
+   "disconnects": 11,
+   "a request left without the VPN": 0,
+   "proxy change to block, ms (median, max)": [
+    2,
+    7
+   ]
+  },
+  "Brave": {
+   "disconnects": 10,
+   "a request left without the VPN": 0,
+   "proxy change to block, ms (median, max)": [
+    6,
+    8
+   ]
+  }
+ }
+}

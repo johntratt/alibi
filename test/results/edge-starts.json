@@ -1,0 +1,86 @@
+{
+ "browser": "Edge",
+ "mode": "starts",
+ "result": [
+  {
+   "browser": "Edge",
+   "start": "clicked link",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 0
+  },
+  {
+   "browser": "Edge",
+   "start": "clicked link",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 10
+  },
+  {
+   "browser": "Edge",
+   "start": "start page",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 0,
+   "connection left": 0,
+   "request left": 0,
+   "then held back": 0
+  },
+  {
+   "browser": "Edge",
+   "start": "start page",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 0,
+   "connection left": 0,
+   "request left": 0,
+   "then held back": 0
+  },
+  {
+   "browser": "Edge",
+   "start": "restored tab",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 0
+  },
+  {
+   "browser": "Edge",
+   "start": "restored tab",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 0,
+   "request left": 0,
+   "then held back": 0
+  },
+  {
+   "browser": "Edge",
+   "start": "opened later",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 0
+  },
+  {
+   "browser": "Edge",
+   "start": "opened later",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 0,
+   "request left": 0,
+   "then held back": 0
+  }
+ ]
+}

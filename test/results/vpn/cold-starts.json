@@ -1,0 +1,455 @@
+{
+ "browser": "chrome.exe",
+ "vpn": "Free VPN For Chrome - VPN Extension - Windscribe 4.3.2",
+ "date": "2026-12-18",
+ "what": "the browser closed and started again; the measuring page is the first thing opened, 25 s measured",
+ "groups": [
+  {
+   "group": "VPN on, Alibi 1.6.0 with fixes 1-4",
+   "starts": 10,
+   "with requests at home": 0,
+   "requests": 2420,
+   "net log: page requests without the proxy": 0,
+   "runs": [
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 245,
+     "answered at home": 0,
+     "refused or no answer": 8,
+     "first answer over the VPN (ms after start)": 2813,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 245,
+     "answered at home": 0,
+     "refused or no answer": 8,
+     "first answer over the VPN (ms after start)": 2768,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 245,
+     "answered at home": 0,
+     "refused or no answer": 14,
+     "first answer over the VPN (ms after start)": 3512,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 247,
+     "answered at home": 0,
+     "refused or no answer": 14,
+     "first answer over the VPN (ms after start)": 3324,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 11,
+     "first answer over the VPN (ms after start)": 2926,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 216,
+     "answered at home": 0,
+     "refused or no answer": 11,
+     "first answer over the VPN (ms after start)": 2980,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 246,
+     "answered at home": 0,
+     "refused or no answer": 47,
+     "first answer over the VPN (ms after start)": 6454,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 244,
+     "answered at home": 0,
+     "refused or no answer": 8,
+     "first answer over the VPN (ms after start)": 2729,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 244,
+     "answered at home": 0,
+     "refused or no answer": 8,
+     "first answer over the VPN (ms after start)": 2842,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 240,
+     "answered at home": 0,
+     "refused or no answer": 11,
+     "first answer over the VPN (ms after start)": 2953,
+     "home (ms after start)": []
+    }
+   ]
+  },
+  {
+   "group": "VPN on, again later the same day",
+   "starts": 10,
+   "with requests at home": 0,
+   "requests": 2440,
+   "net log: page requests without the proxy": 0,
+   "net log: requests through the proxy": 2344,
+   "runs": [
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 244,
+     "answered at home": 0,
+     "refused or no answer": 17,
+     "first answer over the VPN (ms after start)": 4504,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 246,
+     "answered at home": 0,
+     "refused or no answer": 17,
+     "first answer over the VPN (ms after start)": 4237,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 243,
+     "answered at home": 0,
+     "refused or no answer": 17,
+     "first answer over the VPN (ms after start)": 4535,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 244,
+     "answered at home": 0,
+     "refused or no answer": 17,
+     "first answer over the VPN (ms after start)": 4761,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 243,
+     "answered at home": 0,
+     "refused or no answer": 17,
+     "first answer over the VPN (ms after start)": 4489,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 243,
+     "answered at home": 0,
+     "refused or no answer": 17,
+     "first answer over the VPN (ms after start)": 4618,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 243,
+     "answered at home": 0,
+     "refused or no answer": 17,
+     "first answer over the VPN (ms after start)": 4605,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 245,
+     "answered at home": 0,
+     "refused or no answer": 17,
+     "first answer over the VPN (ms after start)": 4474,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 244,
+     "answered at home": 0,
+     "refused or no answer": 17,
+     "first answer over the VPN (ms after start)": 4550,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 245,
+     "answered at home": 0,
+     "refused or no answer": 17,
+     "first answer over the VPN (ms after start)": 4447,
+     "home (ms after start)": []
+    }
+   ]
+  },
+  {
+   "group": "VPN off (left disconnected before closing), Alibi with fixes 1-6",
+   "starts": 10,
+   "with requests at home": 0,
+   "requests": 2479,
+   "net log: page requests without the proxy": 0,
+   "net log: Alibi exit checks without the proxy (by design)": 29,
+   "runs": [
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 247,
+     "answered at home": 0,
+     "refused or no answer": 247,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    }
+   ]
+  },
+  {
+   "group": "VPN off, shipped build (background as one file)",
+   "with requests at home": 0,
+   "requests": 2479,
+   "net log: page requests without the proxy": 0,
+   "net log: Alibi exit checks without the proxy (by design)": 20,
+   "runs": [
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 247,
+     "answered at home": 0,
+     "refused or no answer": 247,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 248,
+     "answered at home": 0,
+     "refused or no answer": 248,
+     "first answer over the VPN (ms after start)": null,
+     "home (ms after start)": []
+    }
+   ]
+  },
+  {
+   "group": "VPN on, shipped build (background as one file)",
+   "with requests at home": 0,
+   "requests": 2439,
+   "net log: page requests without the proxy": 0,
+   "net log: requests through the proxy": 2263,
+   "runs": [
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 245,
+     "answered at home": 0,
+     "refused or no answer": 26,
+     "first answer over the VPN (ms after start)": 5002,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 244,
+     "answered at home": 0,
+     "refused or no answer": 23,
+     "first answer over the VPN (ms after start)": 4801,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 243,
+     "answered at home": 0,
+     "refused or no answer": 23,
+     "first answer over the VPN (ms after start)": 4767,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 244,
+     "answered at home": 0,
+     "refused or no answer": 23,
+     "first answer over the VPN (ms after start)": 4890,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 243,
+     "answered at home": 0,
+     "refused or no answer": 23,
+     "first answer over the VPN (ms after start)": 4839,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 245,
+     "answered at home": 0,
+     "refused or no answer": 26,
+     "first answer over the VPN (ms after start)": 5117,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 244,
+     "answered at home": 0,
+     "refused or no answer": 38,
+     "first answer over the VPN (ms after start)": 6386,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 245,
+     "answered at home": 0,
+     "refused or no answer": 23,
+     "first answer over the VPN (ms after start)": 4738,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 243,
+     "answered at home": 0,
+     "refused or no answer": 23,
+     "first answer over the VPN (ms after start)": 4820,
+     "home (ms after start)": []
+    },
+    {
+     "page loaded at the start got": "no answer",
+     "requests": 243,
+     "answered at home": 0,
+     "refused or no answer": 23,
+     "first answer over the VPN (ms after start)": 4911,
+     "home (ms after start)": []
+    }
+   ]
+  }
+ ]
+}

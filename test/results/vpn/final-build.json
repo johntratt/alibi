@@ -1,0 +1,8114 @@
+{
+ "browser": "Chromium (Chrome for Testing)",
+ "vpn": "Windscribe extension 4.3.2",
+ "date": "2026-12-19",
+ "alibi": "1.6.0, the build before open pages restart a stopped background (tie.js)",
+ "note": "Stopped, round 5: a request left without the proxy 30 ms after the click, before the block, and got no answer. The page could not see it, the network log did. So 11 of 45 stopped rounds leaked, not 10.",
+ "summary": {
+  "awake": {
+   "rounds": 20,
+   "requests": 1648,
+   "page requests without the proxy, whole net logs": 0,
+   "counted": {
+    "disconnects": 20,
+    "leaked": 0,
+    "leaked by the net log, matched": 0,
+    "requests at home": 0,
+    "block opened again in the first second": 0,
+    "no block seen": 0,
+    "change to block, median/p95/min/max ms": "0 / 1 / -1 / 1 (n 20)"
+   }
+  },
+  "stopped": {
+   "rounds": 50,
+   "requests": 4124,
+   "page requests without the proxy, whole net logs": 12,
+   "counted": {
+    "disconnects": 45,
+    "leaked": 10,
+    "leaked by the net log, matched": 7,
+    "requests at home": 10,
+    "block opened again in the first second": 0,
+    "no block seen": 0,
+    "change to block, median/p95/min/max ms": "30 / 42 / 15 / 52 (n 45)"
+   },
+   "could not be stopped": {
+    "disconnects": 5,
+    "leaked": 1,
+    "leaked by the net log, matched": 1,
+    "requests at home": 1,
+    "block opened again in the first second": 0,
+    "no block seen": 0,
+    "change to block, median/p95/min/max ms": "2 / 8 / -5 / 8 (n 5)"
+   }
+  },
+  "after update": {
+   "rounds": 10,
+   "requests": 821,
+   "page requests without the proxy, whole net logs": 2,
+   "counted": {
+    "disconnects": 10,
+    "leaked": 2,
+    "leaked by the net log, matched": 2,
+    "requests at home": 2,
+    "block opened again in the first second": 0,
+    "no block seen": 0,
+    "change to block, median/p95/min/max ms": "50 / 56 / 43 / 56 (n 10)"
+   }
+  },
+  "browser start, VPN left off": {
+   "starts": 3,
+   "requests": 744,
+   "home": 0,
+   "first VPN answer ms": [
+    null,
+    null,
+    null
+   ]
+  },
+  "browser start, VPN left on": {
+   "starts": 3,
+   "requests": 734,
+   "home": 0,
+   "first VPN answer ms": [
+    3747,
+    5158,
+    4871
+   ]
+  }
+ },
+ "rounds": {
+  "awake": [
+   {
+    "round": 1,
+    "alibi": "kept awake",
+    "disconnect clicked": 14610,
+    "proxy change (watcher)": 14631,
+    "Alibi background started": null,
+    "Alibi got the change": 14630,
+    "how": "proxy change: blocking first",
+    "block rule in": 14631,
+    "first refused request (sent)": 14684,
+    "requests sent in the 8 s": 81,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -26,
+      "page request sent, answered +63: VPN"
+     ],
+     [
+      20,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      21,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      21,
+      "watcher: proxy change (system)"
+     ],
+     [
+      74,
+      "page request sent, answered +75: none"
+     ],
+     [
+      175,
+      "page request sent, answered +176: none"
+     ],
+     [
+      277,
+      "page request sent, answered +278: none"
+     ],
+     [
+      376,
+      "page request sent, answered +377: none"
+     ],
+     [
+      477,
+      "page request sent, answered +478: none"
+     ],
+     [
+      578,
+      "page request sent, answered +578: none"
+     ],
+     [
+      679,
+      "page request sent, answered +680: none"
+     ],
+     [
+      778,
+      "page request sent, answered +778: none"
+     ],
+     [
+      877,
+      "page request sent, answered +879: none"
+     ],
+     [
+      978,
+      "page request sent, answered +979: none"
+     ]
+    ],
+    "connect clicked": 23428,
+    "block rule out": 25676,
+    "first answer over the VPN again (sent)": 25751,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 19,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1540,
+     6041,
+     6782
+    ]
+   },
+   {
+    "round": 2,
+    "alibi": "kept awake",
+    "disconnect clicked": 42039,
+    "proxy change (watcher)": 42061,
+    "Alibi background started": null,
+    "Alibi got the change": 42059,
+    "how": "proxy change: blocking first",
+    "block rule in": 42060,
+    "first refused request (sent)": 42133,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -6,
+      "page request sent, answered +81: VPN"
+     ],
+     [
+      20,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      21,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      22,
+      "watcher: proxy change (system)"
+     ],
+     [
+      94,
+      "page request sent, answered +94: none"
+     ],
+     [
+      193,
+      "page request sent, answered +195: none"
+     ],
+     [
+      293,
+      "page request sent, answered +293: none"
+     ],
+     [
+      393,
+      "page request sent, answered +394: none"
+     ],
+     [
+      494,
+      "page request sent, answered +495: none"
+     ],
+     [
+      595,
+      "page request sent, answered +596: none"
+     ],
+     [
+      696,
+      "page request sent, answered +696: none"
+     ],
+     [
+      795,
+      "page request sent, answered +797: none"
+     ],
+     [
+      895,
+      "page request sent, answered +896: none"
+     ],
+     [
+      996,
+      "page request sent, answered +997: none"
+     ]
+    ],
+    "connect clicked": 50860,
+    "block rule out": 52791,
+    "first answer over the VPN again (sent)": 52885,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 20,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1539,
+     6039
+    ]
+   },
+   {
+    "round": 3,
+    "alibi": "kept awake",
+    "disconnect clicked": 68983,
+    "proxy change (watcher)": 68998,
+    "Alibi background started": null,
+    "Alibi got the change": 68997,
+    "how": "proxy change: blocking first",
+    "block rule in": 68998,
+    "first refused request (sent)": 69068,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -15,
+      "page request sent, answered +74: VPN"
+     ],
+     [
+      14,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      15,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      15,
+      "watcher: proxy change (system)"
+     ],
+     [
+      85,
+      "page request sent, answered +85: none"
+     ],
+     [
+      186,
+      "page request sent, answered +187: none"
+     ],
+     [
+      288,
+      "page request sent, answered +289: none"
+     ],
+     [
+      388,
+      "page request sent, answered +392: none"
+     ],
+     [
+      488,
+      "page request sent, answered +489: none"
+     ],
+     [
+      588,
+      "page request sent, answered +589: none"
+     ],
+     [
+      689,
+      "page request sent, answered +690: none"
+     ],
+     [
+      789,
+      "page request sent, answered +790: none"
+     ],
+     [
+      889,
+      "page request sent, answered +891: none"
+     ],
+     [
+      990,
+      "page request sent, answered +991: none"
+     ]
+    ],
+    "connect clicked": 77791,
+    "block rule out": 79683,
+    "first answer over the VPN again (sent)": 79726,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 13,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1530,
+     6030
+    ]
+   },
+   {
+    "round": 4,
+    "alibi": "kept awake",
+    "disconnect clicked": 95917,
+    "proxy change (watcher)": 95927,
+    "Alibi background started": null,
+    "Alibi got the change": 95927,
+    "how": "proxy change: blocking first",
+    "block rule in": 95927,
+    "first refused request (sent)": 95999,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -20,
+      "page request sent, answered +68: VPN"
+     ],
+     [
+      10,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      10,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      10,
+      "watcher: proxy change (system)"
+     ],
+     [
+      82,
+      "page request sent, answered +82: none"
+     ],
+     [
+      182,
+      "page request sent, answered +183: none"
+     ],
+     [
+      284,
+      "page request sent, answered +285: none"
+     ],
+     [
+      383,
+      "page request sent, answered +383: none"
+     ],
+     [
+      484,
+      "page request sent, answered +485: none"
+     ],
+     [
+      584,
+      "page request sent, answered +585: none"
+     ],
+     [
+      684,
+      "page request sent, answered +685: none"
+     ],
+     [
+      784,
+      "page request sent, answered +785: none"
+     ],
+     [
+      886,
+      "page request sent, answered +886: none"
+     ],
+     [
+      985,
+      "page request sent, answered +986: none"
+     ]
+    ],
+    "connect clicked": 104720,
+    "block rule out": 106921,
+    "first answer over the VPN again (sent)": 106968,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 9,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1529,
+     6030
+    ]
+   },
+   {
+    "round": 5,
+    "alibi": "kept awake",
+    "disconnect clicked": 123336,
+    "proxy change (watcher)": 123348,
+    "Alibi background started": null,
+    "Alibi got the change": 123348,
+    "how": "proxy change: blocking first",
+    "block rule in": 123349,
+    "first refused request (sent)": 123369,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      12,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      12,
+      "watcher: proxy change (system)"
+     ],
+     [
+      13,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      33,
+      "page request sent, answered +34: none"
+     ],
+     [
+      134,
+      "page request sent, answered +136: none"
+     ],
+     [
+      250,
+      "page request sent, answered +252: none"
+     ],
+     [
+      335,
+      "page request sent, answered +339: none"
+     ],
+     [
+      435,
+      "page request sent, answered +436: none"
+     ],
+     [
+      535,
+      "page request sent, answered +536: none"
+     ],
+     [
+      637,
+      "page request sent, answered +638: none"
+     ],
+     [
+      738,
+      "page request sent, answered +740: none"
+     ],
+     [
+      840,
+      "page request sent, answered +840: none"
+     ],
+     [
+      940,
+      "page request sent, answered +941: none"
+     ]
+    ],
+    "connect clicked": 132139,
+    "block rule out": 134003,
+    "first answer over the VPN again (sent)": 134029,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 11,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1532,
+     6031
+    ]
+   },
+   {
+    "round": 6,
+    "alibi": "kept awake",
+    "disconnect clicked": 150252,
+    "proxy change (watcher)": 150267,
+    "Alibi background started": null,
+    "Alibi got the change": 150266,
+    "how": "proxy change: blocking first",
+    "block rule in": 150267,
+    "first refused request (sent)": 150318,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -35,
+      "page request sent, answered +66: VPN"
+     ],
+     [
+      14,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      15,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      15,
+      "watcher: proxy change (system)"
+     ],
+     [
+      66,
+      "page request sent, answered +67: none"
+     ],
+     [
+      167,
+      "page request sent, answered +168: none"
+     ],
+     [
+      271,
+      "page request sent, answered +272: none"
+     ],
+     [
+      367,
+      "page request sent, answered +368: none"
+     ],
+     [
+      468,
+      "page request sent, answered +468: none"
+     ],
+     [
+      568,
+      "page request sent, answered +569: none"
+     ],
+     [
+      668,
+      "page request sent, answered +669: none"
+     ],
+     [
+      768,
+      "page request sent, answered +769: none"
+     ],
+     [
+      868,
+      "page request sent, answered +868: none"
+     ],
+     [
+      967,
+      "page request sent, answered +968: none"
+     ]
+    ],
+    "connect clicked": 159069,
+    "block rule out": 160943,
+    "first answer over the VPN again (sent)": 160978,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 13,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1535,
+     6035
+    ]
+   },
+   {
+    "round": 7,
+    "alibi": "kept awake",
+    "disconnect clicked": 177180,
+    "proxy change (watcher)": 177196,
+    "Alibi background started": null,
+    "Alibi got the change": 177196,
+    "how": "proxy change: blocking first",
+    "block rule in": 177197,
+    "first refused request (sent)": 177254,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -26,
+      "page request sent, answered +80: VPN"
+     ],
+     [
+      16,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      16,
+      "watcher: proxy change (system)"
+     ],
+     [
+      17,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      74,
+      "page request sent, answered +74: none"
+     ],
+     [
+      174,
+      "page request sent, answered +175: none"
+     ],
+     [
+      275,
+      "page request sent, answered +276: none"
+     ],
+     [
+      377,
+      "page request sent, answered +378: none"
+     ],
+     [
+      475,
+      "page request sent, answered +476: none"
+     ],
+     [
+      577,
+      "page request sent, answered +578: none"
+     ],
+     [
+      677,
+      "page request sent, answered +678: none"
+     ],
+     [
+      776,
+      "page request sent, answered +777: none"
+     ],
+     [
+      877,
+      "page request sent, answered +877: none"
+     ],
+     [
+      977,
+      "page request sent, answered +978: none"
+     ]
+    ],
+    "connect clicked": 185996,
+    "block rule out": 188745,
+    "first answer over the VPN again (sent)": 188813,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 16,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1541,
+     6040
+    ]
+   },
+   {
+    "round": 8,
+    "alibi": "kept awake",
+    "disconnect clicked": 205115,
+    "proxy change (watcher)": 205132,
+    "Alibi background started": null,
+    "Alibi got the change": 205132,
+    "how": "proxy change: blocking first",
+    "block rule in": 205132,
+    "first refused request (sent)": 205184,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -33,
+      "page request sent, answered +64: VPN"
+     ],
+     [
+      17,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      17,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      17,
+      "watcher: proxy change (system)"
+     ],
+     [
+      69,
+      "page request sent, answered +69: none"
+     ],
+     [
+      170,
+      "page request sent, answered +170: none"
+     ],
+     [
+      270,
+      "page request sent, answered +271: none"
+     ],
+     [
+      371,
+      "page request sent, answered +371: none"
+     ],
+     [
+      470,
+      "page request sent, answered +471: none"
+     ],
+     [
+      571,
+      "page request sent, answered +572: none"
+     ],
+     [
+      670,
+      "page request sent, answered +671: none"
+     ],
+     [
+      771,
+      "page request sent, answered +772: none"
+     ],
+     [
+      872,
+      "page request sent, answered +873: none"
+     ],
+     [
+      972,
+      "page request sent, answered +974: none"
+     ]
+    ],
+    "connect clicked": 213933,
+    "block rule out": 215812,
+    "first answer over the VPN again (sent)": 215824,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 16,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1532,
+     6034
+    ]
+   },
+   {
+    "round": 9,
+    "alibi": "kept awake",
+    "disconnect clicked": 232052,
+    "proxy change (watcher)": 232074,
+    "Alibi background started": null,
+    "Alibi got the change": 232074,
+    "how": "proxy change: blocking first",
+    "block rule in": 232074,
+    "first refused request (sent)": 232110,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -43,
+      "page request sent, answered +52: VPN"
+     ],
+     [
+      22,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      22,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      22,
+      "watcher: proxy change (system)"
+     ],
+     [
+      58,
+      "page request sent, answered +59: none"
+     ],
+     [
+      160,
+      "page request sent, answered +161: none"
+     ],
+     [
+      264,
+      "page request sent, answered +265: none"
+     ],
+     [
+      361,
+      "page request sent, answered +362: none"
+     ],
+     [
+      461,
+      "page request sent, answered +462: none"
+     ],
+     [
+      561,
+      "page request sent, answered +563: none"
+     ],
+     [
+      663,
+      "page request sent, answered +663: none"
+     ],
+     [
+      763,
+      "page request sent, answered +764: none"
+     ],
+     [
+      864,
+      "page request sent, answered +865: none"
+     ],
+     [
+      965,
+      "page request sent, answered +966: none"
+     ]
+    ],
+    "connect clicked": 240870,
+    "block rule out": 243161,
+    "first answer over the VPN again (sent)": 243257,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 21,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1543,
+     6040
+    ]
+   },
+   {
+    "round": 10,
+    "alibi": "kept awake",
+    "disconnect clicked": 259499,
+    "proxy change (watcher)": 259515,
+    "Alibi background started": null,
+    "Alibi got the change": 259514,
+    "how": "proxy change: blocking first",
+    "block rule in": 259515,
+    "first refused request (sent)": 259554,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -44,
+      "page request sent, answered +46: VPN"
+     ],
+     [
+      15,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      16,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      16,
+      "watcher: proxy change (system)"
+     ],
+     [
+      55,
+      "page request sent, answered +56: none"
+     ],
+     [
+      156,
+      "page request sent, answered +157: none"
+     ],
+     [
+      257,
+      "page request sent, answered +259: none"
+     ],
+     [
+      358,
+      "page request sent, answered +358: none"
+     ],
+     [
+      460,
+      "page request sent, answered +462: none"
+     ],
+     [
+      558,
+      "page request sent, answered +560: none"
+     ],
+     [
+      660,
+      "page request sent, answered +661: none"
+     ],
+     [
+      760,
+      "page request sent, answered +761: none"
+     ],
+     [
+      861,
+      "page request sent, answered +862: none"
+     ],
+     [
+      962,
+      "page request sent, answered +962: none"
+     ]
+    ],
+    "connect clicked": 268306,
+    "block rule out": 270222,
+    "first answer over the VPN again (sent)": 270225,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 14,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1535,
+     6035
+    ]
+   },
+   {
+    "round": 11,
+    "alibi": "kept awake",
+    "disconnect clicked": 286414,
+    "proxy change (watcher)": 286436,
+    "Alibi background started": null,
+    "Alibi got the change": 286434,
+    "how": "proxy change: blocking first",
+    "block rule in": 286435,
+    "first refused request (sent)": 286525,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 286424,
+    "raw timeline, first second": [
+     [
+      10,
+      "page request sent, answered +103: VPN"
+     ],
+     [
+      20,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      21,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      22,
+      "watcher: proxy change (system)"
+     ],
+     [
+      111,
+      "page request sent, answered +111: none"
+     ],
+     [
+      211,
+      "page request sent, answered +212: none"
+     ],
+     [
+      313,
+      "page request sent, answered +314: none"
+     ],
+     [
+      411,
+      "page request sent, answered +412: none"
+     ],
+     [
+      512,
+      "page request sent, answered +512: none"
+     ],
+     [
+      612,
+      "page request sent, answered +613: none"
+     ],
+     [
+      712,
+      "page request sent, answered +713: none"
+     ],
+     [
+      813,
+      "page request sent, answered +814: none"
+     ],
+     [
+      914,
+      "page request sent, answered +915: none"
+     ]
+    ],
+    "connect clicked": 295229,
+    "block rule out": 297468,
+    "first answer over the VPN again (sent)": 297471,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 19,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1545,
+     6045
+    ]
+   },
+   {
+    "round": 12,
+    "alibi": "kept awake",
+    "disconnect clicked": 313856,
+    "proxy change (watcher)": 313865,
+    "Alibi background started": null,
+    "Alibi got the change": 313865,
+    "how": "proxy change: blocking first",
+    "block rule in": 313865,
+    "first refused request (sent)": 313952,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -4,
+      "page request sent, answered +79: VPN"
+     ],
+     [
+      9,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      9,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      9,
+      "watcher: proxy change (system)"
+     ],
+     [
+      96,
+      "page request sent, answered +96: none"
+     ],
+     [
+      197,
+      "page request sent, answered +198: none"
+     ],
+     [
+      297,
+      "page request sent, answered +298: none"
+     ],
+     [
+      397,
+      "page request sent, answered +397: none"
+     ],
+     [
+      498,
+      "page request sent, answered +504: none"
+     ],
+     [
+      597,
+      "page request sent, answered +598: none"
+     ],
+     [
+      698,
+      "page request sent, answered +699: none"
+     ],
+     [
+      798,
+      "page request sent, answered +799: none"
+     ],
+     [
+      898,
+      "page request sent, answered +898: none"
+     ],
+     [
+      998,
+      "page request sent, answered +999: none"
+     ]
+    ],
+    "connect clicked": 322660,
+    "block rule out": 324587,
+    "first answer over the VPN again (sent)": 324603,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 8,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1528,
+     6029,
+     7535
+    ]
+   },
+   {
+    "round": 13,
+    "alibi": "kept awake",
+    "disconnect clicked": 340788,
+    "proxy change (watcher)": 340799,
+    "Alibi background started": null,
+    "Alibi got the change": 340799,
+    "how": "proxy change: blocking first",
+    "block rule in": 340800,
+    "first refused request (sent)": 340876,
+    "requests sent in the 8 s": 81,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -13,
+      "page request sent, answered +106: VPN"
+     ],
+     [
+      11,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      11,
+      "watcher: proxy change (system)"
+     ],
+     [
+      12,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      88,
+      "page request sent, answered +88: none"
+     ],
+     [
+      188,
+      "page request sent, answered +189: none"
+     ],
+     [
+      288,
+      "page request sent, answered +290: none"
+     ],
+     [
+      389,
+      "page request sent, answered +390: none"
+     ],
+     [
+      489,
+      "page request sent, answered +490: none"
+     ],
+     [
+      590,
+      "page request sent, answered +591: none"
+     ],
+     [
+      690,
+      "page request sent, answered +691: none"
+     ],
+     [
+      790,
+      "page request sent, answered +791: none"
+     ],
+     [
+      890,
+      "page request sent, answered +890: none"
+     ],
+     [
+      990,
+      "page request sent, answered +991: none"
+     ]
+    ],
+    "connect clicked": 349593,
+    "block rule out": 351524,
+    "first answer over the VPN again (sent)": 351526,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 10,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1530,
+     6031
+    ]
+   },
+   {
+    "round": 14,
+    "alibi": "kept awake",
+    "disconnect clicked": 367705,
+    "proxy change (watcher)": 367718,
+    "Alibi background started": null,
+    "Alibi got the change": 367717,
+    "how": "proxy change: blocking first",
+    "block rule in": 367717,
+    "first refused request (sent)": 367813,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 367713,
+    "raw timeline, first second": [
+     [
+      8,
+      "page request sent, answered +93: VPN"
+     ],
+     [
+      12,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      12,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      13,
+      "watcher: proxy change (system)"
+     ],
+     [
+      108,
+      "page request sent, answered +109: none"
+     ],
+     [
+      208,
+      "page request sent, answered +209: none"
+     ],
+     [
+      309,
+      "page request sent, answered +310: none"
+     ],
+     [
+      408,
+      "page request sent, answered +409: none"
+     ],
+     [
+      510,
+      "page request sent, answered +511: none"
+     ],
+     [
+      610,
+      "page request sent, answered +611: none"
+     ],
+     [
+      710,
+      "page request sent, answered +711: none"
+     ],
+     [
+      809,
+      "page request sent, answered +810: none"
+     ],
+     [
+      910,
+      "page request sent, answered +911: none"
+     ]
+    ],
+    "connect clicked": 376514,
+    "block rule out": 378769,
+    "first answer over the VPN again (sent)": 378866,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 11,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1532,
+     6030
+    ]
+   },
+   {
+    "round": 15,
+    "alibi": "kept awake",
+    "disconnect clicked": 395130,
+    "proxy change (watcher)": 395151,
+    "Alibi background started": null,
+    "Alibi got the change": 395150,
+    "how": "proxy change: blocking first",
+    "block rule in": 395150,
+    "first refused request (sent)": 395247,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 395147,
+    "raw timeline, first second": [
+     [
+      17,
+      "page request sent, answered +96: VPN"
+     ],
+     [
+      20,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      20,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      21,
+      "watcher: proxy change (system)"
+     ],
+     [
+      117,
+      "page request sent, answered +117: none"
+     ],
+     [
+      217,
+      "page request sent, answered +218: none"
+     ],
+     [
+      318,
+      "page request sent, answered +318: none"
+     ],
+     [
+      418,
+      "page request sent, answered +419: none"
+     ],
+     [
+      519,
+      "page request sent, answered +520: none"
+     ],
+     [
+      621,
+      "page request sent, answered +622: none"
+     ],
+     [
+      723,
+      "page request sent, answered +725: none"
+     ],
+     [
+      824,
+      "page request sent, answered +825: none"
+     ],
+     [
+      925,
+      "page request sent, answered +926: none"
+     ]
+    ],
+    "connect clicked": 403950,
+    "block rule out": 406798,
+    "first answer over the VPN again (sent)": 406829,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 19,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1541,
+     6040
+    ]
+   },
+   {
+    "round": 16,
+    "alibi": "kept awake",
+    "disconnect clicked": 423081,
+    "proxy change (watcher)": 423102,
+    "Alibi background started": null,
+    "Alibi got the change": 423100,
+    "how": "proxy change: blocking first",
+    "block rule in": 423101,
+    "first refused request (sent)": 423123,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      19,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      20,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      21,
+      "watcher: proxy change (system)"
+     ],
+     [
+      42,
+      "page request sent, answered +43: none"
+     ],
+     [
+      143,
+      "page request sent, answered +144: none"
+     ],
+     [
+      245,
+      "page request sent, answered +246: none"
+     ],
+     [
+      345,
+      "page request sent, answered +346: none"
+     ],
+     [
+      447,
+      "page request sent, answered +449: none"
+     ],
+     [
+      546,
+      "page request sent, answered +547: none"
+     ],
+     [
+      647,
+      "page request sent, answered +648: none"
+     ],
+     [
+      747,
+      "page request sent, answered +748: none"
+     ],
+     [
+      848,
+      "page request sent, answered +849: none"
+     ],
+     [
+      949,
+      "page request sent, answered +950: none"
+     ]
+    ],
+    "connect clicked": 431903,
+    "block rule out": 433832,
+    "first answer over the VPN again (sent)": 433918,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 17,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1543,
+     6044
+    ]
+   },
+   {
+    "round": 17,
+    "alibi": "kept awake",
+    "disconnect clicked": 450017,
+    "proxy change (watcher)": 450034,
+    "Alibi background started": null,
+    "Alibi got the change": 450035,
+    "how": "proxy change: blocking first",
+    "block rule in": 450035,
+    "first refused request (sent)": 450035,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      17,
+      "watcher: proxy change (system)"
+     ],
+     [
+      18,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      18,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      18,
+      "page request sent, answered +19: none"
+     ],
+     [
+      118,
+      "page request sent, answered +119: none"
+     ],
+     [
+      222,
+      "page request sent, answered +223: none"
+     ],
+     [
+      322,
+      "page request sent, answered +322: none"
+     ],
+     [
+      423,
+      "page request sent, answered +424: none"
+     ],
+     [
+      523,
+      "page request sent, answered +524: none"
+     ],
+     [
+      624,
+      "page request sent, answered +625: none"
+     ],
+     [
+      725,
+      "page request sent, answered +726: none"
+     ],
+     [
+      825,
+      "page request sent, answered +826: none"
+     ],
+     [
+      926,
+      "page request sent, answered +927: none"
+     ]
+    ],
+    "connect clicked": 458836,
+    "block rule out": 461869,
+    "first answer over the VPN again (sent)": 461920,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 16,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1541,
+     6038
+    ]
+   },
+   {
+    "round": 18,
+    "alibi": "kept awake",
+    "disconnect clicked": 477969,
+    "proxy change (watcher)": 477987,
+    "Alibi background started": null,
+    "Alibi got the change": 477987,
+    "how": "proxy change: blocking first",
+    "block rule in": 477987,
+    "first refused request (sent)": 478000,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      18,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      18,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      18,
+      "watcher: proxy change (system)"
+     ],
+     [
+      31,
+      "page request sent, answered +32: none"
+     ],
+     [
+      132,
+      "page request sent, answered +133: none"
+     ],
+     [
+      245,
+      "page request sent, answered +248: none"
+     ],
+     [
+      334,
+      "page request sent, answered +335: none"
+     ],
+     [
+      432,
+      "page request sent, answered +433: none"
+     ],
+     [
+      532,
+      "page request sent, answered +534: none"
+     ],
+     [
+      633,
+      "page request sent, answered +634: none"
+     ],
+     [
+      733,
+      "page request sent, answered +734: none"
+     ],
+     [
+      833,
+      "page request sent, answered +834: none"
+     ],
+     [
+      933,
+      "page request sent, answered +934: none"
+     ]
+    ],
+    "connect clicked": 486786,
+    "block rule out": 488666,
+    "first answer over the VPN again (sent)": 488669,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 17,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1536,
+     6035
+    ]
+   },
+   {
+    "round": 19,
+    "alibi": "kept awake",
+    "disconnect clicked": 504901,
+    "proxy change (watcher)": 504921,
+    "Alibi background started": null,
+    "Alibi got the change": 504920,
+    "how": "proxy change: blocking first",
+    "block rule in": 504921,
+    "first refused request (sent)": 504948,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      19,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      20,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      20,
+      "watcher: proxy change (system)"
+     ],
+     [
+      47,
+      "page request sent, answered +47: none"
+     ],
+     [
+      147,
+      "page request sent, answered +149: none"
+     ],
+     [
+      258,
+      "page request sent, answered +260: none"
+     ],
+     [
+      348,
+      "page request sent, answered +349: none"
+     ],
+     [
+      450,
+      "page request sent, answered +452: none"
+     ],
+     [
+      551,
+      "page request sent, answered +553: none"
+     ],
+     [
+      651,
+      "page request sent, answered +652: none"
+     ],
+     [
+      751,
+      "page request sent, answered +752: none"
+     ],
+     [
+      851,
+      "page request sent, answered +852: none"
+     ],
+     [
+      951,
+      "page request sent, answered +952: none"
+     ]
+    ],
+    "connect clicked": 513719,
+    "block rule out": 515638,
+    "first answer over the VPN again (sent)": 515696,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 18,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1538,
+     6039
+    ]
+   },
+   {
+    "round": 20,
+    "alibi": "kept awake",
+    "disconnect clicked": 531845,
+    "proxy change (watcher)": 531864,
+    "Alibi background started": null,
+    "Alibi got the change": 531863,
+    "how": "proxy change: blocking first",
+    "block rule in": 531863,
+    "first refused request (sent)": 531878,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      18,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      18,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      19,
+      "watcher: proxy change (system)"
+     ],
+     [
+      33,
+      "page request sent, answered +34: none"
+     ],
+     [
+      134,
+      "page request sent, answered +135: none"
+     ],
+     [
+      236,
+      "page request sent, answered +238: none"
+     ],
+     [
+      336,
+      "page request sent, answered +337: none"
+     ],
+     [
+      436,
+      "page request sent, answered +437: none"
+     ],
+     [
+      536,
+      "page request sent, answered +537: none"
+     ],
+     [
+      636,
+      "page request sent, answered +637: none"
+     ],
+     [
+      737,
+      "page request sent, answered +738: none"
+     ],
+     [
+      837,
+      "page request sent, answered +838: none"
+     ],
+     [
+      938,
+      "page request sent, answered +939: none"
+     ]
+    ],
+    "connect clicked": 540660,
+    "block rule out": 542967,
+    "first answer over the VPN again (sent)": 543032,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 17,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1538,
+     6038
+    ]
+   }
+  ],
+  "stopped": [
+   {
+    "round": 1,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 9360,
+    "proxy change (watcher)": 9389,
+    "Alibi background started": 9394,
+    "Alibi got the change": 9427,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 9436,
+    "first refused request (sent)": 9453,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -8,
+      "page request sent, answered +107: VPN"
+     ],
+     [
+      29,
+      "watcher: proxy change (system)"
+     ],
+     [
+      34,
+      "browser: Alibi's background started"
+     ],
+     [
+      62,
+      "Alibi: background started"
+     ],
+     [
+      67,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      68,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      73,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      76,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      93,
+      "page request sent, answered +96: none"
+     ],
+     [
+      193,
+      "page request sent, answered +194: none"
+     ],
+     [
+      293,
+      "page request sent, answered +294: none"
+     ],
+     [
+      393,
+      "page request sent, answered +394: none"
+     ],
+     [
+      494,
+      "page request sent, answered +508: none"
+     ],
+     [
+      596,
+      "page request sent, answered +597: none"
+     ],
+     [
+      695,
+      "page request sent, answered +696: none"
+     ],
+     [
+      795,
+      "page request sent, answered +795: none"
+     ],
+     [
+      895,
+      "page request sent, answered +896: none"
+     ],
+     [
+      996,
+      "page request sent, answered +997: none"
+     ]
+    ],
+    "connect clicked": 18188,
+    "block rule out": 20556,
+    "first answer over the VPN again (sent)": 20606,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 27,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1636,
+     6136
+    ]
+   },
+   {
+    "round": 2,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 31561,
+    "proxy change (watcher)": 31581,
+    "Alibi background started": 31585,
+    "Alibi got the change": 31604,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 31609,
+    "first refused request (sent)": 31673,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 31572,
+    "raw timeline, first second": [
+     [
+      11,
+      "page request sent, answered +104: VPN"
+     ],
+     [
+      20,
+      "watcher: proxy change (system)"
+     ],
+     [
+      24,
+      "browser: Alibi's background started"
+     ],
+     [
+      36,
+      "Alibi: background started"
+     ],
+     [
+      43,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      43,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      44,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      48,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      112,
+      "page request sent, answered +114: none"
+     ],
+     [
+      137,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      165,
+      "Alibi: closing connections"
+     ],
+     [
+      211,
+      "page request sent, answered +212: none"
+     ],
+     [
+      312,
+      "page request sent, answered +314: none"
+     ],
+     [
+      412,
+      "page request sent, answered +413: none"
+     ],
+     [
+      472,
+      "Alibi: connections closed"
+     ],
+     [
+      512,
+      "page request sent, answered +512: none"
+     ],
+     [
+      613,
+      "page request sent, answered +614: none"
+     ],
+     [
+      713,
+      "page request sent, answered +715: none"
+     ],
+     [
+      814,
+      "page request sent, answered +815: none"
+     ],
+     [
+      915,
+      "page request sent, answered +916: none"
+     ]
+    ],
+    "connect clicked": 40379,
+    "block rule out": 42333,
+    "first answer over the VPN again (sent)": 42416,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 20,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     64,
+     1622,
+     6119
+    ]
+   },
+   {
+    "round": 3,
+    "alibi": "could not be stopped",
+    "disconnect clicked": 58026,
+    "proxy change (watcher)": 58047,
+    "Alibi background started": null,
+    "Alibi got the change": 58047,
+    "how": "proxy change: blocking first",
+    "block rule in": 58049,
+    "first refused request (sent)": 58101,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -27,
+      "page request sent, answered +77: VPN"
+     ],
+     [
+      21,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      21,
+      "watcher: proxy change (system)"
+     ],
+     [
+      23,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      75,
+      "page request sent, answered +77: none"
+     ],
+     [
+      173,
+      "page request sent, answered +174: none"
+     ],
+     [
+      273,
+      "page request sent, answered +274: none"
+     ],
+     [
+      373,
+      "page request sent, answered +374: none"
+     ],
+     [
+      476,
+      "page request sent, answered +476: none"
+     ],
+     [
+      575,
+      "page request sent, answered +575: none"
+     ],
+     [
+      676,
+      "page request sent, answered +677: none"
+     ],
+     [
+      776,
+      "page request sent, answered +777: none"
+     ],
+     [
+      877,
+      "page request sent, answered +878: none"
+     ],
+     [
+      977,
+      "page request sent, answered +978: none"
+     ]
+    ],
+    "connect clicked": 66840,
+    "block rule out": 69163,
+    "first answer over the VPN again (sent)": 69255,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 20,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1580,
+     6080
+    ]
+   },
+   {
+    "round": 4,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 80221,
+    "proxy change (watcher)": 80239,
+    "Alibi background started": 80244,
+    "Alibi got the change": 80259,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 80263,
+    "first refused request (sent)": 80320,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -3,
+      "page request sent, answered +97: VPN"
+     ],
+     [
+      18,
+      "watcher: proxy change (system)"
+     ],
+     [
+      23,
+      "browser: Alibi's background started"
+     ],
+     [
+      33,
+      "Alibi: background started"
+     ],
+     [
+      38,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      39,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      41,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      42,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      99,
+      "page request sent, answered +101: none"
+     ],
+     [
+      123,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      148,
+      "Alibi: closing connections"
+     ],
+     [
+      198,
+      "page request sent, answered +199: none"
+     ],
+     [
+      298,
+      "page request sent, answered +299: none"
+     ],
+     [
+      401,
+      "page request sent, answered +402: none"
+     ],
+     [
+      454,
+      "Alibi: connections closed"
+     ],
+     [
+      498,
+      "page request sent, answered +499: none"
+     ],
+     [
+      598,
+      "page request sent, answered +599: none"
+     ],
+     [
+      698,
+      "page request sent, answered +699: none"
+     ],
+     [
+      798,
+      "page request sent, answered +799: none"
+     ],
+     [
+      898,
+      "page request sent, answered +899: none"
+     ],
+     [
+      998,
+      "page request sent, answered +999: none"
+     ]
+    ],
+    "connect clicked": 89025,
+    "block rule out": 90950,
+    "first answer over the VPN again (sent)": 90960,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 17,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     55,
+     1597,
+     6098
+    ]
+   },
+   {
+    "round": 5,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 101908,
+    "proxy change (watcher)": 101927,
+    "Alibi background started": 101930,
+    "Alibi got the change": 101948,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 101953,
+    "first refused request (sent)": 101935,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      19,
+      "watcher: proxy change (system)"
+     ],
+     [
+      22,
+      "browser: Alibi's background started"
+     ],
+     [
+      27,
+      "page request sent, answered +159: none"
+     ],
+     [
+      34,
+      "Alibi: background started"
+     ],
+     [
+      40,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      41,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      43,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      45,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      126,
+      "page request sent, answered +129: none"
+     ],
+     [
+      145,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      157,
+      "Alibi: closing connections"
+     ],
+     [
+      226,
+      "page request sent, answered +227: none"
+     ],
+     [
+      331,
+      "page request sent, answered +333: none"
+     ],
+     [
+      426,
+      "page request sent, answered +427: none"
+     ],
+     [
+      463,
+      "Alibi: connections closed"
+     ],
+     [
+      526,
+      "page request sent, answered +530: none"
+     ],
+     [
+      626,
+      "page request sent, answered +627: none"
+     ],
+     [
+      726,
+      "page request sent, answered +727: none"
+     ],
+     [
+      826,
+      "page request sent, answered +827: none"
+     ],
+     [
+      926,
+      "page request sent, answered +927: none"
+     ]
+    ],
+    "connect clicked": 110719,
+    "block rule out": 112668,
+    "first answer over the VPN again (sent)": 112670,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 18,
+    "net log: DIRECT for the server, started by the page": [
+     29
+    ],
+    "net log: DIRECT for the server, started by an extension": [
+     63,
+     1609,
+     6109
+    ]
+   },
+   {
+    "round": 6,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 123589,
+    "proxy change (watcher)": 123622,
+    "Alibi background started": 123624,
+    "Alibi got the change": 123647,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 123652,
+    "first refused request (sent)": 123656,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -34,
+      "page request sent, answered +70: VPN"
+     ],
+     [
+      33,
+      "watcher: proxy change (system)"
+     ],
+     [
+      35,
+      "browser: Alibi's background started"
+     ],
+     [
+      48,
+      "Alibi: background started"
+     ],
+     [
+      58,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      59,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      59,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      63,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      67,
+      "page request sent, answered +68: none"
+     ],
+     [
+      130,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      157,
+      "Alibi: closing connections"
+     ],
+     [
+      167,
+      "page request sent, answered +168: none"
+     ],
+     [
+      267,
+      "page request sent, answered +269: none"
+     ],
+     [
+      369,
+      "page request sent, answered +371: none"
+     ],
+     [
+      462,
+      "Alibi: connections closed"
+     ],
+     [
+      468,
+      "page request sent, answered +469: none"
+     ],
+     [
+      568,
+      "page request sent, answered +569: none"
+     ],
+     [
+      668,
+      "page request sent, answered +670: none"
+     ],
+     [
+      769,
+      "page request sent, answered +770: none"
+     ],
+     [
+      870,
+      "page request sent, answered +872: none"
+     ],
+     [
+      970,
+      "page request sent, answered +971: none"
+     ]
+    ],
+    "connect clicked": 132402,
+    "block rule out": 134324,
+    "first answer over the VPN again (sent)": 134396,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 31,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     71,
+     1618,
+     6118
+    ]
+   },
+   {
+    "round": 7,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 145281,
+    "proxy change (watcher)": 145301,
+    "Alibi background started": 145304,
+    "Alibi got the change": 145331,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 145336,
+    "first refused request (sent)": 145362,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -20,
+      "page request sent, answered +93: VPN"
+     ],
+     [
+      20,
+      "watcher: proxy change (system)"
+     ],
+     [
+      23,
+      "browser: Alibi's background started"
+     ],
+     [
+      36,
+      "Alibi: background started"
+     ],
+     [
+      50,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      51,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      51,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      55,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      81,
+      "page request sent, answered +83: none"
+     ],
+     [
+      181,
+      "page request sent, answered +182: none"
+     ],
+     [
+      281,
+      "page request sent, answered +282: none"
+     ],
+     [
+      384,
+      "page request sent, answered +385: none"
+     ],
+     [
+      482,
+      "page request sent, answered +483: none"
+     ],
+     [
+      582,
+      "page request sent, answered +583: none"
+     ],
+     [
+      683,
+      "page request sent, answered +684: none"
+     ],
+     [
+      784,
+      "page request sent, answered +785: none"
+     ],
+     [
+      885,
+      "page request sent, answered +887: none"
+     ],
+     [
+      986,
+      "page request sent, answered +987: none"
+     ]
+    ],
+    "connect clicked": 154093,
+    "block rule out": 156070,
+    "first answer over the VPN again (sent)": 156123,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 19,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1599,
+     6098
+    ]
+   },
+   {
+    "round": 8,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 166971,
+    "proxy change (watcher)": 166990,
+    "Alibi background started": 166994,
+    "Alibi got the change": 167022,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 167025,
+    "first refused request (sent)": 167070,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -1,
+      "page request sent, answered +105: VPN"
+     ],
+     [
+      19,
+      "watcher: proxy change (system)"
+     ],
+     [
+      23,
+      "browser: Alibi's background started"
+     ],
+     [
+      40,
+      "Alibi: background started"
+     ],
+     [
+      51,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      52,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      52,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      54,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      99,
+      "page request sent, answered +100: none"
+     ],
+     [
+      199,
+      "page request sent, answered +200: none"
+     ],
+     [
+      299,
+      "page request sent, answered +300: none"
+     ],
+     [
+      401,
+      "page request sent, answered +401: none"
+     ],
+     [
+      505,
+      "page request sent, answered +505: none"
+     ],
+     [
+      601,
+      "page request sent, answered +602: none"
+     ],
+     [
+      701,
+      "page request sent, answered +703: none"
+     ],
+     [
+      802,
+      "page request sent, answered +803: none"
+     ],
+     [
+      903,
+      "page request sent, answered +904: none"
+     ]
+    ],
+    "connect clicked": 175788,
+    "block rule out": 177740,
+    "first answer over the VPN again (sent)": 177822,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 18,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1599,
+     6099
+    ]
+   },
+   {
+    "round": 9,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 188679,
+    "proxy change (watcher)": 188706,
+    "Alibi background started": 188708,
+    "Alibi got the change": 188727,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 188732,
+    "first refused request (sent)": 188779,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -1,
+      "page request sent, answered +108: VPN"
+     ],
+     [
+      27,
+      "watcher: proxy change (system)"
+     ],
+     [
+      29,
+      "browser: Alibi's background started"
+     ],
+     [
+      41,
+      "Alibi: background started"
+     ],
+     [
+      48,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      49,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      50,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      53,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      100,
+      "page request sent, answered +101: none"
+     ],
+     [
+      134,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      163,
+      "Alibi: closing connections"
+     ],
+     [
+      202,
+      "page request sent, answered +202: none"
+     ],
+     [
+      302,
+      "page request sent, answered +304: none"
+     ],
+     [
+      402,
+      "page request sent, answered +403: none"
+     ],
+     [
+      472,
+      "Alibi: connections closed"
+     ],
+     [
+      504,
+      "page request sent, answered +505: none"
+     ],
+     [
+      604,
+      "page request sent, answered +606: none"
+     ],
+     [
+      705,
+      "page request sent, answered +707: none"
+     ],
+     [
+      805,
+      "page request sent, answered +806: none"
+     ],
+     [
+      906,
+      "page request sent, answered +907: none"
+     ]
+    ],
+    "connect clicked": 197494,
+    "block rule out": 199463,
+    "first answer over the VPN again (sent)": 199533,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 25,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     61,
+     1608,
+     6109
+    ]
+   },
+   {
+    "round": 10,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 210369,
+    "proxy change (watcher)": 210392,
+    "Alibi background started": 210395,
+    "Alibi got the change": 210414,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 210416,
+    "first refused request (sent)": 210480,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 210380,
+    "raw timeline, first second": [
+     [
+      11,
+      "page request sent, answered +134: VPN"
+     ],
+     [
+      23,
+      "watcher: proxy change (system)"
+     ],
+     [
+      26,
+      "browser: Alibi's background started"
+     ],
+     [
+      37,
+      "Alibi: background started"
+     ],
+     [
+      45,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      45,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      46,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      47,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      111,
+      "page request sent, answered +113: none"
+     ],
+     [
+      124,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      152,
+      "Alibi: closing connections"
+     ],
+     [
+      211,
+      "page request sent, answered +212: none"
+     ],
+     [
+      328,
+      "page request sent, answered +331: none"
+     ],
+     [
+      415,
+      "page request sent, answered +416: none"
+     ],
+     [
+      456,
+      "Alibi: connections closed"
+     ],
+     [
+      513,
+      "page request sent, answered +513: none"
+     ],
+     [
+      614,
+      "page request sent, answered +614: none"
+     ],
+     [
+      714,
+      "page request sent, answered +715: none"
+     ],
+     [
+      815,
+      "page request sent, answered +816: none"
+     ],
+     [
+      916,
+      "page request sent, answered +918: none"
+     ]
+    ],
+    "connect clicked": 219180,
+    "block rule out": 221507,
+    "first answer over the VPN again (sent)": 221522,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 22,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     62,
+     1611,
+     6112
+    ]
+   },
+   {
+    "round": 11,
+    "alibi": "could not be stopped",
+    "disconnect clicked": 232559,
+    "proxy change (watcher)": 232589,
+    "Alibi background started": null,
+    "Alibi got the change": 232590,
+    "how": "proxy change: blocking first",
+    "block rule in": 232591,
+    "first refused request (sent)": 232669,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 232569,
+    "raw timeline, first second": [
+     [
+      10,
+      "page request sent, answered +112: VPN"
+     ],
+     [
+      30,
+      "watcher: proxy change (system)"
+     ],
+     [
+      31,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      32,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      110,
+      "page request sent, answered +112: none"
+     ],
+     [
+      210,
+      "page request sent, answered +212: none"
+     ],
+     [
+      328,
+      "page request sent, answered +332: none"
+     ],
+     [
+      410,
+      "page request sent, answered +412: none"
+     ],
+     [
+      511,
+      "page request sent, answered +512: none"
+     ],
+     [
+      611,
+      "page request sent, answered +613: none"
+     ],
+     [
+      711,
+      "page request sent, answered +712: none"
+     ],
+     [
+      811,
+      "page request sent, answered +813: none"
+     ],
+     [
+      911,
+      "page request sent, answered +912: none"
+     ]
+    ],
+    "connect clicked": 241379,
+    "block rule out": 243349,
+    "first answer over the VPN again (sent)": 243438,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 29,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1570,
+     6070
+    ]
+   },
+   {
+    "round": 12,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 254271,
+    "proxy change (watcher)": 254300,
+    "Alibi background started": 254306,
+    "Alibi got the change": 254339,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 254342,
+    "first refused request (sent)": 254397,
+    "requests sent in the 8 s": 82,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      254297,
+      254377
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      26,
+      "page request sent, answered +106: home"
+     ],
+     [
+      29,
+      "watcher: proxy change (system)"
+     ],
+     [
+      35,
+      "browser: Alibi's background started"
+     ],
+     [
+      50,
+      "Alibi: background started"
+     ],
+     [
+      68,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      68,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      69,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      71,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      126,
+      "page request sent, answered +132: none"
+     ],
+     [
+      226,
+      "page request sent, answered +227: none"
+     ],
+     [
+      328,
+      "page request sent, answered +331: none"
+     ],
+     [
+      431,
+      "page request sent, answered +432: none"
+     ],
+     [
+      529,
+      "page request sent, answered +530: none"
+     ],
+     [
+      629,
+      "page request sent, answered +630: none"
+     ],
+     [
+      730,
+      "page request sent, answered +732: none"
+     ],
+     [
+      831,
+      "page request sent, answered +832: none"
+     ],
+     [
+      931,
+      "page request sent, answered +932: none"
+     ]
+    ],
+    "connect clicked": 263082,
+    "block rule out": 265034,
+    "first answer over the VPN again (sent)": 265051,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 27,
+    "net log: DIRECT for the server, started by the page": [
+     29
+    ],
+    "net log: DIRECT for the server, started by an extension": [
+     1604,
+     6103
+    ]
+   },
+   {
+    "round": 13,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 275949,
+    "proxy change (watcher)": 275970,
+    "Alibi background started": 275974,
+    "Alibi got the change": 275995,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 276001,
+    "first refused request (sent)": 276003,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -49,
+      "page request sent, answered +53: VPN"
+     ],
+     [
+      21,
+      "watcher: proxy change (system)"
+     ],
+     [
+      25,
+      "browser: Alibi's background started"
+     ],
+     [
+      36,
+      "Alibi: background started"
+     ],
+     [
+      46,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      48,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      49,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      52,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      54,
+      "page request sent, answered +55: none"
+     ],
+     [
+      135,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      153,
+      "page request sent, answered +155: none"
+     ],
+     [
+      168,
+      "Alibi: closing connections"
+     ],
+     [
+      253,
+      "page request sent, answered +255: none"
+     ],
+     [
+      361,
+      "page request sent, answered +365: none"
+     ],
+     [
+      458,
+      "page request sent, answered +460: none"
+     ],
+     [
+      476,
+      "Alibi: connections closed"
+     ],
+     [
+      556,
+      "page request sent, answered +556: none"
+     ],
+     [
+      655,
+      "page request sent, answered +657: none"
+     ],
+     [
+      755,
+      "page request sent, answered +757: none"
+     ],
+     [
+      855,
+      "page request sent, answered +856: none"
+     ],
+     [
+      955,
+      "page request sent, answered +956: none"
+     ]
+    ],
+    "connect clicked": 284762,
+    "block rule out": 287082,
+    "first answer over the VPN again (sent)": 287156,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 20,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     60,
+     1621,
+     6121
+    ]
+   },
+   {
+    "round": 14,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 298139,
+    "proxy change (watcher)": 298164,
+    "Alibi background started": 298170,
+    "Alibi got the change": 298200,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 298206,
+    "first refused request (sent)": 298215,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -24,
+      "page request sent, answered +86: VPN"
+     ],
+     [
+      25,
+      "watcher: proxy change (system)"
+     ],
+     [
+      31,
+      "browser: Alibi's background started"
+     ],
+     [
+      53,
+      "Alibi: background started"
+     ],
+     [
+      61,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      62,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      64,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      67,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      76,
+      "page request sent, answered +77: none"
+     ],
+     [
+      175,
+      "page request sent, answered +176: none"
+     ],
+     [
+      277,
+      "page request sent, answered +278: none"
+     ],
+     [
+      377,
+      "page request sent, answered +377: none"
+     ],
+     [
+      477,
+      "page request sent, answered +478: none"
+     ],
+     [
+      576,
+      "page request sent, answered +577: none"
+     ],
+     [
+      677,
+      "page request sent, answered +678: none"
+     ],
+     [
+      777,
+      "page request sent, answered +778: none"
+     ],
+     [
+      878,
+      "page request sent, answered +879: none"
+     ],
+     [
+      977,
+      "page request sent, answered +978: none"
+     ]
+    ],
+    "connect clicked": 306966,
+    "block rule out": 308948,
+    "first answer over the VPN again (sent)": 308972,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 24,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1608,
+     6109
+    ]
+   },
+   {
+    "round": 15,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 319867,
+    "proxy change (watcher)": 319891,
+    "Alibi background started": 319892,
+    "Alibi got the change": 319911,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 319917,
+    "first refused request (sent)": 319941,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -29,
+      "page request sent, answered +74: VPN"
+     ],
+     [
+      24,
+      "watcher: proxy change (system)"
+     ],
+     [
+      25,
+      "browser: Alibi's background started"
+     ],
+     [
+      34,
+      "Alibi: background started"
+     ],
+     [
+      44,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      45,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      48,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      50,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      74,
+      "page request sent, answered +75: none"
+     ],
+     [
+      127,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      168,
+      "Alibi: closing connections"
+     ],
+     [
+      172,
+      "page request sent, answered +172: none"
+     ],
+     [
+      272,
+      "page request sent, answered +274: none"
+     ],
+     [
+      372,
+      "page request sent, answered +373: none"
+     ],
+     [
+      473,
+      "page request sent, answered +474: none"
+     ],
+     [
+      476,
+      "Alibi: connections closed"
+     ],
+     [
+      574,
+      "page request sent, answered +575: none"
+     ],
+     [
+      673,
+      "page request sent, answered +674: none"
+     ],
+     [
+      774,
+      "page request sent, answered +775: none"
+     ],
+     [
+      875,
+      "page request sent, answered +876: none"
+     ],
+     [
+      976,
+      "page request sent, answered +977: none"
+     ]
+    ],
+    "connect clicked": 328681,
+    "block rule out": 330655,
+    "first answer over the VPN again (sent)": 330684,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 12,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     50,
+     1590,
+     1740,
+     6090
+    ]
+   },
+   {
+    "round": 16,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 341571,
+    "proxy change (watcher)": 341615,
+    "Alibi background started": 341617,
+    "Alibi got the change": 341643,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 341647,
+    "first refused request (sent)": 341728,
+    "requests sent in the 8 s": 82,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      341629,
+      341729
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -44,
+      "page request sent, answered +56: VPN"
+     ],
+     [
+      44,
+      "watcher: proxy change (system)"
+     ],
+     [
+      46,
+      "browser: Alibi's background started"
+     ],
+     [
+      54,
+      "Alibi: background started"
+     ],
+     [
+      58,
+      "page request sent, answered +158: home"
+     ],
+     [
+      72,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      72,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      73,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      76,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      157,
+      "page request sent, answered +158: none"
+     ],
+     [
+      260,
+      "page request sent, answered +261: none"
+     ],
+     [
+      362,
+      "page request sent, answered +366: none"
+     ],
+     [
+      465,
+      "page request sent, answered +465: none"
+     ],
+     [
+      561,
+      "page request sent, answered +562: none"
+     ],
+     [
+      661,
+      "page request sent, answered +662: none"
+     ],
+     [
+      762,
+      "page request sent, answered +763: none"
+     ],
+     [
+      863,
+      "page request sent, answered +864: none"
+     ],
+     [
+      962,
+      "page request sent, answered +963: none"
+     ]
+    ],
+    "connect clicked": 350387,
+    "block rule out": 352297,
+    "first answer over the VPN again (sent)": 352392,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 32,
+    "net log: DIRECT for the server, started by the page": [
+     56
+    ],
+    "net log: DIRECT for the server, started by an extension": [
+     1610,
+     6110
+    ]
+   },
+   {
+    "round": 17,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 363267,
+    "proxy change (watcher)": 363288,
+    "Alibi background started": 363289,
+    "Alibi got the change": 363322,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 363329,
+    "first refused request (sent)": 363342,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -26,
+      "page request sent, answered +76: VPN"
+     ],
+     [
+      21,
+      "watcher: proxy change (system)"
+     ],
+     [
+      22,
+      "browser: Alibi's background started"
+     ],
+     [
+      48,
+      "Alibi: background started"
+     ],
+     [
+      55,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      56,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      59,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      62,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      75,
+      "page request sent, answered +77: none"
+     ],
+     [
+      135,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      152,
+      "Alibi: closing connections"
+     ],
+     [
+      176,
+      "page request sent, answered +177: none"
+     ],
+     [
+      277,
+      "page request sent, answered +282: none"
+     ],
+     [
+      379,
+      "page request sent, answered +381: none"
+     ],
+     [
+      455,
+      "Alibi: connections closed"
+     ],
+     [
+      477,
+      "page request sent, answered +478: none"
+     ],
+     [
+      578,
+      "page request sent, answered +578: none"
+     ],
+     [
+      680,
+      "page request sent, answered +681: none"
+     ],
+     [
+      781,
+      "page request sent, answered +782: none"
+     ],
+     [
+      882,
+      "page request sent, answered +883: none"
+     ],
+     [
+      982,
+      "page request sent, answered +983: none"
+     ]
+    ],
+    "connect clicked": 372098,
+    "block rule out": 374352,
+    "first answer over the VPN again (sent)": 374396,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 9,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     46,
+     1587,
+     6088
+    ]
+   },
+   {
+    "round": 18,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 385473,
+    "proxy change (watcher)": 385504,
+    "Alibi background started": 385506,
+    "Alibi got the change": 385520,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 385525,
+    "first refused request (sent)": 385563,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -11,
+      "page request sent, answered +80: VPN"
+     ],
+     [
+      31,
+      "watcher: proxy change (system)"
+     ],
+     [
+      33,
+      "browser: Alibi's background started"
+     ],
+     [
+      41,
+      "Alibi: background started"
+     ],
+     [
+      47,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      48,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      50,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      52,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      90,
+      "page request sent, answered +91: none"
+     ],
+     [
+      124,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      152,
+      "Alibi: closing connections"
+     ],
+     [
+      189,
+      "page request sent, answered +190: none"
+     ],
+     [
+      289,
+      "page request sent, answered +291: none"
+     ],
+     [
+      390,
+      "page request sent, answered +391: none"
+     ],
+     [
+      461,
+      "Alibi: connections closed"
+     ],
+     [
+      490,
+      "page request sent, answered +490: none"
+     ],
+     [
+      591,
+      "page request sent, answered +591: none"
+     ],
+     [
+      692,
+      "page request sent, answered +694: none"
+     ],
+     [
+      793,
+      "page request sent, answered +794: none"
+     ],
+     [
+      894,
+      "page request sent, answered +895: none"
+     ],
+     [
+      994,
+      "page request sent, answered +996: none"
+     ]
+    ],
+    "connect clicked": 394283,
+    "block rule out": 396166,
+    "first answer over the VPN again (sent)": 396222,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 4,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     37,
+     1580,
+     6080
+    ]
+   },
+   {
+    "round": 19,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 407156,
+    "proxy change (watcher)": 407175,
+    "Alibi background started": 407175,
+    "Alibi got the change": 407191,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 407201,
+    "first refused request (sent)": 407295,
+    "requests sent in the 8 s": 83,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      407193,
+      407275
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      19,
+      "watcher: proxy change (system)"
+     ],
+     [
+      19,
+      "browser: Alibi's background started"
+     ],
+     [
+      29,
+      "Alibi: background started"
+     ],
+     [
+      35,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      37,
+      "page request sent, answered +119: home"
+     ],
+     [
+      39,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      39,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      45,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      116,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      135,
+      "Alibi: closing connections"
+     ],
+     [
+      139,
+      "page request sent, answered +141: none"
+     ],
+     [
+      237,
+      "page request sent, answered +239: none"
+     ],
+     [
+      341,
+      "page request sent, answered +344: none"
+     ],
+     [
+      439,
+      "Alibi: connections closed"
+     ],
+     [
+      440,
+      "page request sent, answered +441: none"
+     ],
+     [
+      542,
+      "page request sent, answered +543: none"
+     ],
+     [
+      643,
+      "page request sent, answered +644: none"
+     ],
+     [
+      743,
+      "page request sent, answered +744: none"
+     ],
+     [
+      843,
+      "page request sent, answered +843: none"
+     ],
+     [
+      943,
+      "page request sent, answered +945: none"
+     ]
+    ],
+    "connect clicked": 415966,
+    "block rule out": 417848,
+    "first answer over the VPN again (sent)": 417955,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -8,
+    "net log: DIRECT for the server, started by the page": [
+     8
+    ],
+    "net log: DIRECT for the server, started by an extension": [
+     33,
+     1598,
+     6097
+    ]
+   },
+   {
+    "round": 20,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 428847,
+    "proxy change (watcher)": 428868,
+    "Alibi background started": 428869,
+    "Alibi got the change": 428902,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 428905,
+    "first refused request (sent)": 428902,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -45,
+      "page request sent, answered +37: VPN"
+     ],
+     [
+      21,
+      "watcher: proxy change (system)"
+     ],
+     [
+      22,
+      "browser: Alibi's background started"
+     ],
+     [
+      49,
+      "Alibi: background started"
+     ],
+     [
+      55,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      55,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      55,
+      "page request sent, answered +57: none"
+     ],
+     [
+      56,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      58,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      124,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      156,
+      "page request sent, answered +156: none"
+     ],
+     [
+      157,
+      "Alibi: closing connections"
+     ],
+     [
+      256,
+      "page request sent, answered +257: none"
+     ],
+     [
+      357,
+      "page request sent, answered +358: none"
+     ],
+     [
+      456,
+      "page request sent, answered +457: none"
+     ],
+     [
+      463,
+      "Alibi: connections closed"
+     ],
+     [
+      555,
+      "page request sent, answered +556: none"
+     ],
+     [
+      656,
+      "page request sent, answered +657: none"
+     ],
+     [
+      755,
+      "page request sent, answered +757: none"
+     ],
+     [
+      856,
+      "page request sent, answered +857: none"
+     ],
+     [
+      956,
+      "page request sent, answered +957: none"
+     ]
+    ],
+    "connect clicked": 437677,
+    "block rule out": 439586,
+    "first answer over the VPN again (sent)": 439658,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -7,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     33,
+     1573,
+     6073
+    ]
+   },
+   {
+    "round": 21,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 450558,
+    "proxy change (watcher)": 450607,
+    "Alibi background started": 450610,
+    "Alibi got the change": 450631,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 450638,
+    "first refused request (sent)": 450717,
+    "requests sent in the 8 s": 83,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      450617,
+      450720
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -42,
+      "page request sent, answered +44: VPN"
+     ],
+     [
+      49,
+      "watcher: proxy change (system)"
+     ],
+     [
+      52,
+      "browser: Alibi's background started"
+     ],
+     [
+      59,
+      "page request sent, answered +162: home"
+     ],
+     [
+      63,
+      "Alibi: background started"
+     ],
+     [
+      73,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      73,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      76,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      80,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      151,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      159,
+      "page request sent, answered +161: none"
+     ],
+     [
+      177,
+      "Alibi: closing connections"
+     ],
+     [
+      260,
+      "page request sent, answered +260: none"
+     ],
+     [
+      360,
+      "page request sent, answered +361: none"
+     ],
+     [
+      462,
+      "page request sent, answered +463: none"
+     ],
+     [
+      482,
+      "Alibi: connections closed"
+     ],
+     [
+      562,
+      "page request sent, answered +562: none"
+     ],
+     [
+      662,
+      "page request sent, answered +663: none"
+     ],
+     [
+      761,
+      "page request sent, answered +762: none"
+     ],
+     [
+      862,
+      "page request sent, answered +863: none"
+     ],
+     [
+      963,
+      "page request sent, answered +963: none"
+     ]
+    ],
+    "connect clicked": 459387,
+    "block rule out": 461338,
+    "first answer over the VPN again (sent)": 461351,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 6,
+    "net log: DIRECT for the server, started by the page": [
+     29
+    ],
+    "net log: DIRECT for the server, started by an extension": [
+     51,
+     1591,
+     6092
+    ]
+   },
+   {
+    "round": 22,
+    "alibi": "could not be stopped",
+    "disconnect clicked": 472267,
+    "proxy change (watcher)": 472309,
+    "Alibi background started": null,
+    "Alibi got the change": 472302,
+    "how": "proxy change: blocking first",
+    "block rule in": 472306,
+    "first refused request (sent)": 472343,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -27,
+      "page request sent, answered +79: VPN"
+     ],
+     [
+      35,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      39,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      42,
+      "watcher: proxy change (system)"
+     ],
+     [
+      76,
+      "page request sent, answered +79: none"
+     ],
+     [
+      174,
+      "page request sent, answered +176: none"
+     ],
+     [
+      274,
+      "page request sent, answered +275: none"
+     ],
+     [
+      375,
+      "page request sent, answered +375: none"
+     ],
+     [
+      475,
+      "page request sent, answered +476: none"
+     ],
+     [
+      575,
+      "page request sent, answered +576: none"
+     ],
+     [
+      677,
+      "page request sent, answered +678: none"
+     ],
+     [
+      776,
+      "page request sent, answered +777: none"
+     ],
+     [
+      878,
+      "page request sent, answered +879: none"
+     ],
+     [
+      978,
+      "page request sent, answered +979: none"
+     ]
+    ],
+    "connect clicked": 481073,
+    "block rule out": 482994,
+    "first answer over the VPN again (sent)": 483100,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -3,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1550,
+     6050
+    ]
+   },
+   {
+    "round": 23,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 493956,
+    "proxy change (watcher)": 493990,
+    "Alibi background started": 493992,
+    "Alibi got the change": 494035,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 494042,
+    "first refused request (sent)": 494054,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -3,
+      "page request sent, answered +78: VPN"
+     ],
+     [
+      34,
+      "watcher: proxy change (system)"
+     ],
+     [
+      36,
+      "browser: Alibi's background started"
+     ],
+     [
+      65,
+      "Alibi: background started"
+     ],
+     [
+      79,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      79,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      83,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      86,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      98,
+      "page request sent, answered +100: none"
+     ],
+     [
+      163,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      191,
+      "Alibi: closing connections"
+     ],
+     [
+      199,
+      "page request sent, answered +199: none"
+     ],
+     [
+      300,
+      "page request sent, answered +302: none"
+     ],
+     [
+      405,
+      "page request sent, answered +406: none"
+     ],
+     [
+      498,
+      "Alibi: connections closed"
+     ],
+     [
+      500,
+      "page request sent, answered +501: none"
+     ],
+     [
+      600,
+      "page request sent, answered +601: none"
+     ],
+     [
+      701,
+      "page request sent, answered +702: none"
+     ],
+     [
+      802,
+      "page request sent, answered +803: none"
+     ],
+     [
+      902,
+      "page request sent, answered +903: none"
+     ]
+    ],
+    "connect clicked": 502794,
+    "block rule out": 504774,
+    "first answer over the VPN again (sent)": 504816,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -10,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     43,
+     1595,
+     6093
+    ]
+   },
+   {
+    "round": 24,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 515679,
+    "proxy change (watcher)": 515707,
+    "Alibi background started": 515707,
+    "Alibi got the change": 515728,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 515731,
+    "first refused request (sent)": 515768,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -11,
+      "page request sent, answered +89: VPN"
+     ],
+     [
+      28,
+      "watcher: proxy change (system)"
+     ],
+     [
+      28,
+      "browser: Alibi's background started"
+     ],
+     [
+      39,
+      "Alibi: background started"
+     ],
+     [
+      49,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      50,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      50,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      52,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      89,
+      "page request sent, answered +91: none"
+     ],
+     [
+      189,
+      "page request sent, answered +191: none"
+     ],
+     [
+      289,
+      "page request sent, answered +290: none"
+     ],
+     [
+      389,
+      "page request sent, answered +390: none"
+     ],
+     [
+      489,
+      "page request sent, answered +490: none"
+     ],
+     [
+      589,
+      "page request sent, answered +590: none"
+     ],
+     [
+      689,
+      "page request sent, answered +690: none"
+     ],
+     [
+      789,
+      "page request sent, answered +790: none"
+     ],
+     [
+      889,
+      "page request sent, answered +890: none"
+     ],
+     [
+      990,
+      "page request sent, answered +991: none"
+     ]
+    ],
+    "connect clicked": 524493,
+    "block rule out": 526484,
+    "first answer over the VPN again (sent)": 526508,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -31,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1547,
+     6047
+    ]
+   },
+   {
+    "round": 25,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 537367,
+    "proxy change (watcher)": 537392,
+    "Alibi background started": 537391,
+    "Alibi got the change": 537412,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 537419,
+    "first refused request (sent)": 537482,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 537382,
+    "raw timeline, first second": [
+     [
+      15,
+      "page request sent, answered +102: VPN"
+     ],
+     [
+      24,
+      "browser: Alibi's background started"
+     ],
+     [
+      25,
+      "watcher: proxy change (system)"
+     ],
+     [
+      35,
+      "Alibi: background started"
+     ],
+     [
+      45,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      45,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      50,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      52,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      115,
+      "page request sent, answered +117: none"
+     ],
+     [
+      123,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      152,
+      "Alibi: closing connections"
+     ],
+     [
+      214,
+      "page request sent, answered +216: none"
+     ],
+     [
+      315,
+      "page request sent, answered +339: none"
+     ],
+     [
+      415,
+      "page request sent, answered +415: none"
+     ],
+     [
+      460,
+      "Alibi: connections closed"
+     ],
+     [
+      515,
+      "page request sent, answered +515: none"
+     ],
+     [
+      614,
+      "page request sent, answered +616: none"
+     ],
+     [
+      716,
+      "page request sent, answered +717: none"
+     ],
+     [
+      817,
+      "page request sent, answered +818: none"
+     ],
+     [
+      918,
+      "page request sent, answered +919: none"
+     ]
+    ],
+    "connect clicked": 546182,
+    "block rule out": 548485,
+    "first answer over the VPN again (sent)": 548532,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -34,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     4,
+     1551,
+     6051
+    ]
+   },
+   {
+    "round": 26,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 559560,
+    "proxy change (watcher)": 559591,
+    "Alibi background started": 559592,
+    "Alibi got the change": 559626,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 559631,
+    "first refused request (sent)": 559688,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 559588,
+    "raw timeline, first second": [
+     [
+      28,
+      "page request sent, answered +114: VPN"
+     ],
+     [
+      31,
+      "watcher: proxy change (system)"
+     ],
+     [
+      32,
+      "browser: Alibi's background started"
+     ],
+     [
+      59,
+      "Alibi: background started"
+     ],
+     [
+      66,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      66,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      69,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      71,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      128,
+      "page request sent, answered +131: none"
+     ],
+     [
+      133,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      146,
+      "Alibi: closing connections"
+     ],
+     [
+      227,
+      "page request sent, answered +229: none"
+     ],
+     [
+      332,
+      "page request sent, answered +335: none"
+     ],
+     [
+      428,
+      "page request sent, answered +429: none"
+     ],
+     [
+      450,
+      "Alibi: connections closed"
+     ],
+     [
+      528,
+      "page request sent, answered +529: none"
+     ],
+     [
+      628,
+      "page request sent, answered +629: none"
+     ],
+     [
+      729,
+      "page request sent, answered +730: none"
+     ],
+     [
+      830,
+      "page request sent, answered +831: none"
+     ],
+     [
+      930,
+      "page request sent, answered +931: none"
+     ]
+    ],
+    "connect clicked": 568385,
+    "block rule out": 570375,
+    "first answer over the VPN again (sent)": 570423,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -28,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     7,
+     1573,
+     6071
+    ]
+   },
+   {
+    "round": 27,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 581266,
+    "proxy change (watcher)": 581305,
+    "Alibi background started": 581305,
+    "Alibi got the change": 581324,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 581333,
+    "first refused request (sent)": 581375,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 581275,
+    "raw timeline, first second": [
+     [
+      9,
+      "page request sent, answered +89: VPN"
+     ],
+     [
+      39,
+      "watcher: proxy change (system)"
+     ],
+     [
+      39,
+      "browser: Alibi's background started"
+     ],
+     [
+      50,
+      "Alibi: background started"
+     ],
+     [
+      58,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      59,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      64,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      67,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      109,
+      "page request sent, answered +112: none"
+     ],
+     [
+      209,
+      "page request sent, answered +211: none"
+     ],
+     [
+      337,
+      "page request sent, answered +339: none"
+     ],
+     [
+      410,
+      "page request sent, answered +412: none"
+     ],
+     [
+      510,
+      "page request sent, answered +511: none"
+     ],
+     [
+      611,
+      "page request sent, answered +613: none"
+     ],
+     [
+      712,
+      "page request sent, answered +714: none"
+     ],
+     [
+      813,
+      "page request sent, answered +813: none"
+     ],
+     [
+      913,
+      "page request sent, answered +914: none"
+     ]
+    ],
+    "connect clicked": 590071,
+    "block rule out": 591957,
+    "first answer over the VPN again (sent)": 592035,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -36,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1542,
+     6041
+    ]
+   },
+   {
+    "round": 28,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 602957,
+    "proxy change (watcher)": 602983,
+    "Alibi background started": 602983,
+    "Alibi got the change": 602999,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 603002,
+    "first refused request (sent)": 603013,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -45,
+      "page request sent, answered +34: VPN"
+     ],
+     [
+      26,
+      "watcher: proxy change (system)"
+     ],
+     [
+      26,
+      "browser: Alibi's background started"
+     ],
+     [
+      34,
+      "Alibi: background started"
+     ],
+     [
+      42,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      43,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      43,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      45,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      56,
+      "page request sent, answered +58: none"
+     ],
+     [
+      132,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      157,
+      "page request sent, answered +159: none"
+     ],
+     [
+      163,
+      "Alibi: closing connections"
+     ],
+     [
+      257,
+      "page request sent, answered +259: none"
+     ],
+     [
+      380,
+      "page request sent, answered +381: none"
+     ],
+     [
+      457,
+      "page request sent, answered +458: none"
+     ],
+     [
+      468,
+      "Alibi: connections closed"
+     ],
+     [
+      557,
+      "page request sent, answered +558: none"
+     ],
+     [
+      660,
+      "page request sent, answered +661: none"
+     ],
+     [
+      760,
+      "page request sent, answered +762: none"
+     ],
+     [
+      860,
+      "page request sent, answered +861: none"
+     ],
+     [
+      960,
+      "page request sent, answered +961: none"
+     ]
+    ],
+    "connect clicked": 611769,
+    "block rule out": 613688,
+    "first answer over the VPN again (sent)": 613758,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -49,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     -11,
+     1534,
+     6042
+    ]
+   },
+   {
+    "round": 29,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 624643,
+    "proxy change (watcher)": 624679,
+    "Alibi background started": 624681,
+    "Alibi got the change": 624712,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 624717,
+    "first refused request (sent)": 624723,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -21,
+      "page request sent, answered +168: none"
+     ],
+     [
+      36,
+      "watcher: proxy change (system)"
+     ],
+     [
+      38,
+      "browser: Alibi's background started"
+     ],
+     [
+      61,
+      "Alibi: background started"
+     ],
+     [
+      69,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      69,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      70,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      74,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      80,
+      "page request sent, answered +82: none"
+     ],
+     [
+      151,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      175,
+      "Alibi: closing connections"
+     ],
+     [
+      179,
+      "page request sent, answered +180: none"
+     ],
+     [
+      281,
+      "page request sent, answered +282: none"
+     ],
+     [
+      381,
+      "page request sent, answered +381: none"
+     ],
+     [
+      479,
+      "Alibi: connections closed"
+     ],
+     [
+      483,
+      "page request sent, answered +484: none"
+     ],
+     [
+      582,
+      "page request sent, answered +583: none"
+     ],
+     [
+      683,
+      "page request sent, answered +684: none"
+     ],
+     [
+      785,
+      "page request sent, answered +786: none"
+     ],
+     [
+      885,
+      "page request sent, answered +886: none"
+     ],
+     [
+      985,
+      "page request sent, answered +988: none"
+     ]
+    ],
+    "connect clicked": 633466,
+    "block rule out": 636815,
+    "first answer over the VPN again (sent)": 636887,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -38,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1,
+     1546,
+     6047
+    ]
+   },
+   {
+    "round": 30,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 647858,
+    "proxy change (watcher)": 647886,
+    "Alibi background started": 647888,
+    "Alibi got the change": 647903,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 647909,
+    "first refused request (sent)": 647946,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -12,
+      "page request sent, answered +75: VPN"
+     ],
+     [
+      28,
+      "watcher: proxy change (system)"
+     ],
+     [
+      30,
+      "browser: Alibi's background started"
+     ],
+     [
+      39,
+      "Alibi: background started"
+     ],
+     [
+      45,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      47,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      49,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      51,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      88,
+      "page request sent, answered +89: none"
+     ],
+     [
+      115,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      139,
+      "Alibi: closing connections"
+     ],
+     [
+      188,
+      "page request sent, answered +189: none"
+     ],
+     [
+      288,
+      "page request sent, answered +289: none"
+     ],
+     [
+      388,
+      "page request sent, answered +388: none"
+     ],
+     [
+      443,
+      "Alibi: connections closed"
+     ],
+     [
+      489,
+      "page request sent, answered +490: none"
+     ],
+     [
+      588,
+      "page request sent, answered +589: none"
+     ],
+     [
+      690,
+      "page request sent, answered +690: none"
+     ],
+     [
+      791,
+      "page request sent, answered +791: none"
+     ],
+     [
+      891,
+      "page request sent, answered +892: none"
+     ],
+     [
+      991,
+      "page request sent, answered +992: none"
+     ]
+    ],
+    "connect clicked": 656673,
+    "block rule out": 658619,
+    "first answer over the VPN again (sent)": 658721,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -63,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     -29,
+     1514,
+     6016
+    ]
+   },
+   {
+    "round": 31,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 669562,
+    "proxy change (watcher)": 669590,
+    "Alibi background started": 669591,
+    "Alibi got the change": 669605,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 669609,
+    "first refused request (sent)": 669683,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 669583,
+    "raw timeline, first second": [
+     [
+      21,
+      "page request sent, answered +121: VPN"
+     ],
+     [
+      28,
+      "watcher: proxy change (system)"
+     ],
+     [
+      29,
+      "browser: Alibi's background started"
+     ],
+     [
+      36,
+      "Alibi: background started"
+     ],
+     [
+      43,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      43,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      45,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      47,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      121,
+      "page request sent, answered +123: none"
+     ],
+     [
+      123,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      133,
+      "Alibi: closing connections"
+     ],
+     [
+      221,
+      "page request sent, answered +223: none"
+     ],
+     [
+      327,
+      "page request sent, answered +330: none"
+     ],
+     [
+      421,
+      "page request sent, answered +422: none"
+     ],
+     [
+      436,
+      "Alibi: connections closed"
+     ],
+     [
+      524,
+      "page request sent, answered +525: none"
+     ],
+     [
+      622,
+      "page request sent, answered +623: none"
+     ],
+     [
+      723,
+      "page request sent, answered +724: none"
+     ],
+     [
+      824,
+      "page request sent, answered +825: none"
+     ],
+     [
+      925,
+      "page request sent, answered +926: none"
+     ]
+    ],
+    "connect clicked": 678379,
+    "block rule out": 680302,
+    "first answer over the VPN again (sent)": 680327,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -63,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     -23,
+     1545,
+     6044
+    ]
+   },
+   {
+    "round": 32,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 691270,
+    "proxy change (watcher)": 691296,
+    "Alibi background started": 691296,
+    "Alibi got the change": 691330,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 691336,
+    "first refused request (sent)": 691378,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 691278,
+    "raw timeline, first second": [
+     [
+      8,
+      "page request sent, answered +108: VPN"
+     ],
+     [
+      26,
+      "watcher: proxy change (system)"
+     ],
+     [
+      26,
+      "browser: Alibi's background started"
+     ],
+     [
+      49,
+      "Alibi: background started"
+     ],
+     [
+      60,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      61,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      63,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      66,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      108,
+      "page request sent, answered +110: none"
+     ],
+     [
+      208,
+      "page request sent, answered +209: none"
+     ],
+     [
+      311,
+      "page request sent, answered +314: none"
+     ],
+     [
+      411,
+      "page request sent, answered +412: none"
+     ],
+     [
+      511,
+      "page request sent, answered +512: none"
+     ],
+     [
+      611,
+      "page request sent, answered +612: none"
+     ],
+     [
+      712,
+      "page request sent, answered +713: none"
+     ],
+     [
+      812,
+      "page request sent, answered +814: none"
+     ],
+     [
+      914,
+      "page request sent, answered +915: none"
+     ]
+    ],
+    "connect clicked": 700103,
+    "block rule out": 702005,
+    "first answer over the VPN again (sent)": 702029,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -66,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1511,
+     6010
+    ]
+   },
+   {
+    "round": 33,
+    "alibi": "could not be stopped",
+    "disconnect clicked": 712979,
+    "proxy change (watcher)": 713002,
+    "Alibi background started": null,
+    "Alibi got the change": 712996,
+    "how": "proxy change: blocking first",
+    "block rule in": 712997,
+    "first refused request (sent)": 713098,
+    "requests sent in the 8 s": 83,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      712998,
+      713105
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      17,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      18,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      19,
+      "page request sent, answered +126: home"
+     ],
+     [
+      23,
+      "watcher: proxy change (system)"
+     ],
+     [
+      119,
+      "page request sent, answered +122: none"
+     ],
+     [
+      220,
+      "page request sent, answered +221: none"
+     ],
+     [
+      320,
+      "page request sent, answered +321: none"
+     ],
+     [
+      420,
+      "page request sent, answered +421: none"
+     ],
+     [
+      522,
+      "page request sent, answered +523: none"
+     ],
+     [
+      623,
+      "page request sent, answered +623: none"
+     ],
+     [
+      722,
+      "page request sent, answered +723: none"
+     ],
+     [
+      824,
+      "page request sent, answered +825: none"
+     ],
+     [
+      925,
+      "page request sent, answered +926: none"
+     ]
+    ],
+    "connect clicked": 721797,
+    "block rule out": 723743,
+    "first answer over the VPN again (sent)": 723763,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -83,
+    "net log: DIRECT for the server, started by the page": [
+     -83
+    ],
+    "net log: DIRECT for the server, started by an extension": [
+     1510,
+     6007
+    ]
+   },
+   {
+    "round": 34,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 734676,
+    "proxy change (watcher)": 734711,
+    "Alibi background started": 734711,
+    "Alibi got the change": 734727,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 734733,
+    "first refused request (sent)": 734811,
+    "requests sent in the 8 s": 83,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      734709,
+      734746
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      33,
+      "page request sent, answered +70: home"
+     ],
+     [
+      35,
+      "watcher: proxy change (system)"
+     ],
+     [
+      35,
+      "browser: Alibi's background started"
+     ],
+     [
+      46,
+      "Alibi: background started"
+     ],
+     [
+      51,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      51,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      54,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      57,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      134,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      135,
+      "page request sent, answered +137: none"
+     ],
+     [
+      150,
+      "Alibi: closing connections"
+     ],
+     [
+      233,
+      "page request sent, answered +234: none"
+     ],
+     [
+      335,
+      "page request sent, answered +338: none"
+     ],
+     [
+      434,
+      "page request sent, answered +435: none"
+     ],
+     [
+      457,
+      "Alibi: connections closed"
+     ],
+     [
+      536,
+      "page request sent, answered +536: none"
+     ],
+     [
+      634,
+      "page request sent, answered +635: none"
+     ],
+     [
+      735,
+      "page request sent, answered +736: none"
+     ],
+     [
+      836,
+      "page request sent, answered +837: none"
+     ],
+     [
+      937,
+      "page request sent, answered +939: none"
+     ]
+    ],
+    "connect clicked": 743487,
+    "block rule out": 745483,
+    "first answer over the VPN again (sent)": 745559,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -72,
+    "net log: DIRECT for the server, started by the page": [
+     -70
+    ],
+    "net log: DIRECT for the server, started by an extension": [
+     -31,
+     1547,
+     6046
+    ]
+   },
+   {
+    "round": 35,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 756365,
+    "proxy change (watcher)": 756390,
+    "Alibi background started": 756391,
+    "Alibi got the change": 756420,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 756423,
+    "first refused request (sent)": 756420,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -46,
+      "page request sent, answered +42: VPN"
+     ],
+     [
+      25,
+      "watcher: proxy change (system)"
+     ],
+     [
+      26,
+      "browser: Alibi's background started"
+     ],
+     [
+      46,
+      "Alibi: background started"
+     ],
+     [
+      55,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      55,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      55,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      55,
+      "page request sent, answered +56: none"
+     ],
+     [
+      58,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      135,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      144,
+      "Alibi: closing connections"
+     ],
+     [
+      156,
+      "page request sent, answered +157: none"
+     ],
+     [
+      256,
+      "page request sent, answered +259: none"
+     ],
+     [
+      356,
+      "page request sent, answered +357: none"
+     ],
+     [
+      453,
+      "Alibi: connections closed"
+     ],
+     [
+      456,
+      "page request sent, answered +463: none"
+     ],
+     [
+      557,
+      "page request sent, answered +558: none"
+     ],
+     [
+      658,
+      "page request sent, answered +659: none"
+     ],
+     [
+      757,
+      "page request sent, answered +759: none"
+     ],
+     [
+      857,
+      "page request sent, answered +859: none"
+     ],
+     [
+      958,
+      "page request sent, answered +959: none"
+     ]
+    ],
+    "connect clicked": 765196,
+    "block rule out": 767090,
+    "first answer over the VPN again (sent)": 767190,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -82,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     -43,
+     1525,
+     6026
+    ]
+   },
+   {
+    "round": 36,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 778095,
+    "proxy change (watcher)": 778139,
+    "Alibi background started": 778142,
+    "Alibi got the change": 778164,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 778169,
+    "first refused request (sent)": 778251,
+    "requests sent in the 8 s": 83,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      778150,
+      778228
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -46,
+      "page request sent, answered +40: VPN"
+     ],
+     [
+      44,
+      "watcher: proxy change (system)"
+     ],
+     [
+      47,
+      "browser: Alibi's background started"
+     ],
+     [
+      55,
+      "page request sent, answered +133: home"
+     ],
+     [
+      61,
+      "Alibi: background started"
+     ],
+     [
+      69,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      70,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      71,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      74,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      150,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      156,
+      "page request sent, answered +158: none"
+     ],
+     [
+      162,
+      "Alibi: closing connections"
+     ],
+     [
+      257,
+      "page request sent, answered +259: none"
+     ],
+     [
+      357,
+      "page request sent, answered +357: none"
+     ],
+     [
+      457,
+      "page request sent, answered +458: none"
+     ],
+     [
+      466,
+      "Alibi: connections closed"
+     ],
+     [
+      557,
+      "page request sent, answered +558: none"
+     ],
+     [
+      657,
+      "page request sent, answered +658: none"
+     ],
+     [
+      757,
+      "page request sent, answered +758: none"
+     ],
+     [
+      858,
+      "page request sent, answered +859: none"
+     ],
+     [
+      958,
+      "page request sent, answered +959: none"
+     ]
+    ],
+    "connect clicked": 786904,
+    "block rule out": 789205,
+    "first answer over the VPN again (sent)": 789296,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -78,
+    "net log: DIRECT for the server, started by the page": [
+     -63
+    ],
+    "net log: DIRECT for the server, started by an extension": [
+     -33,
+     1533,
+     6034
+    ]
+   },
+   {
+    "round": 37,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 800294,
+    "proxy change (watcher)": 800320,
+    "Alibi background started": 800324,
+    "Alibi got the change": 800338,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 800342,
+    "first refused request (sent)": 800349,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -45,
+      "page request sent, answered +48: VPN"
+     ],
+     [
+      26,
+      "watcher: proxy change (system)"
+     ],
+     [
+      30,
+      "browser: Alibi's background started"
+     ],
+     [
+      37,
+      "Alibi: background started"
+     ],
+     [
+      44,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      45,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      46,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      48,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      55,
+      "page request sent, answered +56: none"
+     ],
+     [
+      109,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      116,
+      "Alibi: closing connections"
+     ],
+     [
+      155,
+      "page request sent, answered +155: none"
+     ],
+     [
+      255,
+      "page request sent, answered +256: none"
+     ],
+     [
+      355,
+      "page request sent, answered +356: none"
+     ],
+     [
+      425,
+      "Alibi: connections closed"
+     ],
+     [
+      455,
+      "page request sent, answered +455: none"
+     ],
+     [
+      555,
+      "page request sent, answered +556: none"
+     ],
+     [
+      655,
+      "page request sent, answered +657: none"
+     ],
+     [
+      755,
+      "page request sent, answered +756: none"
+     ],
+     [
+      856,
+      "page request sent, answered +857: none"
+     ],
+     [
+      957,
+      "page request sent, answered +959: none"
+     ]
+    ],
+    "connect clicked": 809111,
+    "block rule out": 811081,
+    "first answer over the VPN again (sent)": 811103,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -96,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     -61,
+     1498,
+     6000
+    ]
+   },
+   {
+    "round": 38,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 821758,
+    "proxy change (watcher)": 821786,
+    "Alibi background started": 821786,
+    "Alibi got the change": 821811,
+    "how": "proxy change: first reading",
+    "block rule in": 821815,
+    "first refused request (sent)": 821855,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -3,
+      "page request sent, answered +100: VPN"
+     ],
+     [
+      28,
+      "watcher: proxy change (system)"
+     ],
+     [
+      28,
+      "browser: Alibi's background started"
+     ],
+     [
+      48,
+      "Alibi: background started"
+     ],
+     [
+      53,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      53,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      56,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      57,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      97,
+      "page request sent, answered +99: none"
+     ],
+     [
+      144,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      176,
+      "Alibi: closing connections"
+     ],
+     [
+      198,
+      "page request sent, answered +199: none"
+     ],
+     [
+      300,
+      "page request sent, answered +303: none"
+     ],
+     [
+      402,
+      "page request sent, answered +403: none"
+     ],
+     [
+      483,
+      "Alibi: connections closed"
+     ],
+     [
+      500,
+      "page request sent, answered +500: none"
+     ],
+     [
+      600,
+      "page request sent, answered +601: none"
+     ],
+     [
+      701,
+      "page request sent, answered +702: none"
+     ],
+     [
+      802,
+      "page request sent, answered +803: none"
+     ],
+     [
+      903,
+      "page request sent, answered +905: none"
+     ]
+    ],
+    "connect clicked": 830594,
+    "block rule out": 832517,
+    "first answer over the VPN again (sent)": 832526,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": -94,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     -59,
+     1493,
+     5992
+    ]
+   },
+   {
+    "round": 39,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 843487,
+    "proxy change (watcher)": 843510,
+    "Alibi background started": 843511,
+    "Alibi got the change": 843522,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 843527,
+    "first refused request (sent)": 843598,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 843497,
+    "raw timeline, first second": [
+     [
+      10,
+      "page request sent, answered +105: VPN"
+     ],
+     [
+      23,
+      "watcher: proxy change (system)"
+     ],
+     [
+      24,
+      "browser: Alibi's background started"
+     ],
+     [
+      31,
+      "Alibi: background started"
+     ],
+     [
+      35,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      36,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      38,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      40,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      109,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      111,
+      "page request sent, answered +113: none"
+     ],
+     [
+      114,
+      "Alibi: closing connections"
+     ],
+     [
+      212,
+      "page request sent, answered +214: none"
+     ],
+     [
+      315,
+      "page request sent, answered +318: none"
+     ],
+     [
+      413,
+      "page request sent, answered +417: none"
+     ],
+     [
+      418,
+      "Alibi: connections closed"
+     ],
+     [
+      514,
+      "page request sent, answered +515: none"
+     ],
+     [
+      615,
+      "page request sent, answered +616: none"
+     ],
+     [
+      715,
+      "page request sent, answered +717: none"
+     ],
+     [
+      815,
+      "page request sent, answered +817: none"
+     ],
+     [
+      916,
+      "page request sent, answered +917: none"
+     ]
+    ],
+    "connect clicked": 852302,
+    "block rule out": 854628,
+    "first answer over the VPN again (sent)": 854641,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     -80,
+     1478,
+     5978
+    ]
+   },
+   {
+    "round": 40,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 865695,
+    "proxy change (watcher)": 865726,
+    "Alibi background started": 865728,
+    "Alibi got the change": 865738,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 865746,
+    "first refused request (sent)": 865806,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 865705,
+    "raw timeline, first second": [
+     [
+      10,
+      "page request sent, answered +101: VPN"
+     ],
+     [
+      31,
+      "watcher: proxy change (system)"
+     ],
+     [
+      33,
+      "browser: Alibi's background started"
+     ],
+     [
+      37,
+      "Alibi: background started"
+     ],
+     [
+      43,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      43,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      45,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      51,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      111,
+      "page request sent, answered +113: none"
+     ],
+     [
+      120,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      135,
+      "Alibi: closing connections"
+     ],
+     [
+      212,
+      "page request sent, answered +213: none"
+     ],
+     [
+      320,
+      "page request sent, answered +323: none"
+     ],
+     [
+      413,
+      "page request sent, answered +414: none"
+     ],
+     [
+      440,
+      "Alibi: connections closed"
+     ],
+     [
+      514,
+      "page request sent, answered +515: none"
+     ],
+     [
+      613,
+      "page request sent, answered +614: none"
+     ],
+     [
+      714,
+      "page request sent, answered +715: none"
+     ],
+     [
+      815,
+      "page request sent, answered +817: none"
+     ],
+     [
+      915,
+      "page request sent, answered +916: none"
+     ]
+    ],
+    "connect clicked": 874508,
+    "block rule out": 876462,
+    "first answer over the VPN again (sent)": 876457,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     -73,
+     1500,
+     5999
+    ]
+   },
+   {
+    "round": 41,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 887395,
+    "proxy change (watcher)": 887416,
+    "Alibi background started": 887415,
+    "Alibi got the change": 887449,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 887455,
+    "first refused request (sent)": 887536,
+    "requests sent in the 8 s": 83,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      887437,
+      887509
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      20,
+      "browser: Alibi's background started"
+     ],
+     [
+      21,
+      "watcher: proxy change (system)"
+     ],
+     [
+      42,
+      "page request sent, answered +114: home"
+     ],
+     [
+      47,
+      "Alibi: background started"
+     ],
+     [
+      54,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      54,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      56,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      60,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      129,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      141,
+      "page request sent, answered +145: none"
+     ],
+     [
+      157,
+      "Alibi: closing connections"
+     ],
+     [
+      242,
+      "page request sent, answered +243: none"
+     ],
+     [
+      343,
+      "page request sent, answered +346: none"
+     ],
+     [
+      442,
+      "page request sent, answered +442: none"
+     ],
+     [
+      465,
+      "Alibi: connections closed"
+     ],
+     [
+      542,
+      "page request sent, answered +543: none"
+     ],
+     [
+      644,
+      "page request sent, answered +646: none"
+     ],
+     [
+      747,
+      "page request sent, answered +748: none"
+     ],
+     [
+      846,
+      "page request sent, answered +848: none"
+     ],
+     [
+      948,
+      "page request sent, answered +949: none"
+     ]
+    ],
+    "connect clicked": 896225,
+    "block rule out": 898136,
+    "first answer over the VPN again (sent)": 898183,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     -75,
+     1470,
+     5970
+    ]
+   },
+   {
+    "round": 42,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 909128,
+    "proxy change (watcher)": 909162,
+    "Alibi background started": 909161,
+    "Alibi got the change": 909191,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 909196,
+    "first refused request (sent)": 909242,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": 909142,
+    "raw timeline, first second": [
+     [
+      14,
+      "page request sent, answered +112: VPN"
+     ],
+     [
+      33,
+      "browser: Alibi's background started"
+     ],
+     [
+      34,
+      "watcher: proxy change (system)"
+     ],
+     [
+      50,
+      "Alibi: background started"
+     ],
+     [
+      63,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      65,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      66,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      68,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      114,
+      "page request sent, answered +116: none"
+     ],
+     [
+      132,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      149,
+      "Alibi: closing connections"
+     ],
+     [
+      213,
+      "page request sent, answered +215: none"
+     ],
+     [
+      314,
+      "page request sent, answered +315: none"
+     ],
+     [
+      416,
+      "page request sent, answered +421: none"
+     ],
+     [
+      457,
+      "Alibi: connections closed"
+     ],
+     [
+      516,
+      "page request sent, answered +516: none"
+     ],
+     [
+      616,
+      "page request sent, answered +617: none"
+     ],
+     [
+      717,
+      "page request sent, answered +717: none"
+     ],
+     [
+      817,
+      "page request sent, answered +819: none"
+     ],
+     [
+      919,
+      "page request sent, answered +920: none"
+     ]
+    ],
+    "connect clicked": 917945,
+    "block rule out": 919898,
+    "first answer over the VPN again (sent)": 920001,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     -66,
+     1498,
+     5999
+    ]
+   },
+   {
+    "round": 43,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 930819,
+    "proxy change (watcher)": 930837,
+    "Alibi background started": 930841,
+    "Alibi got the change": 930867,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 930873,
+    "first refused request (sent)": 930868,
+    "requests sent in the 8 s": 83,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      18,
+      "watcher: proxy change (system)"
+     ],
+     [
+      22,
+      "browser: Alibi's background started"
+     ],
+     [
+      41,
+      "Alibi: background started"
+     ],
+     [
+      48,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      48,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      49,
+      "page request sent, answered +51: none"
+     ],
+     [
+      51,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      54,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      133,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      150,
+      "page request sent, answered +150: none"
+     ],
+     [
+      158,
+      "Alibi: closing connections"
+     ],
+     [
+      249,
+      "page request sent, answered +250: none"
+     ],
+     [
+      353,
+      "page request sent, answered +354: none"
+     ],
+     [
+      450,
+      "page request sent, answered +450: none"
+     ],
+     [
+      462,
+      "Alibi: connections closed"
+     ],
+     [
+      549,
+      "page request sent, answered +550: none"
+     ],
+     [
+      650,
+      "page request sent, answered +652: none"
+     ],
+     [
+      750,
+      "page request sent, answered +752: none"
+     ],
+     [
+      852,
+      "page request sent, answered +853: none"
+     ],
+     [
+      953,
+      "page request sent, answered +954: none"
+     ]
+    ],
+    "connect clicked": 939628,
+    "block rule out": 941944,
+    "first answer over the VPN again (sent)": 942026,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     -97,
+     1458,
+     5955
+    ]
+   },
+   {
+    "round": 44,
+    "alibi": "could not be stopped",
+    "disconnect clicked": 953017,
+    "proxy change (watcher)": 953040,
+    "Alibi background started": null,
+    "Alibi got the change": 953046,
+    "how": "proxy change: blocking first",
+    "block rule in": 953048,
+    "first refused request (sent)": 953099,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -19,
+      "page request sent, answered +71: VPN"
+     ],
+     [
+      23,
+      "watcher: proxy change (system)"
+     ],
+     [
+      29,
+      "Alibi: proxy change: blocking first"
+     ],
+     [
+      31,
+      "Alibi: block rule in (fast)"
+     ],
+     [
+      82,
+      "page request sent, answered +85: none"
+     ],
+     [
+      182,
+      "page request sent, answered +182: none"
+     ],
+     [
+      282,
+      "page request sent, answered +283: none"
+     ],
+     [
+      385,
+      "page request sent, answered +386: none"
+     ],
+     [
+      482,
+      "page request sent, answered +483: none"
+     ],
+     [
+      583,
+      "page request sent, answered +584: none"
+     ],
+     [
+      684,
+      "page request sent, answered +686: none"
+     ],
+     [
+      785,
+      "page request sent, answered +786: none"
+     ],
+     [
+      885,
+      "page request sent, answered +886: none"
+     ],
+     [
+      985,
+      "page request sent, answered +986: none"
+     ]
+    ],
+    "connect clicked": 961845,
+    "block rule out": 963803,
+    "first answer over the VPN again (sent)": 963848,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1442,
+     5940
+    ]
+   },
+   {
+    "round": 45,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 974746,
+    "proxy change (watcher)": 974775,
+    "Alibi background started": 974775,
+    "Alibi got the change": 974783,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 974790,
+    "first refused request (sent)": 974889,
+    "requests sent in the 8 s": 83,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      974788,
+      974874
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      29,
+      "watcher: proxy change (system)"
+     ],
+     [
+      29,
+      "browser: Alibi's background started"
+     ],
+     [
+      33,
+      "Alibi: background started"
+     ],
+     [
+      37,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      38,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      40,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      42,
+      "page request sent, answered +128: home"
+     ],
+     [
+      44,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      124,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      143,
+      "page request sent, answered +146: none"
+     ],
+     [
+      150,
+      "Alibi: closing connections"
+     ],
+     [
+      243,
+      "page request sent, answered +245: none"
+     ],
+     [
+      371,
+      "page request sent, answered +371: none"
+     ],
+     [
+      445,
+      "page request sent, answered +446: none"
+     ],
+     [
+      459,
+      "Alibi: connections closed"
+     ],
+     [
+      546,
+      "page request sent, answered +551: none"
+     ],
+     [
+      646,
+      "page request sent, answered +647: none"
+     ],
+     [
+      745,
+      "page request sent, answered +747: none"
+     ],
+     [
+      847,
+      "page request sent, answered +849: none"
+     ],
+     [
+      948,
+      "page request sent, answered +949: none"
+     ]
+    ],
+    "connect clicked": 983565,
+    "block rule out": 985587,
+    "first answer over the VPN again (sent)": 985657,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1435,
+     5934
+    ]
+   },
+   {
+    "round": 46,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 996454,
+    "proxy change (watcher)": 996484,
+    "Alibi background started": 996485,
+    "Alibi got the change": 996510,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 996516,
+    "first refused request (sent)": 996503,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      30,
+      "watcher: proxy change (system)"
+     ],
+     [
+      31,
+      "browser: Alibi's background started"
+     ],
+     [
+      49,
+      "page request sent, answered +50: none"
+     ],
+     [
+      51,
+      "Alibi: background started"
+     ],
+     [
+      56,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      57,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      58,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      62,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      149,
+      "page request sent, answered +151: none"
+     ],
+     [
+      173,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      196,
+      "Alibi: closing connections"
+     ],
+     [
+      248,
+      "page request sent, answered +249: none"
+     ],
+     [
+      349,
+      "page request sent, answered +350: none"
+     ],
+     [
+      451,
+      "page request sent, answered +451: none"
+     ],
+     [
+      504,
+      "Alibi: connections closed"
+     ],
+     [
+      550,
+      "page request sent, answered +551: none"
+     ],
+     [
+      650,
+      "page request sent, answered +651: none"
+     ],
+     [
+      750,
+      "page request sent, answered +751: none"
+     ],
+     [
+      851,
+      "page request sent, answered +851: none"
+     ],
+     [
+      950,
+      "page request sent, answered +952: none"
+     ]
+    ],
+    "connect clicked": 1005277,
+    "block rule out": 1007343,
+    "first answer over the VPN again (sent)": 1007371,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1437,
+     5938
+    ]
+   },
+   {
+    "round": 47,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 1018183,
+    "proxy change (watcher)": 1018208,
+    "Alibi background started": 1018208,
+    "Alibi got the change": 1018236,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 1018239,
+    "first refused request (sent)": 1018337,
+    "requests sent in the 8 s": 82,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      1018235,
+      1018342
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -49,
+      "page request sent, answered +27: VPN"
+     ],
+     [
+      25,
+      "watcher: proxy change (system)"
+     ],
+     [
+      25,
+      "browser: Alibi's background started"
+     ],
+     [
+      44,
+      "Alibi: background started"
+     ],
+     [
+      52,
+      "page request sent, answered +159: home"
+     ],
+     [
+      53,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      54,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      54,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      56,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      132,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      154,
+      "page request sent, answered +156: none"
+     ],
+     [
+      162,
+      "Alibi: closing connections"
+     ],
+     [
+      253,
+      "page request sent, answered +255: none"
+     ],
+     [
+      354,
+      "page request sent, answered +355: none"
+     ],
+     [
+      455,
+      "page request sent, answered +456: none"
+     ],
+     [
+      468,
+      "Alibi: connections closed"
+     ],
+     [
+      555,
+      "page request sent, answered +556: none"
+     ],
+     [
+      655,
+      "page request sent, answered +656: none"
+     ],
+     [
+      755,
+      "page request sent, answered +756: none"
+     ],
+     [
+      856,
+      "page request sent, answered +857: none"
+     ],
+     [
+      957,
+      "page request sent, answered +958: none"
+     ]
+    ],
+    "connect clicked": 1027010,
+    "block rule out": 1028950,
+    "first answer over the VPN again (sent)": 1028983,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1441,
+     5941
+    ]
+   },
+   {
+    "round": 48,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 1039895,
+    "proxy change (watcher)": 1039921,
+    "Alibi background started": 1039921,
+    "Alibi got the change": 1039942,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 1039948,
+    "first refused request (sent)": 1040032,
+    "requests sent in the 8 s": 82,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      1039933,
+      1039980
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      26,
+      "watcher: proxy change (system)"
+     ],
+     [
+      26,
+      "browser: Alibi's background started"
+     ],
+     [
+      30,
+      "Alibi: background started"
+     ],
+     [
+      38,
+      "page request sent, answered +85: home"
+     ],
+     [
+      47,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      48,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      49,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      53,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      137,
+      "page request sent, answered +139: none"
+     ],
+     [
+      236,
+      "page request sent, answered +237: none"
+     ],
+     [
+      341,
+      "page request sent, answered +342: none"
+     ],
+     [
+      438,
+      "page request sent, answered +439: none"
+     ],
+     [
+      538,
+      "page request sent, answered +539: none"
+     ],
+     [
+      639,
+      "page request sent, answered +640: none"
+     ],
+     [
+      740,
+      "page request sent, answered +740: none"
+     ],
+     [
+      840,
+      "page request sent, answered +841: none"
+     ],
+     [
+      953,
+      "page request sent, answered +954: none"
+     ]
+    ],
+    "connect clicked": 1048710,
+    "block rule out": 1050617,
+    "first answer over the VPN again (sent)": 1050720,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1419,
+     5919
+    ]
+   },
+   {
+    "round": 49,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 1061592,
+    "proxy change (watcher)": 1061635,
+    "Alibi background started": 1061639,
+    "Alibi got the change": 1061664,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 1061668,
+    "first refused request (sent)": 1061680,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -12,
+      "page request sent, answered +97: VPN"
+     ],
+     [
+      43,
+      "watcher: proxy change (system)"
+     ],
+     [
+      47,
+      "browser: Alibi's background started"
+     ],
+     [
+      63,
+      "Alibi: background started"
+     ],
+     [
+      72,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      72,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      76,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      76,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      88,
+      "page request sent, answered +90: none"
+     ],
+     [
+      160,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      182,
+      "Alibi: closing connections"
+     ],
+     [
+      188,
+      "page request sent, answered +188: none"
+     ],
+     [
+      288,
+      "page request sent, answered +289: none"
+     ],
+     [
+      388,
+      "page request sent, answered +389: none"
+     ],
+     [
+      489,
+      "page request sent, answered +490: none"
+     ],
+     [
+      490,
+      "Alibi: connections closed"
+     ],
+     [
+      590,
+      "page request sent, answered +591: none"
+     ],
+     [
+      690,
+      "page request sent, answered +691: none"
+     ],
+     [
+      790,
+      "page request sent, answered +791: none"
+     ],
+     [
+      890,
+      "page request sent, answered +891: none"
+     ],
+     [
+      990,
+      "page request sent, answered +991: none"
+     ]
+    ],
+    "connect clicked": 1070421,
+    "block rule out": 1073840,
+    "first answer over the VPN again (sent)": 1073868,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1447,
+     5947
+    ]
+   },
+   {
+    "round": 50,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 1084833,
+    "proxy change (watcher)": 1084858,
+    "Alibi background started": 1084859,
+    "Alibi got the change": 1084891,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 1084896,
+    "first refused request (sent)": 1084916,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -20,
+      "page request sent, answered +63: VPN"
+     ],
+     [
+      25,
+      "watcher: proxy change (system)"
+     ],
+     [
+      26,
+      "browser: Alibi's background started"
+     ],
+     [
+      47,
+      "Alibi: background started"
+     ],
+     [
+      58,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      59,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      59,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      63,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      83,
+      "page request sent, answered +85: none"
+     ],
+     [
+      133,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      155,
+      "Alibi: closing connections"
+     ],
+     [
+      182,
+      "page request sent, answered +183: none"
+     ],
+     [
+      283,
+      "page request sent, answered +284: none"
+     ],
+     [
+      382,
+      "page request sent, answered +383: none"
+     ],
+     [
+      458,
+      "Alibi: connections closed"
+     ],
+     [
+      485,
+      "page request sent, answered +486: none"
+     ],
+     [
+      585,
+      "page request sent, answered +585: none"
+     ],
+     [
+      684,
+      "page request sent, answered +685: none"
+     ],
+     [
+      785,
+      "page request sent, answered +786: none"
+     ],
+     [
+      884,
+      "page request sent, answered +885: none"
+     ],
+     [
+      986,
+      "page request sent, answered +987: none"
+     ]
+    ],
+    "connect clicked": 1093660,
+    "block rule out": 1095620,
+    "first answer over the VPN again (sent)": 1095683,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": null,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1425,
+     5925
+    ]
+   }
+  ],
+  "after update": [
+   {
+    "round": 1,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 9363,
+    "proxy change (watcher)": 9393,
+    "Alibi background started": 9407,
+    "Alibi got the change": 9431,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 9436,
+    "first refused request (sent)": 9456,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -8,
+      "page request sent, answered +91: VPN"
+     ],
+     [
+      30,
+      "watcher: proxy change (system)"
+     ],
+     [
+      44,
+      "browser: Alibi's background started"
+     ],
+     [
+      62,
+      "Alibi: background started"
+     ],
+     [
+      68,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      70,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      71,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      73,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      93,
+      "page request sent, answered +95: none"
+     ],
+     [
+      193,
+      "page request sent, answered +196: none"
+     ],
+     [
+      216,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      224,
+      "Alibi: closing connections"
+     ],
+     [
+      294,
+      "page request sent, answered +294: none"
+     ],
+     [
+      393,
+      "page request sent, answered +395: none"
+     ],
+     [
+      494,
+      "page request sent, answered +495: none"
+     ],
+     [
+      555,
+      "Alibi: connections closed"
+     ],
+     [
+      598,
+      "page request sent, answered +598: none"
+     ],
+     [
+      696,
+      "page request sent, answered +697: none"
+     ],
+     [
+      793,
+      "page request sent, answered +794: none"
+     ],
+     [
+      895,
+      "page request sent, answered +896: none"
+     ],
+     [
+      996,
+      "page request sent, answered +997: none"
+     ]
+    ],
+    "connect clicked": 18183,
+    "block rule out": 20150,
+    "first answer over the VPN again (sent)": 20217,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 26,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     83,
+     1630,
+     6131
+    ]
+   },
+   {
+    "round": 1,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 9382,
+    "proxy change (watcher)": 9406,
+    "Alibi background started": 9410,
+    "Alibi got the change": 9449,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 9452,
+    "first refused request (sent)": 9461,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -20,
+      "page request sent, answered +62: VPN"
+     ],
+     [
+      24,
+      "watcher: proxy change (system)"
+     ],
+     [
+      28,
+      "browser: Alibi's background started"
+     ],
+     [
+      60,
+      "Alibi: background started"
+     ],
+     [
+      67,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      67,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      68,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      70,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      79,
+      "page request sent, answered +81: none"
+     ],
+     [
+      180,
+      "page request sent, answered +181: none"
+     ],
+     [
+      280,
+      "page request sent, answered +282: none"
+     ],
+     [
+      382,
+      "page request sent, answered +383: none"
+     ],
+     [
+      484,
+      "page request sent, answered +491: none"
+     ],
+     [
+      583,
+      "page request sent, answered +583: none"
+     ],
+     [
+      683,
+      "page request sent, answered +683: none"
+     ],
+     [
+      783,
+      "page request sent, answered +784: none"
+     ],
+     [
+      883,
+      "page request sent, answered +885: none"
+     ],
+     [
+      985,
+      "page request sent, answered +985: none"
+     ]
+    ],
+    "connect clicked": 18203,
+    "block rule out": 20072,
+    "first answer over the VPN again (sent)": 20108,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 20,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1632,
+     6131
+    ]
+   },
+   {
+    "round": 1,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 9367,
+    "proxy change (watcher)": 9399,
+    "Alibi background started": 9405,
+    "Alibi got the change": 9445,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 9449,
+    "first refused request (sent)": 9449,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -19,
+      "page request sent, answered +63: VPN"
+     ],
+     [
+      32,
+      "watcher: proxy change (system)"
+     ],
+     [
+      38,
+      "browser: Alibi's background started"
+     ],
+     [
+      71,
+      "Alibi: background started"
+     ],
+     [
+      78,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      78,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      79,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      82,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      82,
+      "page request sent, answered +84: none"
+     ],
+     [
+      181,
+      "page request sent, answered +181: none"
+     ],
+     [
+      281,
+      "page request sent, answered +281: none"
+     ],
+     [
+      382,
+      "page request sent, answered +383: none"
+     ],
+     [
+      482,
+      "page request sent, answered +484: none"
+     ],
+     [
+      584,
+      "page request sent, answered +584: none"
+     ],
+     [
+      684,
+      "page request sent, answered +685: none"
+     ],
+     [
+      785,
+      "page request sent, answered +786: none"
+     ],
+     [
+      885,
+      "page request sent, answered +886: none"
+     ],
+     [
+      986,
+      "page request sent, answered +988: none"
+     ]
+    ],
+    "connect clicked": 18185,
+    "block rule out": 20413,
+    "first answer over the VPN again (sent)": 20417,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 27,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1642,
+     6142
+    ]
+   },
+   {
+    "round": 1,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 9366,
+    "proxy change (watcher)": 9412,
+    "Alibi background started": 9415,
+    "Alibi got the change": 9448,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 9455,
+    "first refused request (sent)": 9454,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -13,
+      "page request sent, answered +73: VPN"
+     ],
+     [
+      46,
+      "watcher: proxy change (system)"
+     ],
+     [
+      49,
+      "browser: Alibi's background started"
+     ],
+     [
+      76,
+      "Alibi: background started"
+     ],
+     [
+      82,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      82,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      85,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      88,
+      "page request sent, answered +91: none"
+     ],
+     [
+      89,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      187,
+      "page request sent, answered +188: none"
+     ],
+     [
+      194,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      202,
+      "Alibi: closing connections"
+     ],
+     [
+      287,
+      "page request sent, answered +289: none"
+     ],
+     [
+      388,
+      "page request sent, answered +389: none"
+     ],
+     [
+      512,
+      "page request sent, answered +512: none"
+     ],
+     [
+      520,
+      "Alibi: connections closed"
+     ],
+     [
+      588,
+      "page request sent, answered +589: none"
+     ],
+     [
+      690,
+      "page request sent, answered +691: none"
+     ],
+     [
+      790,
+      "page request sent, answered +791: none"
+     ],
+     [
+      891,
+      "page request sent, answered +892: none"
+     ],
+     [
+      991,
+      "page request sent, answered +993: none"
+     ]
+    ],
+    "connect clicked": 18184,
+    "block rule out": 20384,
+    "first answer over the VPN again (sent)": 20399,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 40,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     96,
+     1631,
+     6131
+    ]
+   },
+   {
+    "round": 1,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 9376,
+    "proxy change (watcher)": 9393,
+    "Alibi background started": 9399,
+    "Alibi got the change": 9433,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 9441,
+    "first refused request (sent)": 9448,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -28,
+      "page request sent, answered +78: VPN"
+     ],
+     [
+      17,
+      "watcher: proxy change (system)"
+     ],
+     [
+      23,
+      "browser: Alibi's background started"
+     ],
+     [
+      50,
+      "Alibi: background started"
+     ],
+     [
+      57,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      57,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      61,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      65,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      72,
+      "page request sent, answered +74: none"
+     ],
+     [
+      174,
+      "page request sent, answered +174: none"
+     ],
+     [
+      214,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      221,
+      "Alibi: closing connections"
+     ],
+     [
+      276,
+      "page request sent, answered +276: none"
+     ],
+     [
+      377,
+      "page request sent, answered +378: none"
+     ],
+     [
+      500,
+      "page request sent, answered +506: none"
+     ],
+     [
+      529,
+      "Alibi: connections closed"
+     ],
+     [
+      578,
+      "page request sent, answered +579: none"
+     ],
+     [
+      679,
+      "page request sent, answered +680: none"
+     ],
+     [
+      780,
+      "page request sent, answered +781: none"
+     ],
+     [
+      880,
+      "page request sent, answered +882: none"
+     ],
+     [
+      981,
+      "page request sent, answered +983: none"
+     ]
+    ],
+    "connect clicked": 18190,
+    "block rule out": 20478,
+    "first answer over the VPN again (sent)": 20517,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 14,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     81,
+     1619,
+     6120
+    ]
+   },
+   {
+    "round": 1,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 9123,
+    "proxy change (watcher)": 9145,
+    "Alibi background started": 9148,
+    "Alibi got the change": 9192,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 9196,
+    "first refused request (sent)": 9241,
+    "requests sent in the 8 s": 83,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      9140,
+      10270
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      17,
+      "page request sent, answered +1147: home"
+     ],
+     [
+      22,
+      "watcher: proxy change (system)"
+     ],
+     [
+      25,
+      "browser: Alibi's background started"
+     ],
+     [
+      63,
+      "Alibi: background started"
+     ],
+     [
+      69,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      69,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      71,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      73,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      118,
+      "page request sent, answered +121: none"
+     ],
+     [
+      218,
+      "page request sent, answered +219: none"
+     ],
+     [
+      318,
+      "page request sent, answered +319: none"
+     ],
+     [
+      418,
+      "page request sent, answered +420: none"
+     ],
+     [
+      519,
+      "page request sent, answered +520: none"
+     ],
+     [
+      620,
+      "page request sent, answered +621: none"
+     ],
+     [
+      720,
+      "page request sent, answered +721: none"
+     ],
+     [
+      820,
+      "page request sent, answered +820: none"
+     ],
+     [
+      921,
+      "page request sent, answered +922: none"
+     ]
+    ],
+    "connect clicked": 17940,
+    "block rule out": 19856,
+    "first answer over the VPN again (sent)": 19884,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 19,
+    "net log: DIRECT for the server, started by the page": [
+     19
+    ],
+    "net log: DIRECT for the server, started by an extension": [
+     1622,
+     6121
+    ]
+   },
+   {
+    "round": 1,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 9368,
+    "proxy change (watcher)": 9397,
+    "Alibi background started": 9401,
+    "Alibi got the change": 9447,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 9451,
+    "first refused request (sent)": 9543,
+    "requests sent in the 8 s": 82,
+    "answered at home": 1,
+    "home requests (sent, answered)": [
+     [
+      9443,
+      9549
+     ]
+    ],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -25,
+      "page request sent, answered +54: VPN"
+     ],
+     [
+      29,
+      "watcher: proxy change (system)"
+     ],
+     [
+      33,
+      "browser: Alibi's background started"
+     ],
+     [
+      65,
+      "Alibi: background started"
+     ],
+     [
+      75,
+      "page request sent, answered +181: home"
+     ],
+     [
+      79,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      80,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      81,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      83,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      175,
+      "page request sent, answered +177: none"
+     ],
+     [
+      252,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      259,
+      "Alibi: closing connections"
+     ],
+     [
+      277,
+      "page request sent, answered +277: none"
+     ],
+     [
+      376,
+      "page request sent, answered +378: none"
+     ],
+     [
+      479,
+      "page request sent, answered +481: none"
+     ],
+     [
+      569,
+      "Alibi: connections closed"
+     ],
+     [
+      583,
+      "page request sent, answered +584: none"
+     ],
+     [
+      679,
+      "page request sent, answered +680: none"
+     ],
+     [
+      780,
+      "page request sent, answered +780: none"
+     ],
+     [
+      880,
+      "page request sent, answered +880: none"
+     ],
+     [
+      980,
+      "page request sent, answered +981: none"
+     ]
+    ],
+    "connect clicked": 18191,
+    "block rule out": 20113,
+    "first answer over the VPN again (sent)": 20197,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 25,
+    "net log: DIRECT for the server, started by the page": [
+     75
+    ],
+    "net log: DIRECT for the server, started by an extension": [
+     100,
+     1649,
+     6150
+    ]
+   },
+   {
+    "round": 1,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 9364,
+    "proxy change (watcher)": 9399,
+    "Alibi background started": 9409,
+    "Alibi got the change": 9449,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 9455,
+    "first refused request (sent)": 9457,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -8,
+      "page request sent, answered +78: VPN"
+     ],
+     [
+      35,
+      "watcher: proxy change (system)"
+     ],
+     [
+      45,
+      "browser: Alibi's background started"
+     ],
+     [
+      75,
+      "Alibi: background started"
+     ],
+     [
+      85,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      88,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      89,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      91,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      93,
+      "page request sent, answered +95: none"
+     ],
+     [
+      192,
+      "page request sent, answered +193: none"
+     ],
+     [
+      292,
+      "page request sent, answered +294: none"
+     ],
+     [
+      392,
+      "page request sent, answered +396: none"
+     ],
+     [
+      504,
+      "page request sent, answered +508: none"
+     ],
+     [
+      592,
+      "page request sent, answered +593: none"
+     ],
+     [
+      693,
+      "page request sent, answered +694: none"
+     ],
+     [
+      794,
+      "page request sent, answered +795: none"
+     ],
+     [
+      894,
+      "page request sent, answered +896: none"
+     ],
+     [
+      995,
+      "page request sent, answered +996: none"
+     ]
+    ],
+    "connect clicked": 18185,
+    "block rule out": 20475,
+    "first answer over the VPN again (sent)": 20513,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 32,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     1648,
+     6147
+    ]
+   },
+   {
+    "round": 1,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 9366,
+    "proxy change (watcher)": 9388,
+    "Alibi background started": 9407,
+    "Alibi got the change": 9435,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 9440,
+    "first refused request (sent)": 9446,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -20,
+      "page request sent, answered +60: VPN"
+     ],
+     [
+      22,
+      "watcher: proxy change (system)"
+     ],
+     [
+      41,
+      "browser: Alibi's background started"
+     ],
+     [
+      56,
+      "Alibi: background started"
+     ],
+     [
+      69,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      71,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      72,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      74,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      80,
+      "page request sent, answered +82: none"
+     ],
+     [
+      182,
+      "page request sent, answered +183: none"
+     ],
+     [
+      202,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      204,
+      "Alibi: closing connections"
+     ],
+     [
+      285,
+      "page request sent, answered +287: none"
+     ],
+     [
+      386,
+      "page request sent, answered +387: none"
+     ],
+     [
+      503,
+      "page request sent, answered +508: none"
+     ],
+     [
+      516,
+      "Alibi: connections closed"
+     ],
+     [
+      588,
+      "page request sent, answered +588: none"
+     ],
+     [
+      690,
+      "page request sent, answered +690: none"
+     ],
+     [
+      788,
+      "page request sent, answered +790: none"
+     ],
+     [
+      889,
+      "page request sent, answered +891: none"
+     ],
+     [
+      990,
+      "page request sent, answered +992: none"
+     ]
+    ],
+    "connect clicked": 18172,
+    "block rule out": 20094,
+    "first answer over the VPN again (sent)": 20109,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 19,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     79,
+     1618,
+     6117
+    ]
+   },
+   {
+    "round": 1,
+    "alibi": "stopped by the lab",
+    "disconnect clicked": 9372,
+    "proxy change (watcher)": 9406,
+    "Alibi background started": 9410,
+    "Alibi got the change": 9453,
+    "how": "proxy change: not known to be guarded yet",
+    "block rule in": 9458,
+    "first refused request (sent)": 9464,
+    "requests sent in the 8 s": 82,
+    "answered at home": 0,
+    "home requests (sent, answered)": [],
+    "last answer over the VPN (sent)": null,
+    "raw timeline, first second": [
+     [
+      -10,
+      "page request sent, answered +119: VPN"
+     ],
+     [
+      34,
+      "watcher: proxy change (system)"
+     ],
+     [
+      38,
+      "browser: Alibi's background started"
+     ],
+     [
+      71,
+      "Alibi: background started"
+     ],
+     [
+      81,
+      "Alibi: proxy change: not known to be guarded yet"
+     ],
+     [
+      82,
+      "Alibi: guarding again after starting"
+     ],
+     [
+      84,
+      "Alibi: proxy change: first reading"
+     ],
+     [
+      86,
+      "Alibi: block rule in (after waking)"
+     ],
+     [
+      92,
+      "page request sent, answered +94: none"
+     ],
+     [
+      192,
+      "page request sent, answered +192: none"
+     ],
+     [
+      244,
+      "Alibi: exit lookup answered"
+     ],
+     [
+      246,
+      "Alibi: closing connections"
+     ],
+     [
+      292,
+      "page request sent, answered +293: none"
+     ],
+     [
+      392,
+      "page request sent, answered +394: none"
+     ],
+     [
+      492,
+      "page request sent, answered +493: none"
+     ],
+     [
+      560,
+      "Alibi: connections closed"
+     ],
+     [
+      593,
+      "page request sent, answered +593: none"
+     ],
+     [
+      693,
+      "page request sent, answered +697: none"
+     ],
+     [
+      793,
+      "page request sent, answered +794: none"
+     ],
+     [
+      893,
+      "page request sent, answered +894: none"
+     ],
+     [
+      994,
+      "page request sent, answered +995: none"
+     ]
+    ],
+    "connect clicked": 18190,
+    "block rule out": 20073,
+    "first answer over the VPN again (sent)": 20111,
+    "home answers while connecting": 0,
+    "net log: proxy taken by the network stack": 30,
+    "net log: DIRECT for the server, started by the page": [],
+    "net log: DIRECT for the server, started by an extension": [
+     105,
+     1644,
+     6144
+    ]
+   }
+  ]
+ },
+ "scenarios": [
+  {
+   "scenario": "quick location switching",
+   "switches": 20,
+   "seconds": 53,
+   "requests": 530,
+   "answered at home": 0,
+   "home": []
+  },
+  {
+   "scenario": "calls",
+   "browser WebRTC policy": null,
+   "VPN on: a new call offers": {
+    "gathering": "complete",
+    "addresses": 0,
+    "the home address": 0,
+    "hidden (.local)": 0
+   },
+   "after the drop: the call from before, restarted": {
+    "error": "InvalidStateError: Failed to execute 'createOffer' on 'RTCPeerConnection': The RTCPeerConnection's signalingState is 'closed'."
+   },
+   "after the drop: a new call": {
+    "gathering": "complete",
+    "addresses": 0,
+    "the home address": 0,
+    "hidden (.local)": 0
+   },
+   "answered at home meanwhile": 0
+  }
+ ]
+}

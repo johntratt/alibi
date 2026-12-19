@@ -1,0 +1,15 @@
+{
+ "browser": "Chromium",
+ "mode": "cold",
+ "result": {
+  "browser": "Chromium",
+  "starts": 1000,
+  "clicked link left": 998,
+  "of these, found and held back": 998,
+  "ms until then, middle": 101,
+  "ms until then, longest": 2192,
+  "second page: connections": 0,
+  "second page: lookups": 0,
+  "odd": []
+ }
+}

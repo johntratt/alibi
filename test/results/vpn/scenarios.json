@@ -1,0 +1,103 @@
+{
+ "browser": "chrome.exe",
+ "alibi": "1.6.0",
+ "vpn": "Free VPN For Chrome - VPN Extension - Windscribe 4.3.2",
+ "date": "2026-12-18",
+ "results": [
+  {
+   "scenario": "quick location switching",
+   "switches": 20,
+   "seconds": 53,
+   "requests": 526,
+   "answered at home": 0,
+   "home": []
+  },
+  {
+   "scenario": "nine pages open",
+   "disconnects": 5,
+   "with requests at home": 0,
+   "drops": [
+    {
+     "requests from the 9 pages": 253,
+     "answered at home": 0,
+     "home": []
+    },
+    {
+     "requests from the 9 pages": 254,
+     "answered at home": 0,
+     "home": []
+    },
+    {
+     "requests from the 9 pages": 247,
+     "answered at home": 0,
+     "home": []
+    },
+    {
+     "requests from the 9 pages": 254,
+     "answered at home": 0,
+     "home": []
+    },
+    {
+     "requests from the 9 pages": 244,
+     "answered at home": 0,
+     "home": []
+    }
+   ]
+  },
+  {
+   "scenario": "calls",
+   "note": "rerun alone with error reporting; the first run could not tell an empty result from an error",
+   "VPN on: a new call offers": {
+    "gathering": "complete",
+    "addresses": 0,
+    "the home address": 0,
+    "hidden (.local)": 0
+   },
+   "after the drop: the call from before": "closed by Alibi at the drop (signalingState closed)",
+   "after the drop: a new call": {
+    "gathering": "complete",
+    "addresses": 0,
+    "the home address": 0,
+    "hidden (.local)": 0
+   },
+   "answered at home meanwhile": 0,
+   "not tested": "a call through a TURN server (none reachable through the proxy)"
+  },
+  {
+   "scenario": "Alibi reloaded while the VPN is off",
+   "reloads": 5,
+   "with requests at home": 2,
+   "runs": [
+    {
+     "requests sent": 38,
+     "answered at home": 0,
+     "home": []
+    },
+    {
+     "requests sent": 37,
+     "answered at home": 1,
+     "home": [
+      36
+     ]
+    },
+    {
+     "requests sent": 39,
+     "answered at home": 0,
+     "home": []
+    },
+    {
+     "requests sent": 38,
+     "answered at home": 1,
+     "home": [
+      36
+     ]
+    },
+    {
+     "requests sent": 36,
+     "answered at home": 0,
+     "home": []
+    }
+   ]
+  }
+ ]
+}

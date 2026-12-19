@@ -1,0 +1,555 @@
+{
+ "browser": "chrome.exe (Chromium)",
+ "alibi": "1.6.0, background as one file",
+ "vpn": "Windscribe extension 4.3.2",
+ "date": "2026-12-18",
+ "question": "Does Alibi's own timeline (marks in session storage) change how fast it blocks?",
+ "how": "Forced stops (the lab stops the background right before the disconnect), --no-reload --burst: a page sends a request every 10 ms. Tracing off = mark() returns at once; nothing else differs. Blocks in the order traced, untraced, traced, untraced, each after three warm-up starts. Only outside measurements are compared: the watcher extension's proxy change, the first refused burst request, ticker requests answered at home. All times ms after the click on disconnect.",
+ "tracing on": {
+  "rounds": 24,
+  "ticker leaked": 10,
+  "proxy change to first refused (ms)": {
+   "median": 85,
+   "p95": 143,
+   "min": 53,
+   "max": 154,
+   "n": 23
+  },
+  "click to background start (ms)": {
+   "median": 37,
+   "p95": 46,
+   "min": 28,
+   "max": 47,
+   "n": 24
+  }
+ },
+ "tracing off": {
+  "rounds": 24,
+  "ticker leaked": 14,
+  "proxy change to first refused (ms)": {
+   "median": 101,
+   "p95": 136,
+   "min": 13,
+   "max": 137,
+   "n": 23
+  },
+  "click to background start (ms)": {
+   "median": 34,
+   "p95": 40,
+   "min": 29,
+   "max": 51,
+   "n": 22
+  }
+ },
+ "conclusion": "No sign that tracing makes Alibi look faster: without it the first refused request came a median 16 ms later (110 and 97 against 83 and 85 ms per block); a permutation test on the median does not find the difference significant (p about 0.4).",
+ "blocks": [
+  {
+   "tracing": "on",
+   "block": 1,
+   "started": "16:14:04",
+   "rounds": [
+    {
+     "round": 1,
+     "proxy change (watcher)": 33,
+     "background started (browser)": 46,
+     "Alibi got the change": 120,
+     "block rule in": 128,
+     "first request refused": 163,
+     "ticker requests answered at home": 1,
+     "sent at": "+63 ms"
+    },
+    {
+     "round": 2,
+     "proxy change (watcher)": 29,
+     "background started (browser)": 41,
+     "Alibi got the change": 73,
+     "block rule in": 79,
+     "first request refused": 99,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 3,
+     "proxy change (watcher)": 19,
+     "background started (browser)": 28,
+     "Alibi got the change": 64,
+     "block rule in": 69,
+     "first request refused": 75,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 4,
+     "proxy change (watcher)": 27,
+     "background started (browser)": 37,
+     "Alibi got the change": 68,
+     "block rule in": 77,
+     "first request refused": 102,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 5,
+     "proxy change (watcher)": 29,
+     "background started (browser)": 35,
+     "Alibi got the change": 64,
+     "block rule in": 72,
+     "first request refused": 112,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 6,
+     "proxy change (watcher)": 27,
+     "background started (browser)": 39,
+     "Alibi got the change": 70,
+     "block rule in": 78,
+     "first request refused": 19,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 7,
+     "proxy change (watcher)": 33,
+     "background started (browser)": 35,
+     "Alibi got the change": 73,
+     "block rule in": 82,
+     "first request refused": 148,
+     "ticker requests answered at home": 1,
+     "sent at": "+44 ms"
+    },
+    {
+     "round": 8,
+     "proxy change (watcher)": 25,
+     "background started (browser)": 32,
+     "Alibi got the change": 83,
+     "block rule in": 85,
+     "first request refused": 168,
+     "ticker requests answered at home": 1,
+     "sent at": "+68 ms"
+    },
+    {
+     "round": 9,
+     "proxy change (watcher)": 28,
+     "background started (browser)": 39,
+     "Alibi got the change": 89,
+     "block rule in": 94,
+     "first request refused": 182,
+     "ticker requests answered at home": 1,
+     "sent at": "+81 ms"
+    },
+    {
+     "round": 10,
+     "proxy change (watcher)": 24,
+     "background started (browser)": 33,
+     "Alibi got the change": 56,
+     "block rule in": 61,
+     "first request refused": 77,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 11,
+     "proxy change (watcher)": 36,
+     "background started (browser)": 47,
+     "Alibi got the change": 86,
+     "block rule in": 95,
+     "first request refused": 113,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 12,
+     "proxy change (watcher)": 20,
+     "background started (browser)": 31,
+     "Alibi got the change": 58,
+     "block rule in": 66,
+     "first request refused": 132,
+     "ticker requests answered at home": 1,
+     "sent at": "+31 ms"
+    }
+   ]
+  },
+  {
+   "tracing": "off",
+   "block": 1,
+   "started": "16:20:10",
+   "rounds": [
+    {
+     "round": 1,
+     "proxy change (watcher)": 31,
+     "background started (browser)": 37,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 155,
+     "ticker requests answered at home": 1,
+     "sent at": "+56 ms"
+    },
+    {
+     "round": 2,
+     "proxy change (watcher)": 26,
+     "background started (browser)": 34,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 126,
+     "ticker requests answered at home": 1,
+     "sent at": "+25 ms"
+    },
+    {
+     "round": 3,
+     "proxy change (watcher)": 21,
+     "background started (browser)": 30,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 92,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 4,
+     "proxy change (watcher)": 25,
+     "background started (browser)": 36,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 136,
+     "ticker requests answered at home": 1,
+     "sent at": "+33 ms"
+    },
+    {
+     "round": 5,
+     "proxy change (watcher)": 28,
+     "background started (browser)": 35,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 112,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 6,
+     "proxy change (watcher)": 19,
+     "background started (browser)": 32,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 103,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 7,
+     "proxy change (watcher)": 23,
+     "background started (browser)": 31,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 99,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 8,
+     "proxy change (watcher)": 25,
+     "background started (browser)": 32,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 139,
+     "ticker requests answered at home": 1,
+     "sent at": "+36 ms"
+    },
+    {
+     "round": 9,
+     "proxy change (watcher)": 20,
+     "background started (browser)": 31,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 130,
+     "ticker requests answered at home": 1,
+     "sent at": "+34 ms"
+    },
+    {
+     "round": 10,
+     "proxy change (watcher)": 23,
+     "background started (browser)": 31,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 145,
+     "ticker requests answered at home": 1,
+     "sent at": "+44 ms"
+    },
+    {
+     "round": 11,
+     "proxy change (watcher)": 29,
+     "background started (browser)": 37,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 157,
+     "ticker requests answered at home": 1,
+     "sent at": "+57 ms"
+    },
+    {
+     "round": 12,
+     "proxy change (watcher)": 23,
+     "background started (browser)": 37,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 156,
+     "ticker requests answered at home": 1,
+     "sent at": "+56 ms"
+    }
+   ]
+  },
+  {
+   "tracing": "on",
+   "block": 2,
+   "started": "16:26:17",
+   "rounds": [
+    {
+     "round": 1,
+     "proxy change (watcher)": 28,
+     "background started (browser)": 38,
+     "Alibi got the change": 93,
+     "block rule in": 104,
+     "first request refused": 98,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 2,
+     "proxy change (watcher)": 36,
+     "background started (browser)": 42,
+     "Alibi got the change": 90,
+     "block rule in": 102,
+     "first request refused": 121,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 3,
+     "proxy change (watcher)": 28,
+     "background started (browser)": 38,
+     "Alibi got the change": 78,
+     "block rule in": 83,
+     "first request refused": 110,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 4,
+     "proxy change (watcher)": 30,
+     "background started (browser)": 36,
+     "Alibi got the change": 86,
+     "block rule in": 96,
+     "first request refused": 95,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 5,
+     "proxy change (watcher)": 27,
+     "background started (browser)": 37,
+     "Alibi got the change": 55,
+     "block rule in": 71,
+     "first request refused": 112,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 6,
+     "proxy change (watcher)": 23,
+     "background started (browser)": 30,
+     "Alibi got the change": 66,
+     "block rule in": 80,
+     "first request refused": 120,
+     "ticker requests answered at home": 1,
+     "sent at": "+21 ms"
+    },
+    {
+     "round": 7,
+     "proxy change (watcher)": 33,
+     "background started (browser)": 42,
+     "Alibi got the change": 84,
+     "block rule in": 96,
+     "first request refused": 130,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 8,
+     "proxy change (watcher)": 31,
+     "background started (browser)": 36,
+     "Alibi got the change": 69,
+     "block rule in": 75,
+     "first request refused": 138,
+     "ticker requests answered at home": 1,
+     "sent at": "+36 ms"
+    },
+    {
+     "round": 9,
+     "proxy change (watcher)": 27,
+     "background started (browser)": 40,
+     "Alibi got the change": 73,
+     "block rule in": 83,
+     "first request refused": 130,
+     "ticker requests answered at home": 1,
+     "sent at": "+32 ms"
+    },
+    {
+     "round": 10,
+     "proxy change (watcher)": 29,
+     "background started (browser)": 38,
+     "Alibi got the change": 79,
+     "block rule in": 87,
+     "first request refused": 97,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 11,
+     "proxy change (watcher)": 26,
+     "background started (browser)": 28,
+     "Alibi got the change": 53,
+     "block rule in": 60,
+     "first request refused": 127,
+     "ticker requests answered at home": 1,
+     "sent at": "+25 ms"
+    },
+    {
+     "round": 12,
+     "proxy change (watcher)": 29,
+     "background started (browser)": 36,
+     "Alibi got the change": 65,
+     "block rule in": 67,
+     "first request refused": 131,
+     "ticker requests answered at home": 1,
+     "sent at": "+31 ms"
+    }
+   ]
+  },
+  {
+   "tracing": "off",
+   "block": 2,
+   "started": "16:32:24",
+   "rounds": [
+    {
+     "round": 1,
+     "proxy change (watcher)": 33,
+     "background started (browser)": 51,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 170,
+     "ticker requests answered at home": 1,
+     "sent at": "+70 ms"
+    },
+    {
+     "round": 2,
+     "proxy change (watcher)": 28,
+     "background started (browser)": 33,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 88,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 3,
+     "proxy change (watcher)": 23,
+     "background started (browser)": 29,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 100,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 4,
+     "proxy change (watcher)": 25,
+     "background started (browser)": null,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 102,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 5,
+     "proxy change (watcher)": 26,
+     "background started (browser)": 38,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 127,
+     "ticker requests answered at home": 1,
+     "sent at": "+27 ms"
+    },
+    {
+     "round": 6,
+     "proxy change (watcher)": 25,
+     "background started (browser)": 36,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 161,
+     "ticker requests answered at home": 1,
+     "sent at": "+60 ms"
+    },
+    {
+     "round": 7,
+     "proxy change (watcher)": 29,
+     "background started (browser)": 36,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 86,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 8,
+     "proxy change (watcher)": 26,
+     "background started (browser)": 40,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 123,
+     "ticker requests answered at home": 1,
+     "sent at": "+26 ms"
+    },
+    {
+     "round": 9,
+     "proxy change (watcher)": 29,
+     "background started (browser)": 35,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 21,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    },
+    {
+     "round": 10,
+     "proxy change (watcher)": 27,
+     "background started (browser)": 32,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 140,
+     "ticker requests answered at home": 1,
+     "sent at": "+39 ms"
+    },
+    {
+     "round": 11,
+     "proxy change (watcher)": 26,
+     "background started (browser)": 34,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 145,
+     "ticker requests answered at home": 1,
+     "sent at": "+45 ms"
+    },
+    {
+     "round": 12,
+     "proxy change (watcher)": 26,
+     "background started (browser)": null,
+     "Alibi got the change": null,
+     "block rule in": null,
+     "first request refused": 39,
+     "ticker requests answered at home": 0,
+     "sent at": null
+    }
+   ]
+  }
+ ]
+}

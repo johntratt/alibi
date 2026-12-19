@@ -1,0 +1,86 @@
+{
+ "browser": "Brave",
+ "mode": "starts",
+ "result": [
+  {
+   "browser": "Brave",
+   "start": "clicked link",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 0
+  },
+  {
+   "browser": "Brave",
+   "start": "clicked link",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 0,
+   "connection left": 0,
+   "request left": 0,
+   "then held back": 0
+  },
+  {
+   "browser": "Brave",
+   "start": "start page",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 0
+  },
+  {
+   "browser": "Brave",
+   "start": "start page",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 0,
+   "connection left": 0,
+   "request left": 0,
+   "then held back": 0
+  },
+  {
+   "browser": "Brave",
+   "start": "restored tab",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 0
+  },
+  {
+   "browser": "Brave",
+   "start": "restored tab",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 0,
+   "connection left": 0,
+   "request left": 0,
+   "then held back": 0
+  },
+  {
+   "browser": "Brave",
+   "start": "opened later",
+   "Alibi": "off (control)",
+   "tries": 10,
+   "lookup left": 10,
+   "connection left": 10,
+   "request left": 10,
+   "then held back": 0
+  },
+  {
+   "browser": "Brave",
+   "start": "opened later",
+   "Alibi": "on",
+   "tries": 10,
+   "lookup left": 0,
+   "connection left": 0,
+   "request left": 0,
+   "then held back": 0
+  }
+ ]
+}

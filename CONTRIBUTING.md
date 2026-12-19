@@ -5,13 +5,17 @@ Thanks for helping! The most useful thing right now is **testing on setups we ha
 
 ## Setup
 
-No build step and no dependencies: the repository *is* the extension.
+No dependencies, and the repository *is* the extension. One file is generated: `background.bundle.js`,
+the background as the browser loads it, made from `background.js` and `lib/` by `npm run bundle`. One
+file starts several times faster right after an update, while the VPN may be dropping. `npm run check`
+fails if it is out of date, and the end-to-end tests make it themselves.
 
 1. Clone the repo.
 2. Open `chrome://extensions` (or `brave://extensions`), turn on **Developer mode**, click **Load
    unpacked** and pick the repo folder.
 3. On Alibi's **Details** page, turn on **Allow User Scripts**.
-4. After editing, click **↻** on the extension card and reload the test page.
+4. After editing, run `npm run bundle` if you changed `background.js` or `lib/`, then click **↻** on the
+   extension card and reload the test page.
 
 ## Testing
 
@@ -39,7 +43,7 @@ node tools/serve.js 8765
 | <http://localhost:8765/test/shared.html> | A shared worker reports the same values as the page |
 | <http://localhost:8765/test/sw.html> | Service-worker blocking looks native |
 | <http://localhost:8765/test/creep-local.html?tz=Europe/Berlin> | Runs CreepJS against `inject.js`. Add `&brave=1`, `&timewarp=1` or `&off=audio,rects` to try other setups |
-| <http://localhost:8765/test/popup-preview.html> | The popup with a fake extension API. Try `?engine=alibi`, `?farble=1`, `?mode=fallback`, `?off=1` |
+| <http://localhost:8765/test/popup-preview.html> | The popup with a fake extension API. Try `?engine=alibi`, `?farble=1`, `?mode=needsUserScripts`, `?off=1` |
 
 The harness pages load `inject.js` directly, so the extension doesn't need to be installed for them.
 For changes to the persona, VPN detection or popup, also test the installed extension on
@@ -77,8 +81,12 @@ rules (the reasons are in [RESEARCH.md](RESEARCH.md)):
 
 1. Bump `version` in `manifest.json`, move the *Unreleased* changelog entries under the new version, and
    run `CREEPJS=1 HEADED=1 npm run verify`. The release workflow refuses numbers from another version.
-2. Commit, then tag and push: `git tag v1.4.0 && git push origin main v1.4.0`.
-3. The **Release** workflow checks the code, builds `alibi-<version>.zip` and publishes a GitHub
+2. If anything about blocking changed, run `npm run netlab` in Chromium, Edge and Brave, then
+   `npm run netreport`. It fails when a browser behaves differently from [NETWORK_TESTS.md](NETWORK_TESTS.md).
+3. Run `node tools/build.js`, then `node tools/installtest.js <browser.exe>` in Chromium, Edge and Brave. It installs
+   the zip itself in an empty profile, and upgrades the last release to it.
+4. Commit, then tag and push: `git tag v1.4.0 && git push origin main v1.4.0`.
+5. The **Release** workflow checks the code, builds `alibi-<version>.zip` and publishes a GitHub
    release with the changelog section as notes.
 
 To build the zip locally instead: `node tools/build.js`.

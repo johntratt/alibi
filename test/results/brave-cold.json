@@ -1,0 +1,15 @@
+{
+ "browser": "Brave",
+ "mode": "cold",
+ "result": {
+  "browser": "Brave",
+  "starts": 1000,
+  "clicked link left": 0,
+  "of these, found and held back": 0,
+  "ms until then, middle": 0,
+  "ms until then, longest": 0,
+  "second page: connections": 0,
+  "second page: lookups": 0,
+  "odd": []
+ }
+}

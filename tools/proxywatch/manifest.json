@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "Network lab: proxy watcher",
+  "version": "1.0",
+  "description": "For tools/vpnlab.js only. Writes down when the browser's proxy setting changes. Reads it, never changes it.",
+  "permissions": ["proxy"]
+}

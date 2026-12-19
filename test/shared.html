@@ -4,7 +4,7 @@
 <title>Alibi: shared worker coverage</title>
 <script>
   var __ALIBI_CFG__ = {
-    v: 1, token: 'shared-test-token-01', masterSeed: 's',
+    v: 1, seed: 123456789,
     modules: { navigator: true, timezone: true, intl: true, workers: true, sharedWorkers: true },
     nav: { hardwareConcurrency: navigator.hardwareConcurrency === 20 ? 12 : 20, deviceMemory: 4, languages: ['de-DE', 'de'] },
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Tokyo' ? 'Europe/Sofia' : 'Asia/Tokyo',

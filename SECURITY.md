@@ -4,6 +4,20 @@ Alibi's job is to keep websites from learning things about you. A **leak** is th
 issue: any way a page can read a real value Alibi is supposed to hide, or tell that Alibi is
 running.
 
+[THREAT_MODEL.md](THREAT_MODEL.md) says what Alibi protects against, what it can't, and how that's tested.
+
+## What somebody gets who breaks into a page's process
+
+With a browser exploit, an attacker reads the memory of the process that runs the page. There they find:
+
+- this site's made-up device, and **the identity seed**. The seed lets them calculate your made-up
+  fingerprint on other sites. It has to be there: Alibi must start before the page, without waiting
+- for other sites with their own rules: hashes, no names
+- not: your real timezone, your settings, your home connection, or any way to change them
+
+*New identity* (Preferences → Identity) replaces the seed. A page **without** such an exploit must not get
+any of this. If one does, please report it.
+
 ## What to report privately
 
 - A page can read your **real IP** (WebRTC or any other route) while Alibi is on

@@ -8,9 +8,10 @@ depending on what testing turns up.
 | 1.3.0 | Dec 2026 (out) | First public release |
 | 1.3.1 | Dec 2026 | Test on Chrome, Edge, macOS, Linux and fix what breaks |
 | 1.4.x | Dec 2026 (out) | Site checks, VPN-drop protection, site rules, font hiding, automated browser tests, instant VPN server switching |
-| 1.5.0 | Dec 2026 | First-run setup, private windows, all kinds of workers, more consistency checks |
-| 1.6.0 | Q2 2027 | Firefox version |
-| 2.0.0 | Q3 2027 | Edge / Firefox listings, translations |
+| 1.5.0 | Dec 2026 (out) | First-run setup, private windows, all kinds of workers, more consistency checks |
+| 2.0.0 | Dec 2026 (out) | Major security update: private link to pages, faster and wider blocking when the VPN drops, honest status, threat model and network tests |
+| Next | 2027 | Firefox version |
+| Later | 2027 | Edge / Firefox listings, translations |
 
 ## 1.3.1: testing on more setups
 
@@ -52,7 +53,7 @@ So far I've only tested properly on Brave 158 on Windows 11, with a VPN browser 
 - [ ] Linux: Mesa / radeonsi renderer strings, default fonts
 - [ ] Fresh install on a clean profile: first popup open, defaults, hardware detection
 - [ ] Upgrading from 1.2 settings (audio/DOMRect defaults get switched off)
-- [ ] Use the real Public Suffix List instead of my short list of shared-hosting domains
+- [x] Use the real Public Suffix List instead of my short list of shared-hosting domains
 
 ## 1.4.0: fonts, setup, site rules
 
@@ -60,7 +61,7 @@ So far I've only tested properly on Brave 158 on Windows 11, with a VPN browser 
   and `queryLocalFonts()`. Needs a baseline list per OS (Windows 10/11, macOS 14/15, common
   Linux distros). Sites that measure text in the layout will still see real fonts, so this
   needs to be documented honestly.
-- [ ] First-run setup in the popup: turn on User Scripts, pick your VPN type, check the exit
+- [x] First-run setup (a page of its own since 1.5.0): turn on User Scripts, pick your VPN type, check the exit
 - [ ] A page listing the sites where Alibi is off, with search and remove
 - [x] Per-site rules ("Site broken?"), including "keep my real timezone", and presets
 - [x] Export / import settings, and a reset button
@@ -82,14 +83,24 @@ So far I've only tested properly on Brave 158 on Windows 11, with a VPN browser 
 - [ ] Better Brave detection (an audio check next to the canvas one)
 - [ ] Maybe: small `performance.now()` jitter that stays within Chrome's real resolution
 
-## 1.6.0: Firefox
+## 2.0.0: security
+
+- [x] Pages can't read the identity seed any more, and can't give Alibi orders
+- [x] Blocks sooner when a VPN extension disconnects, and is started again when the browser stops it
+- [x] Calls, streams, shared workers and downloads are covered at a VPN drop
+- [x] *Protected* only when the tab and the VPN are confirmed
+- [x] Updates wait for a safe moment
+- [x] [Threat model](THREAT_MODEL.md) and [network tests](NETWORK_TESTS.md) with a real VPN extension
+- [ ] Test on a network with real IPv6, and with VPN apps and other VPN extensions
+
+## Next: Firefox
 
 - [ ] Port to Firefox MV3 (different `userScripts` API, `browser.privacy.network` for WebRTC,
   workers)
 - [ ] Firefox persona tables (Gecko WebGL strings, `oscpu`, `buildID`)
 - [ ] Test on CreepJS and TZP. TZP is Firefox-focused and the hardest test there is
 
-## 2.0.0: stores
+## Later: stores
 
 - [x] [Chrome Web Store](https://chromewebstore.google.com/detail/djajecdhjkgdeldhpghabjelikchhdhp): out since December 2026
 - [ ] Edge Add-ons: privacy policy, permission explanations, screenshots.

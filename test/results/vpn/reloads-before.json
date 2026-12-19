@@ -1,0 +1,2102 @@
+{
+ "browser": "chrome.exe",
+ "alibi": "1.6.0",
+ "vpn": "Free VPN For Chrome - VPN Extension - Windscribe 4.3.2",
+ "date": "2026-12-18",
+ "results": [
+  {
+   "scenario": "Alibi reloaded: VPN connected",
+   "reloads": 10,
+   "with requests at home": 0,
+   "runs": [
+    {
+     "run": 1,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -75,
+       "page request sent, answered +20: VPN"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       25,
+       "page request sent, answered +106: VPN"
+      ],
+      [
+       69,
+       "browser: Alibi's background started"
+      ],
+      [
+       84,
+       "Alibi: background started"
+      ],
+      [
+       87,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       93,
+       "Alibi: block rule in"
+      ],
+      [
+       126,
+       "page request sent, answered +127: none"
+      ],
+      [
+       227,
+       "page request sent, answered +228: none"
+      ],
+      [
+       327,
+       "page request sent, answered +327: none"
+      ],
+      [
+       427,
+       "page request sent, answered +434: none"
+      ],
+      [
+       436,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       437,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       440,
+       "Alibi: block rule out"
+      ],
+      [
+       527,
+       "page request sent, answered +613: VPN"
+      ],
+      [
+       627,
+       "page request sent, answered +710: VPN"
+      ],
+      [
+       727,
+       "page request sent, answered +810: VPN"
+      ],
+      [
+       827,
+       "page request sent, answered +905: VPN"
+      ],
+      [
+       928,
+       "page request sent, answered +1006: VPN"
+      ],
+      [
+       1028,
+       "page request sent, answered +1110: VPN"
+      ],
+      [
+       1128,
+       "page request sent, answered +1206: VPN"
+      ],
+      [
+       1229,
+       "page request sent, answered +1305: VPN"
+      ],
+      [
+       1329,
+       "page request sent, answered +1410: VPN"
+      ],
+      [
+       1429,
+       "page request sent, answered +1506: VPN"
+      ]
+     ]
+    },
+    {
+     "run": 2,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -64,
+       "page request sent, answered +21: VPN"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       35,
+       "page request sent, answered +114: VPN"
+      ],
+      [
+       64,
+       "browser: Alibi's background started"
+      ],
+      [
+       80,
+       "Alibi: background started"
+      ],
+      [
+       84,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       89,
+       "Alibi: block rule in"
+      ],
+      [
+       136,
+       "page request sent, answered +136: none"
+      ],
+      [
+       237,
+       "page request sent, answered +238: none"
+      ],
+      [
+       337,
+       "page request sent, answered +338: none"
+      ],
+      [
+       402,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       404,
+       "Alibi: block rule out"
+      ],
+      [
+       417,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       437,
+       "page request sent, answered +518: VPN"
+      ],
+      [
+       538,
+       "page request sent, answered +618: VPN"
+      ],
+      [
+       637,
+       "page request sent, answered +726: VPN"
+      ],
+      [
+       737,
+       "page request sent, answered +818: VPN"
+      ],
+      [
+       838,
+       "page request sent, answered +918: VPN"
+      ],
+      [
+       938,
+       "page request sent, answered +1018: VPN"
+      ],
+      [
+       1038,
+       "page request sent, answered +1122: VPN"
+      ],
+      [
+       1139,
+       "page request sent, answered +1222: VPN"
+      ],
+      [
+       1239,
+       "page request sent, answered +1318: VPN"
+      ],
+      [
+       1340,
+       "page request sent, answered +1418: VPN"
+      ],
+      [
+       1440,
+       "page request sent, answered +1522: VPN"
+      ]
+     ]
+    },
+    {
+     "run": 3,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -68,
+       "page request sent, answered +20: VPN"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       34,
+       "page request sent, answered +115: VPN"
+      ],
+      [
+       66,
+       "browser: Alibi's background started"
+      ],
+      [
+       83,
+       "Alibi: background started"
+      ],
+      [
+       87,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       90,
+       "Alibi: block rule in"
+      ],
+      [
+       135,
+       "page request sent, answered +136: none"
+      ],
+      [
+       235,
+       "page request sent, answered +236: none"
+      ],
+      [
+       336,
+       "page request sent, answered +337: none"
+      ],
+      [
+       399,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       400,
+       "Alibi: block rule out"
+      ],
+      [
+       404,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       435,
+       "page request sent, answered +510: VPN"
+      ],
+      [
+       536,
+       "page request sent, answered +615: VPN"
+      ],
+      [
+       637,
+       "page request sent, answered +721: VPN"
+      ],
+      [
+       737,
+       "page request sent, answered +815: VPN"
+      ],
+      [
+       837,
+       "page request sent, answered +918: VPN"
+      ],
+      [
+       937,
+       "page request sent, answered +1021: VPN"
+      ],
+      [
+       1039,
+       "page request sent, answered +1123: VPN"
+      ],
+      [
+       1138,
+       "page request sent, answered +1219: VPN"
+      ],
+      [
+       1238,
+       "page request sent, answered +1319: VPN"
+      ],
+      [
+       1339,
+       "page request sent, answered +1424: VPN"
+      ],
+      [
+       1440,
+       "page request sent, answered +1539: VPN"
+      ]
+     ]
+    },
+    {
+     "run": 4,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -63,
+       "page request sent, answered +22: VPN"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       38,
+       "page request sent, answered +116: VPN"
+      ],
+      [
+       63,
+       "browser: Alibi's background started"
+      ],
+      [
+       82,
+       "Alibi: background started"
+      ],
+      [
+       86,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       89,
+       "Alibi: block rule in"
+      ],
+      [
+       138,
+       "page request sent, answered +138: none"
+      ],
+      [
+       239,
+       "page request sent, answered +239: none"
+      ],
+      [
+       338,
+       "page request sent, answered +339: none"
+      ],
+      [
+       399,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       401,
+       "Alibi: block rule out"
+      ],
+      [
+       407,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       439,
+       "page request sent, answered +525: VPN"
+      ],
+      [
+       540,
+       "page request sent, answered +624: VPN"
+      ],
+      [
+       641,
+       "page request sent, answered +740: VPN"
+      ],
+      [
+       741,
+       "page request sent, answered +820: VPN"
+      ],
+      [
+       842,
+       "page request sent, answered +927: VPN"
+      ],
+      [
+       945,
+       "page request sent, answered +1025: VPN"
+      ],
+      [
+       1045,
+       "page request sent, answered +1152: VPN"
+      ],
+      [
+       1147,
+       "page request sent, answered +1285: VPN"
+      ],
+      [
+       1247,
+       "page request sent, answered +1353: VPN"
+      ],
+      [
+       1346,
+       "page request sent, answered +1457: VPN"
+      ],
+      [
+       1448,
+       "page request sent, answered +1558: VPN"
+      ]
+     ]
+    },
+    {
+     "run": 5,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -55,
+       "page request sent, answered +27: VPN"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       44,
+       "page request sent, answered +125: VPN"
+      ],
+      [
+       62,
+       "browser: Alibi's background started"
+      ],
+      [
+       73,
+       "Alibi: background started"
+      ],
+      [
+       78,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       82,
+       "Alibi: block rule in"
+      ],
+      [
+       144,
+       "page request sent, answered +145: none"
+      ],
+      [
+       244,
+       "page request sent, answered +245: none"
+      ],
+      [
+       346,
+       "page request sent, answered +346: none"
+      ],
+      [
+       392,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       396,
+       "Alibi: block rule out"
+      ],
+      [
+       424,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       446,
+       "page request sent, answered +526: VPN"
+      ],
+      [
+       547,
+       "page request sent, answered +626: VPN"
+      ],
+      [
+       648,
+       "page request sent, answered +730: VPN"
+      ],
+      [
+       748,
+       "page request sent, answered +834: VPN"
+      ],
+      [
+       849,
+       "page request sent, answered +934: VPN"
+      ],
+      [
+       950,
+       "page request sent, answered +1034: VPN"
+      ],
+      [
+       1050,
+       "page request sent, answered +1134: VPN"
+      ],
+      [
+       1152,
+       "page request sent, answered +1230: VPN"
+      ],
+      [
+       1251,
+       "page request sent, answered +1336: VPN"
+      ],
+      [
+       1352,
+       "page request sent, answered +1435: VPN"
+      ],
+      [
+       1462,
+       "page request sent, answered +1545: VPN"
+      ]
+     ]
+    },
+    {
+     "run": 6,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -43,
+       "page request sent, answered +41: VPN"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       57,
+       "page request sent, answered +144: VPN"
+      ],
+      [
+       64,
+       "browser: Alibi's background started"
+      ],
+      [
+       80,
+       "Alibi: background started"
+      ],
+      [
+       84,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       87,
+       "Alibi: block rule in"
+      ],
+      [
+       158,
+       "page request sent, answered +160: none"
+      ],
+      [
+       259,
+       "page request sent, answered +260: none"
+      ],
+      [
+       360,
+       "page request sent, answered +361: none"
+      ],
+      [
+       407,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       408,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       411,
+       "Alibi: block rule out"
+      ],
+      [
+       460,
+       "page request sent, answered +560: VPN"
+      ],
+      [
+       561,
+       "page request sent, answered +644: VPN"
+      ],
+      [
+       662,
+       "page request sent, answered +744: VPN"
+      ],
+      [
+       762,
+       "page request sent, answered +844: VPN"
+      ],
+      [
+       863,
+       "page request sent, answered +944: VPN"
+      ],
+      [
+       963,
+       "page request sent, answered +1048: VPN"
+      ],
+      [
+       1063,
+       "page request sent, answered +1149: VPN"
+      ],
+      [
+       1164,
+       "page request sent, answered +1252: VPN"
+      ],
+      [
+       1263,
+       "page request sent, answered +1349: VPN"
+      ],
+      [
+       1363,
+       "page request sent, answered +1468: VPN"
+      ],
+      [
+       1463,
+       "page request sent, answered +1540: VPN"
+      ]
+     ]
+    },
+    {
+     "run": 7,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -56,
+       "page request sent, answered +29: VPN"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       45,
+       "page request sent, answered +129: VPN"
+      ],
+      [
+       63,
+       "browser: Alibi's background started"
+      ],
+      [
+       80,
+       "Alibi: background started"
+      ],
+      [
+       84,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       89,
+       "Alibi: block rule in"
+      ],
+      [
+       147,
+       "page request sent, answered +147: none"
+      ],
+      [
+       247,
+       "page request sent, answered +248: none"
+      ],
+      [
+       348,
+       "page request sent, answered +349: none"
+      ],
+      [
+       417,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       420,
+       "Alibi: block rule out"
+      ],
+      [
+       423,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       449,
+       "page request sent, answered +541: VPN"
+      ],
+      [
+       550,
+       "page request sent, answered +640: VPN"
+      ],
+      [
+       652,
+       "page request sent, answered +754: VPN"
+      ],
+      [
+       751,
+       "page request sent, answered +840: VPN"
+      ],
+      [
+       852,
+       "page request sent, answered +937: VPN"
+      ],
+      [
+       951,
+       "page request sent, answered +1036: VPN"
+      ],
+      [
+       1051,
+       "page request sent, answered +1138: VPN"
+      ],
+      [
+       1151,
+       "page request sent, answered +1238: VPN"
+      ],
+      [
+       1252,
+       "page request sent, answered +1340: VPN"
+      ],
+      [
+       1353,
+       "page request sent, answered +1432: VPN"
+      ],
+      [
+       1453,
+       "page request sent, answered +1542: VPN"
+      ]
+     ]
+    },
+    {
+     "run": 8,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -35,
+       "page request sent, answered +65: VPN"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       63,
+       "browser: Alibi's background started"
+      ],
+      [
+       67,
+       "page request sent, answered +212: VPN"
+      ],
+      [
+       83,
+       "Alibi: background started"
+      ],
+      [
+       86,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       91,
+       "Alibi: block rule in"
+      ],
+      [
+       167,
+       "page request sent, answered +167: none"
+      ],
+      [
+       268,
+       "page request sent, answered +268: none"
+      ],
+      [
+       367,
+       "page request sent, answered +368: none"
+      ],
+      [
+       446,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       454,
+       "Alibi: block rule out"
+      ],
+      [
+       455,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       468,
+       "page request sent, answered +557: VPN"
+      ],
+      [
+       567,
+       "page request sent, answered +649: VPN"
+      ],
+      [
+       668,
+       "page request sent, answered +748: VPN"
+      ],
+      [
+       768,
+       "page request sent, answered +857: VPN"
+      ],
+      [
+       867,
+       "page request sent, answered +952: VPN"
+      ],
+      [
+       967,
+       "page request sent, answered +1049: VPN"
+      ],
+      [
+       1067,
+       "page request sent, answered +1159: VPN"
+      ],
+      [
+       1168,
+       "page request sent, answered +1251: VPN"
+      ],
+      [
+       1269,
+       "page request sent, answered +1355: VPN"
+      ],
+      [
+       1369,
+       "page request sent, answered +1453: VPN"
+      ],
+      [
+       1469,
+       "page request sent, answered +1554: VPN"
+      ]
+     ]
+    },
+    {
+     "run": 9,
+     "requests sent in 6 s": 60,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -28,
+       "page request sent, answered +46: VPN"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       61,
+       "browser: Alibi's background started"
+      ],
+      [
+       73,
+       "page request sent, answered +155: VPN"
+      ],
+      [
+       80,
+       "Alibi: background started"
+      ],
+      [
+       84,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       88,
+       "Alibi: block rule in"
+      ],
+      [
+       173,
+       "page request sent, answered +173: none"
+      ],
+      [
+       272,
+       "page request sent, answered +273: none"
+      ],
+      [
+       372,
+       "page request sent, answered +374: none"
+      ],
+      [
+       427,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       428,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       432,
+       "Alibi: block rule out"
+      ],
+      [
+       472,
+       "page request sent, answered +552: VPN"
+      ],
+      [
+       572,
+       "page request sent, answered +657: VPN"
+      ],
+      [
+       672,
+       "page request sent, answered +766: VPN"
+      ],
+      [
+       773,
+       "page request sent, answered +857: VPN"
+      ],
+      [
+       874,
+       "page request sent, answered +960: VPN"
+      ],
+      [
+       975,
+       "page request sent, answered +1056: VPN"
+      ],
+      [
+       1076,
+       "page request sent, answered +1159: VPN"
+      ],
+      [
+       1176,
+       "page request sent, answered +1260: VPN"
+      ],
+      [
+       1278,
+       "page request sent, answered +1362: VPN"
+      ],
+      [
+       1377,
+       "page request sent, answered +1463: VPN"
+      ],
+      [
+       1478,
+       "page request sent, answered +1558: VPN"
+      ]
+     ]
+    },
+    {
+     "run": 10,
+     "requests sent in 6 s": 60,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -26,
+       "page request sent, answered +61: VPN"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       63,
+       "browser: Alibi's background started"
+      ],
+      [
+       74,
+       "page request sent, answered +161: VPN"
+      ],
+      [
+       78,
+       "Alibi: background started"
+      ],
+      [
+       82,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       86,
+       "Alibi: block rule in"
+      ],
+      [
+       175,
+       "page request sent, answered +175: none"
+      ],
+      [
+       276,
+       "page request sent, answered +277: none"
+      ],
+      [
+       378,
+       "page request sent, answered +379: none"
+      ],
+      [
+       415,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       417,
+       "Alibi: block rule out"
+      ],
+      [
+       421,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       477,
+       "page request sent, answered +558: VPN"
+      ],
+      [
+       578,
+       "page request sent, answered +663: VPN"
+      ],
+      [
+       678,
+       "page request sent, answered +758: VPN"
+      ],
+      [
+       779,
+       "page request sent, answered +862: VPN"
+      ],
+      [
+       880,
+       "page request sent, answered +966: VPN"
+      ],
+      [
+       981,
+       "page request sent, answered +1066: VPN"
+      ],
+      [
+       1080,
+       "page request sent, answered +1163: VPN"
+      ],
+      [
+       1181,
+       "page request sent, answered +1271: VPN"
+      ],
+      [
+       1281,
+       "page request sent, answered +1362: VPN"
+      ],
+      [
+       1382,
+       "page request sent, answered +1471: VPN"
+      ],
+      [
+       1483,
+       "page request sent, answered +1567: VPN"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "scenario": "Alibi reloaded: VPN disconnected",
+   "reloads": 10,
+   "with requests at home": 0,
+   "runs": [
+    {
+     "run": 1,
+     "requests sent in 6 s": 60,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -17,
+       "page request sent, answered +-17: none"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       59,
+       "browser: Alibi's background started"
+      ],
+      [
+       72,
+       "Alibi: background started"
+      ],
+      [
+       76,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       84,
+       "page request sent, answered +84: none"
+      ],
+      [
+       125,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       125,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       128,
+       "Alibi: closing connections"
+      ],
+      [
+       184,
+       "page request sent, answered +184: none"
+      ],
+      [
+       286,
+       "page request sent, answered +286: none"
+      ],
+      [
+       386,
+       "page request sent, answered +386: none"
+      ],
+      [
+       434,
+       "Alibi: connections closed"
+      ],
+      [
+       487,
+       "page request sent, answered +487: none"
+      ],
+      [
+       587,
+       "page request sent, answered +587: none"
+      ],
+      [
+       686,
+       "page request sent, answered +687: none"
+      ],
+      [
+       786,
+       "page request sent, answered +786: none"
+      ],
+      [
+       886,
+       "page request sent, answered +887: none"
+      ],
+      [
+       986,
+       "page request sent, answered +986: none"
+      ],
+      [
+       1087,
+       "page request sent, answered +1087: none"
+      ],
+      [
+       1187,
+       "page request sent, answered +1187: none"
+      ],
+      [
+       1288,
+       "page request sent, answered +1288: none"
+      ],
+      [
+       1390,
+       "page request sent, answered +1390: none"
+      ],
+      [
+       1491,
+       "page request sent, answered +1491: none"
+      ]
+     ]
+    },
+    {
+     "run": 2,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -68,
+       "page request sent, answered +-67: none"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       31,
+       "page request sent, answered +32: none"
+      ],
+      [
+       66,
+       "browser: Alibi's background started"
+      ],
+      [
+       85,
+       "Alibi: background started"
+      ],
+      [
+       88,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       131,
+       "page request sent, answered +131: none"
+      ],
+      [
+       140,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       141,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       145,
+       "Alibi: closing connections"
+      ],
+      [
+       233,
+       "page request sent, answered +233: none"
+      ],
+      [
+       333,
+       "page request sent, answered +333: none"
+      ],
+      [
+       435,
+       "page request sent, answered +436: none"
+      ],
+      [
+       447,
+       "Alibi: connections closed"
+      ],
+      [
+       535,
+       "page request sent, answered +536: none"
+      ],
+      [
+       638,
+       "page request sent, answered +638: none"
+      ],
+      [
+       737,
+       "page request sent, answered +737: none"
+      ],
+      [
+       838,
+       "page request sent, answered +838: none"
+      ],
+      [
+       939,
+       "page request sent, answered +939: none"
+      ],
+      [
+       1038,
+       "page request sent, answered +1038: none"
+      ],
+      [
+       1138,
+       "page request sent, answered +1138: none"
+      ],
+      [
+       1239,
+       "page request sent, answered +1239: none"
+      ],
+      [
+       1342,
+       "page request sent, answered +1342: none"
+      ],
+      [
+       1443,
+       "page request sent, answered +1443: none"
+      ]
+     ]
+    },
+    {
+     "run": 3,
+     "requests sent in 6 s": 60,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -22,
+       "page request sent, answered +-22: none"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       64,
+       "browser: Alibi's background started"
+      ],
+      [
+       79,
+       "page request sent, answered +80: none"
+      ],
+      [
+       81,
+       "Alibi: background started"
+      ],
+      [
+       85,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       140,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       141,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       143,
+       "Alibi: closing connections"
+      ],
+      [
+       179,
+       "page request sent, answered +180: none"
+      ],
+      [
+       279,
+       "page request sent, answered +279: none"
+      ],
+      [
+       379,
+       "page request sent, answered +379: none"
+      ],
+      [
+       444,
+       "Alibi: connections closed"
+      ],
+      [
+       480,
+       "page request sent, answered +480: none"
+      ],
+      [
+       579,
+       "page request sent, answered +579: none"
+      ],
+      [
+       680,
+       "page request sent, answered +680: none"
+      ],
+      [
+       779,
+       "page request sent, answered +779: none"
+      ],
+      [
+       879,
+       "page request sent, answered +879: none"
+      ],
+      [
+       979,
+       "page request sent, answered +979: none"
+      ],
+      [
+       1080,
+       "page request sent, answered +1080: none"
+      ],
+      [
+       1179,
+       "page request sent, answered +1179: none"
+      ],
+      [
+       1279,
+       "page request sent, answered +1279: none"
+      ],
+      [
+       1379,
+       "page request sent, answered +1380: none"
+      ],
+      [
+       1479,
+       "page request sent, answered +1480: none"
+      ]
+     ]
+    },
+    {
+     "run": 4,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -73,
+       "page request sent, answered +-73: none"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       27,
+       "page request sent, answered +27: none"
+      ],
+      [
+       60,
+       "browser: Alibi's background started"
+      ],
+      [
+       79,
+       "Alibi: background started"
+      ],
+      [
+       83,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       127,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       128,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       128,
+       "page request sent, answered +128: none"
+      ],
+      [
+       131,
+       "Alibi: closing connections"
+      ],
+      [
+       227,
+       "page request sent, answered +227: none"
+      ],
+      [
+       327,
+       "page request sent, answered +327: none"
+      ],
+      [
+       427,
+       "page request sent, answered +428: none"
+      ],
+      [
+       433,
+       "Alibi: connections closed"
+      ],
+      [
+       528,
+       "page request sent, answered +528: none"
+      ],
+      [
+       629,
+       "page request sent, answered +629: none"
+      ],
+      [
+       730,
+       "page request sent, answered +730: none"
+      ],
+      [
+       831,
+       "page request sent, answered +831: none"
+      ],
+      [
+       932,
+       "page request sent, answered +932: none"
+      ],
+      [
+       1033,
+       "page request sent, answered +1033: none"
+      ],
+      [
+       1133,
+       "page request sent, answered +1134: none"
+      ],
+      [
+       1234,
+       "page request sent, answered +1234: none"
+      ],
+      [
+       1335,
+       "page request sent, answered +1335: none"
+      ],
+      [
+       1435,
+       "page request sent, answered +1435: none"
+      ]
+     ]
+    },
+    {
+     "run": 5,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -70,
+       "page request sent, answered +-70: none"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       30,
+       "page request sent, answered +30: none"
+      ],
+      [
+       62,
+       "browser: Alibi's background started"
+      ],
+      [
+       83,
+       "Alibi: background started"
+      ],
+      [
+       87,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       131,
+       "page request sent, answered +131: none"
+      ],
+      [
+       154,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       155,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       157,
+       "Alibi: closing connections"
+      ],
+      [
+       231,
+       "page request sent, answered +231: none"
+      ],
+      [
+       332,
+       "page request sent, answered +332: none"
+      ],
+      [
+       432,
+       "page request sent, answered +432: none"
+      ],
+      [
+       459,
+       "Alibi: connections closed"
+      ],
+      [
+       532,
+       "page request sent, answered +532: none"
+      ],
+      [
+       632,
+       "page request sent, answered +632: none"
+      ],
+      [
+       731,
+       "page request sent, answered +732: none"
+      ],
+      [
+       833,
+       "page request sent, answered +833: none"
+      ],
+      [
+       933,
+       "page request sent, answered +933: none"
+      ],
+      [
+       1033,
+       "page request sent, answered +1033: none"
+      ],
+      [
+       1133,
+       "page request sent, answered +1133: none"
+      ],
+      [
+       1233,
+       "page request sent, answered +1233: none"
+      ],
+      [
+       1333,
+       "page request sent, answered +1333: none"
+      ],
+      [
+       1438,
+       "page request sent, answered +1438: none"
+      ]
+     ]
+    },
+    {
+     "run": 6,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -86,
+       "page request sent, answered +-86: none"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       18,
+       "page request sent, answered +18: none"
+      ],
+      [
+       63,
+       "browser: Alibi's background started"
+      ],
+      [
+       82,
+       "Alibi: background started"
+      ],
+      [
+       85,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       115,
+       "page request sent, answered +115: none"
+      ],
+      [
+       132,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       132,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       135,
+       "Alibi: closing connections"
+      ],
+      [
+       216,
+       "page request sent, answered +216: none"
+      ],
+      [
+       317,
+       "page request sent, answered +317: none"
+      ],
+      [
+       417,
+       "page request sent, answered +417: none"
+      ],
+      [
+       436,
+       "Alibi: connections closed"
+      ],
+      [
+       516,
+       "page request sent, answered +517: none"
+      ],
+      [
+       617,
+       "page request sent, answered +617: none"
+      ],
+      [
+       717,
+       "page request sent, answered +717: none"
+      ],
+      [
+       817,
+       "page request sent, answered +817: none"
+      ],
+      [
+       918,
+       "page request sent, answered +918: none"
+      ],
+      [
+       1017,
+       "page request sent, answered +1017: none"
+      ],
+      [
+       1118,
+       "page request sent, answered +1118: none"
+      ],
+      [
+       1219,
+       "page request sent, answered +1219: none"
+      ],
+      [
+       1319,
+       "page request sent, answered +1319: none"
+      ],
+      [
+       1419,
+       "page request sent, answered +1419: none"
+      ]
+     ]
+    },
+    {
+     "run": 7,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -64,
+       "page request sent, answered +-64: none"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       35,
+       "page request sent, answered +36: none"
+      ],
+      [
+       61,
+       "browser: Alibi's background started"
+      ],
+      [
+       80,
+       "Alibi: background started"
+      ],
+      [
+       84,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       135,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       135,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       136,
+       "page request sent, answered +136: none"
+      ],
+      [
+       137,
+       "Alibi: closing connections"
+      ],
+      [
+       236,
+       "page request sent, answered +236: none"
+      ],
+      [
+       337,
+       "page request sent, answered +337: none"
+      ],
+      [
+       438,
+       "page request sent, answered +438: none"
+      ],
+      [
+       439,
+       "Alibi: connections closed"
+      ],
+      [
+       538,
+       "page request sent, answered +538: none"
+      ],
+      [
+       640,
+       "page request sent, answered +640: none"
+      ],
+      [
+       739,
+       "page request sent, answered +739: none"
+      ],
+      [
+       840,
+       "page request sent, answered +840: none"
+      ],
+      [
+       941,
+       "page request sent, answered +941: none"
+      ],
+      [
+       1041,
+       "page request sent, answered +1041: none"
+      ],
+      [
+       1142,
+       "page request sent, answered +1142: none"
+      ],
+      [
+       1242,
+       "page request sent, answered +1242: none"
+      ],
+      [
+       1343,
+       "page request sent, answered +1343: none"
+      ],
+      [
+       1444,
+       "page request sent, answered +1444: none"
+      ]
+     ]
+    },
+    {
+     "run": 8,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -67,
+       "page request sent, answered +-67: none"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       33,
+       "page request sent, answered +33: none"
+      ],
+      [
+       63,
+       "browser: Alibi's background started"
+      ],
+      [
+       80,
+       "Alibi: background started"
+      ],
+      [
+       83,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       135,
+       "page request sent, answered +135: none"
+      ],
+      [
+       144,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       144,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       146,
+       "Alibi: closing connections"
+      ],
+      [
+       236,
+       "page request sent, answered +236: none"
+      ],
+      [
+       336,
+       "page request sent, answered +336: none"
+      ],
+      [
+       437,
+       "page request sent, answered +437: none"
+      ],
+      [
+       448,
+       "Alibi: connections closed"
+      ],
+      [
+       537,
+       "page request sent, answered +537: none"
+      ],
+      [
+       637,
+       "page request sent, answered +638: none"
+      ],
+      [
+       738,
+       "page request sent, answered +738: none"
+      ],
+      [
+       838,
+       "page request sent, answered +838: none"
+      ],
+      [
+       937,
+       "page request sent, answered +937: none"
+      ],
+      [
+       1038,
+       "page request sent, answered +1038: none"
+      ],
+      [
+       1138,
+       "page request sent, answered +1138: none"
+      ],
+      [
+       1238,
+       "page request sent, answered +1238: none"
+      ],
+      [
+       1339,
+       "page request sent, answered +1339: none"
+      ],
+      [
+       1440,
+       "page request sent, answered +1440: none"
+      ]
+     ]
+    },
+    {
+     "run": 9,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -67,
+       "page request sent, answered +-66: none"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       34,
+       "page request sent, answered +34: none"
+      ],
+      [
+       63,
+       "browser: Alibi's background started"
+      ],
+      [
+       84,
+       "Alibi: background started"
+      ],
+      [
+       88,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       135,
+       "page request sent, answered +135: none"
+      ],
+      [
+       144,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       144,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       146,
+       "Alibi: closing connections"
+      ],
+      [
+       236,
+       "page request sent, answered +236: none"
+      ],
+      [
+       336,
+       "page request sent, answered +336: none"
+      ],
+      [
+       436,
+       "page request sent, answered +437: none"
+      ],
+      [
+       455,
+       "Alibi: connections closed"
+      ],
+      [
+       536,
+       "page request sent, answered +536: none"
+      ],
+      [
+       638,
+       "page request sent, answered +638: none"
+      ],
+      [
+       739,
+       "page request sent, answered +739: none"
+      ],
+      [
+       840,
+       "page request sent, answered +840: none"
+      ],
+      [
+       940,
+       "page request sent, answered +941: none"
+      ],
+      [
+       1041,
+       "page request sent, answered +1041: none"
+      ],
+      [
+       1141,
+       "page request sent, answered +1142: none"
+      ],
+      [
+       1242,
+       "page request sent, answered +1242: none"
+      ],
+      [
+       1343,
+       "page request sent, answered +1343: none"
+      ],
+      [
+       1444,
+       "page request sent, answered +1444: none"
+      ]
+     ]
+    },
+    {
+     "run": 10,
+     "requests sent in 6 s": 61,
+     "answered at home": 0,
+     "home requests (sent, answered)": [],
+     "raw timeline, first 1.5 s": [
+      [
+       -71,
+       "page request sent, answered +-70: none"
+      ],
+      [
+       0,
+       "lab: reload asked"
+      ],
+      [
+       29,
+       "page request sent, answered +29: none"
+      ],
+      [
+       67,
+       "browser: Alibi's background started"
+      ],
+      [
+       85,
+       "Alibi: background started"
+      ],
+      [
+       89,
+       "Alibi: proxy change: not known to be guarded yet"
+      ],
+      [
+       130,
+       "page request sent, answered +130: none"
+      ],
+      [
+       139,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       139,
+       "Alibi: exit lookup answered"
+      ],
+      [
+       141,
+       "Alibi: closing connections"
+      ],
+      [
+       231,
+       "page request sent, answered +231: none"
+      ],
+      [
+       331,
+       "page request sent, answered +331: none"
+      ],
+      [
+       431,
+       "page request sent, answered +432: none"
+      ],
+      [
+       443,
+       "Alibi: connections closed"
+      ],
+      [
+       533,
+       "page request sent, answered +534: none"
+      ],
+      [
+       633,
+       "page request sent, answered +633: none"
+      ],
+      [
+       733,
+       "page request sent, answered +733: none"
+      ],
+      [
+       833,
+       "page request sent, answered +834: none"
+      ],
+      [
+       934,
+       "page request sent, answered +934: none"
+      ],
+      [
+       1034,
+       "page request sent, answered +1034: none"
+      ],
+      [
+       1134,
+       "page request sent, answered +1134: none"
+      ],
+      [
+       1234,
+       "page request sent, answered +1234: none"
+      ],
+      [
+       1334,
+       "page request sent, answered +1334: none"
+      ],
+      [
+       1435,
+       "page request sent, answered +1435: none"
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

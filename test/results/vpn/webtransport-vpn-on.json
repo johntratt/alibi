@@ -1,0 +1,28 @@
+{
+ "browser": "chrome.exe (Chromium)",
+ "vpn": "Windscribe extension 4.3.2, connected",
+ "date": "2026-12-18",
+ "alibi": "1.6.0",
+ "question": "With the VPN extension connected, does a page's WebTransport (HTTP/3 over UDP, which an HTTP proxy cannot carry) go around the VPN?",
+ "method": "tools/vpnlab.js scenarios --scenario=quic; the browser's net log read for proxy decisions, UDP connections and QUIC sessions in the window",
+ "tries": [
+  {
+   "target": "www.cloudflare.com",
+   "result": "failed: Opening handshake failed.",
+   "took ms": 2
+  },
+  {
+   "target": "www.google.com",
+   "result": "failed: Opening handshake failed.",
+   "took ms": 23
+  }
+ ],
+ "net log": {
+  "proxy decision for each WebTransport": "the VPN extension's HTTPS proxy (its PAC script)",
+  "what the browser did": "refused: ERR_TUNNEL_CONNECTION_FAILED, before opening any socket",
+  "UDP connections opened by the page": 0,
+  "DNS lookups of the targets": 0
+ },
+ "finding": "No bypass: Chromium does not send WebTransport around a configured proxy; it refuses it. Alibi plays no part here (the VPN was confirmed, so it was not blocking).",
+ "seen on the side": "The browser's own update check (update.googleapis.com) opened a direct QUIC connection 1.04 s after the browser started, before the VPN extension had set its proxy. That is the browser's own traffic: extensions can't see or block it."
+}

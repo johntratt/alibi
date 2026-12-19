@@ -251,13 +251,11 @@ test('tracker counter: badge shows the techniques a site used, popup data says w
   }, url), { timeout: 15_000 }).toBe('5'); // canvas, webgl, audio, navigator, screen
   const counters = await alibi.worker.evaluate(async (u) => {
     const [t] = await chrome.tabs.query({ url: u });
-    const token = await globalThis.alibi.siteToken(await globalThis.alibi.getSettings(), 'localhost');
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, args: [token], func: globalThis.alibi.readCounters });
-    return r.result;
+    return (await globalThis.alibi.askFrames(t.id, 'counters'))[0];
   }, url);
   expect(counters.webgl.ret.UNMASKED_RENDERER).toBeTruthy();
   expect(Number(counters.navigator.ret.hardwareConcurrency)).toBeGreaterThan(0);
-  // the page itself can't get at the counters without the token
+  // asking toString does nothing special
   expect(await page.evaluate(() => { try { return typeof Function.prototype.toString.call(undefined, 'guess'); } catch (e) { return e.constructor.name; } })).toBe('TypeError');
 });
 
@@ -286,7 +284,6 @@ test('presets, backup page: export, import into a changed setup, reset', async (
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
   const file = await download.path();
   const text = (await import('node:fs')).readFileSync(file, 'utf8');
-  expect(text).not.toContain(before.token);
   expect(text).not.toContain(before.masterSeed);
 
   // reset (two clicks), then import the file back
@@ -304,7 +301,6 @@ test('presets, backup page: export, import into a changed setup, reset', async (
   expect(s.siteRules).toEqual({ 'maps.example': { webgl: false, canvas: false } });
   expect(s.modules.rects).toBe(true);
   expect(s.excludedSites).toContain('off.example');
-  expect(s.token).toBe(before.token);
 
   // a website can't send these messages
   const web = await context.newPage();
@@ -312,7 +308,15 @@ test('presets, backup page: export, import into a changed setup, reset', async (
   expect(await web.evaluate(() => typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage)).toBe(true);
 });
 
-test('new identity for one site: new canvas there, its cookies and storage gone, other sites untouched', async ({ alibi, context }) => {
+test('new identity for one site: new canvas there, its cookies and storage gone, other sites untouched', async ({ alibi, context, extensionId }) => {
+  // asked for only now, when you press the button
+  expect(await alibi.worker.evaluate(() => chrome.permissions.contains({ permissions: ['browsingData'] }))).toBe(false);
+  const ext = await context.newPage();
+  await ext.goto(`chrome-extension://${extensionId}/backup.html`);
+  await ext.evaluate(() => { document.body.addEventListener('click', () => chrome.permissions.request({ permissions: ['browsingData'] }), { once: true }); });
+  await ext.click('h1');
+  await expect.poll(() => alibi.worker.evaluate(() => chrome.permissions.contains({ permissions: ['browsingData'] }))).toBe(true);
+  await ext.close();
   await alibi.set({ modules: { canvas: true }, deferToBrave: false, seed: { rotate: 'never' } });
   const page = await context.newPage();
   await page.goto(PAGE);
@@ -352,18 +356,15 @@ test('check diagnosis: tells whether the page\'s Worker is still Alibi\'s', asyn
   await spoofTimezone(alibi);
   const page = await context.newPage();
   await page.goto(PAGE);
-  const token = await alibi.worker.evaluate(async () => globalThis.alibi.siteToken(await globalThis.alibi.getSettings(), 'localhost'));
-  const diag = () => alibi.worker.evaluate(async ([tk, url]) => {
+  const diag = () => alibi.worker.evaluate(async (url) => {
     const [t] = await chrome.tabs.query({ url });
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: globalThis.alibi.auditDiag, args: [tk] });
-    return r.result;
-  }, [token, PAGE]);
+    return (await globalThis.alibi.askFrames(t.id, 'diag'))[0];
+  }, PAGE);
   expect(await diag()).toMatchObject({ alibi: true, workerHooked: true, workerFallback: null });
   await page.evaluate(() => { const W = window.Worker; window.Worker = function Worker(u, o) { return new W(u, o); }; });
   const d = await diag();
   expect(d.workerHooked).toBe(false);
   expect(d.workerSrc).toContain('return new W(u, o)');
-  // a page without the token gets nothing
   expect(await page.evaluate(() => { try { return typeof Function.prototype.toString.call(undefined, 'x'); } catch (e) { return e.name; } })).toBe('TypeError');
 });
 
@@ -448,33 +449,42 @@ test('zones with an older name: Date, Intl and Temporal all report the name the 
 // Without "Allow User Scripts" (how every install starts): these don't use the alibi fixture,
 // which turns it on.
 const handle = (worker, msg) => worker.evaluate((m) => globalThis.alibi.handle(m), msg);
-async function fallbackMode(worker) {
-  await handle(worker, { type: 'saveSettings', patch: { persona: { timezone: TZ }, siteRules: { 'private.example': { canvas: false } } } });
-  await expect.poll(async () => (await handle(worker, { type: 'getState' })).status.mode).toBe('fallback');
-  return (await handle(worker, { type: 'getState' })).settings;
-}
-
-test('user scripts off: the page can\'t read Alibi\'s settings', async ({ context, worker }) => {
-  const settings = await fallbackMode(worker);
+test('user scripts off: nothing is half done, and Alibi says so', async ({ context, worker, extensionId }) => {
+  await handle(worker, { type: 'saveSettings', patch: { persona: { timezone: TZ, languages: 'ja-JP' } } });
+  expect((await handle(worker, { type: 'getState' })).status).toMatchObject({ mode: 'needsUserScripts', errors: [] });
+  expect(await worker.evaluate(async () => ({
+    scripts: (await chrome.scripting.getRegisteredContentScripts()).length, headers: (await chrome.declarativeNetRequest.getDynamicRules()).length, badge: await chrome.action.getBadgeText({}),
+  }))).toEqual({ scripts: 0, headers: 0, badge: '!' });
   const page = await context.newPage();
-  await page.goto(`${ORIGIN}/test/e2e/eavesdrop.html`);
-  await page.waitForTimeout(1500);
-  const heard = (await page.evaluate(() => window.heard)).join('\n');
-  for (const secret of [settings.masterSeed, settings.token, 'private.example', 'realTimezone']) expect(heard).not.toContain(secret);
-  // and the protection still arrived
-  expect(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(TZ);
+  await page.goto(PAGE);
+  expect(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(realTz);
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  await expect(popup.locator('#hero-title')).toHaveText('Not protected');
 });
 
-test('user scripts off: every page load and frame still gets the persona', async ({ context, worker }) => {
-  await fallbackMode(worker);
+test('what a page process could ask for: content scripts can\'t read storage or give orders', async ({ alibi, context }) => {
+  const before = await alibi.state();
   const page = await context.newPage();
-  for (let i = 0; i < 8; i++) {
-    await page.goto(`${ORIGIN}/test/e2e/page.html?${i}`);
-    await expect.poll(() => page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), { timeout: 3000 }).toBe(TZ);
-  }
-  await page.goto(`${ORIGIN}/test/e2e/eavesdrop.html`);
-  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('iframe')]
-    .map((f) => f.contentWindow.Intl.DateTimeFormat().resolvedOptions().timeZone)), { timeout: 3000 }).toEqual([TZ, TZ]);
+  await page.goto(PAGE);
+  const r = await alibi.worker.evaluate(async (url) => {
+    const [t] = await chrome.tabs.query({ url });
+    const [x] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: async () => {
+      const tryIt = (f) => Promise.race([f().then((v) => (v === undefined ? 'nothing' : JSON.stringify(v)), (e) => `refused: ${e.message}`), new Promise((res) => { setTimeout(res, 1500, 'no answer'); })]);
+      return {
+        local: await tryIt(() => chrome.storage.local.get()), session: await tryIt(() => chrome.storage.session.get()),
+        state: await tryIt(() => chrome.runtime.sendMessage({ type: 'getState' })), off: await tryIt(() => chrome.runtime.sendMessage({ type: 'saveSettings', patch: { enabled: false } })),
+        config: await tryIt(() => chrome.runtime.sendMessage({ type: 'frameConfig', site: 'bank.example' })),
+      };
+    } });
+    return x.result;
+  }, PAGE);
+  expect(r.local).toMatch(/^refused/);
+  expect(r.session).toMatch(/^refused/);
+  for (const k of ['state', 'off']) expect(r[k], k).not.toContain('ok');
+  expect(JSON.parse(r.config).result.site).toBe('localhost'); // its own site, whatever it asks for
+  expect(JSON.stringify(r)).not.toContain(before.settings.masterSeed);
+  expect((await alibi.state()).settings.enabled).toBe(true);
 });
 
 test('the real graphics card is known without opening the popup', async ({ context, worker }) => {

@@ -47,13 +47,14 @@
           return { ok: true, result: { changed: false } };
         },
       },
-      storage: { local: { get: async () => ({ ...store }) } },
+      storage: { local: { get: async () => ({ ...store }) }, session: { get: async () => ({}) } },
       tabs: { query: async () => [{ id: 1, url: 'https://www.example.com/' }], reload() {}, create() {} },
       windows: { getLastFocused: async () => ({ left: 0, top: 0, width: 1500, height: 900 }) },
       system: { display: { getInfo: async () => [] } },
       scripting: {
         // Functions that probe the page (consistency check) run right here, in the preview page.
-        executeScript: async (o) => [{ result: o.func && o.func.name === 'farblingProbe' ? { canvas: q.get('farble') !== '0' }
+        executeScript: async (o) => [{ result: o.func && o.func.name === 'inFrame' ? (o.args[0] === 'state' ? { ok: true } : null)
+          : o.func && o.func.name === 'farblingProbe' ? { canvas: q.get('farble') !== '0' }
           : o.func && o.func.name === 'readCounters' ? {
             canvas: { n: 3, keys: { toDataURL: 3 }, ret: { toDataURL: 'per-site pattern' } },
             webgl: { n: 14, keys: { UNMASKED_RENDERER: 1, UNMASKED_VENDOR: 1, '0x1f02': 1 }, ret: { UNMASKED_RENDERER: 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)' } },

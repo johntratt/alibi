@@ -1,0 +1,46 @@
+{
+ "browser": "chrome.exe",
+ "alibi": "1.6.0",
+ "vpn": "Free VPN For Chrome - VPN Extension - Windscribe 4.3.2",
+ "date": "2026-12-18",
+ "results": [
+  {
+   "scenario": "TURN",
+   "VPN on": {
+    "TURN over udp": {
+     "gathering": "complete",
+     "udp packets at the TURN server": 0,
+     "tcp connections at the TURN server": 0
+    },
+    "TURN over tcp": {
+     "gathering": "complete",
+     "udp packets at the TURN server": 0,
+     "tcp connections at the TURN server": 1
+    }
+   },
+   "VPN off, Alibi blocking": {
+    "TURN over udp": {
+     "gathering": "complete",
+     "udp packets at the TURN server": 0,
+     "tcp connections at the TURN server": 0
+    },
+    "TURN over tcp": {
+     "gathering": "complete",
+     "udp packets at the TURN server": 0,
+     "tcp connections at the TURN server": 0
+    }
+   },
+   "note": "TURN server on this computer's network address; with a proxy in the way, a UDP packet or a direct TCP connection arriving means the call went around the VPN"
+  },
+  {
+   "scenario": "positive control: a plain browser, no extensions, no proxy, relay-only call to the same TURN server",
+   "udp": {
+    "packets": 10
+   },
+   "tcp": {
+    "connections": 1
+   }
+  }
+ ],
+ "why TCP reached the local server with the VPN on": "The VPN extension's proxy script (read from the net log) sends 127/8, 10/8, 172.16/12, 192.168/16 and plain host names DIRECT by design, and only proxies http, https, ws, wss and ftp. The TURN server was on the local network."
+}

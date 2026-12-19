@@ -1,0 +1,42 @@
+{
+ "browser": "Chromium",
+ "mode": "restart",
+ "result": [
+  {
+   "browser": "Chromium",
+   "phase": "VPN up (control)",
+   "tried": 132,
+   "answered": 132,
+   "refused": 0,
+   "server saw": 141,
+   "page": "still there"
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN down",
+   "tried": 134,
+   "answered": 0,
+   "refused": 134,
+   "server saw": 0,
+   "page": "still there"
+  },
+  {
+   "browser": "Chromium",
+   "phase": "VPN down, Alibi reloaded",
+   "tried": 28,
+   "answered": 3,
+   "refused": 25,
+   "server saw": 3,
+   "page": "taken away"
+  },
+  {
+   "browser": "Chromium",
+   "phase": "afterwards",
+   "tried": 0,
+   "answered": 0,
+   "refused": 0,
+   "server saw": 0,
+   "page": "taken away"
+  }
+ ]
+}

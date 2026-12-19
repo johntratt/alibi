@@ -4,16 +4,30 @@
  * Usage: node tools/build.js
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, dirname } from 'node:path';
+import { join, relative, dirname, posix } from 'node:path';
 import { deflateRawSync, crc32 } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { bundle, OUT } from './bundle.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const FILES = [
-  'manifest.json', 'background.js', 'bridge.js', 'sitecfg.js', 'frames.js', 'inject.js', 'popup.html', 'popup.css', 'popup.js',
+  'manifest.json', 'background.bundle.js', 'tie.js', 'bridge.js', 'inject.js', 'popup.html', 'popup.css', 'popup.js',
   'backup.html', 'backup.js', 'welcome.html', 'welcome.js', 'LICENSE',
 ];
-export const DIRS = ['lib', 'icons', 'data'];
+export const DIRS = ['icons', 'data'];
+
+/** The files in lib/ that a page of the extension loads. The background has its own copy in the bundle. */
+export function pageModules() {
+  const found = new Set();
+  const follow = (f) => {
+    for (const [, to] of readFileSync(join(ROOT, f), 'utf8').matchAll(/^(?:import|export)\b[^'"]*['"](\.[^'"]+)['"]/gm)) {
+      const path = posix.join(posix.dirname(f), to);
+      if (!found.has(path)) { found.add(path); follow(path); }
+    }
+  };
+  FILES.filter((f) => f.endsWith('.js') && f !== OUT).forEach(follow);
+  return [...found].sort();
+}
 
 const walk = (dir) => readdirSync(dir).sort().flatMap((f) => {
   const p = join(dir, f);
@@ -72,8 +86,9 @@ export function zip(entries) {
 }
 
 function main() {
+  if (bundle().code !== readFileSync(join(ROOT, OUT), 'utf8')) throw new Error(`${OUT} is out of date: run node tools/bundle.js`);
   const { version } = JSON.parse(readFileSync(join(ROOT, 'manifest.json'), 'utf8'));
-  const paths = [...FILES.map((f) => join(ROOT, f)), ...DIRS.flatMap((d) => (existsSync(join(ROOT, d)) ? walk(join(ROOT, d)) : []))];
+  const paths = [...[...FILES, ...pageModules()].map((f) => join(ROOT, f)), ...DIRS.flatMap((d) => (existsSync(join(ROOT, d)) ? walk(join(ROOT, d)) : []))];
   const missing = paths.filter((p) => !existsSync(p));
   if (missing.length) throw new Error(`missing files: ${missing.join(', ')}`);
   mkdirSync(join(ROOT, 'dist'), { recursive: true });

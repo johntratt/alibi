@@ -1,0 +1,42 @@
+{
+ "browser": "Edge",
+ "mode": "restart",
+ "result": [
+  {
+   "browser": "Edge",
+   "phase": "VPN up (control)",
+   "tried": 132,
+   "answered": 132,
+   "refused": 0,
+   "server saw": 141,
+   "page": "still there"
+  },
+  {
+   "browser": "Edge",
+   "phase": "VPN down",
+   "tried": 133,
+   "answered": 0,
+   "refused": 133,
+   "server saw": 0,
+   "page": "still there"
+  },
+  {
+   "browser": "Edge",
+   "phase": "VPN down, Alibi reloaded",
+   "tried": 33,
+   "answered": 3,
+   "refused": 30,
+   "server saw": 3,
+   "page": "taken away"
+  },
+  {
+   "browser": "Edge",
+   "phase": "afterwards",
+   "tried": 0,
+   "answered": 0,
+   "refused": 0,
+   "server saw": 0,
+   "page": "taken away"
+  }
+ ]
+}

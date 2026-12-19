@@ -1,0 +1,195 @@
+{
+ "browser": "Brave",
+ "mode": "matrix",
+ "result": [
+  {
+   "channel": "fetch",
+   "VPN up": "2 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "TypeError",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "fetch keepalive",
+   "VPN up": "2 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "TypeError",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "sendBeacon",
+   "VPN up": "nothing",
+   "VPN down": "nothing",
+   "stopped by": "browser itself: silent with the VPN up too",
+   "page saw": "queued: true",
+   "only rules": "nothing",
+   "all but rules": "nothing"
+  },
+  {
+   "channel": "image",
+   "VPN up": "2 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "error",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "script",
+   "VPN up": "2 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "error",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "iframe",
+   "VPN up": "2 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "loaded",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "WebSocket",
+   "VPN up": "2 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "error",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "EventSource",
+   "VPN up": "2 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "error",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "dedicated worker",
+   "VPN up": "2 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "script refused",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "module worker",
+   "VPN up": "2 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "script refused",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "shared worker",
+   "VPN up": "1 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "script refused",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "preconnect hint",
+   "VPN up": "nothing",
+   "VPN down": "nothing",
+   "stopped by": "browser itself: silent with the VPN up too",
+   "page saw": "hint given",
+   "only rules": "nothing",
+   "all but rules": "nothing"
+  },
+  {
+   "channel": "prefetch hint",
+   "VPN up": "2 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "error",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "dns-prefetch hint",
+   "VPN up": "nothing",
+   "VPN down": "nothing",
+   "stopped by": "browser itself: silent with the VPN up too",
+   "page saw": "hint given",
+   "only rules": "nothing",
+   "all but rules": "nothing"
+  },
+  {
+   "channel": "form post",
+   "VPN up": "2 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "loaded",
+   "only rules": "nothing",
+   "all but rules": "1 TCP"
+  },
+  {
+   "channel": "link ping",
+   "VPN up": "nothing",
+   "VPN down": "nothing",
+   "stopped by": "browser itself: silent with the VPN up too",
+   "page saw": "clicked",
+   "only rules": "nothing",
+   "all but rules": "nothing"
+  },
+  {
+   "channel": "new window",
+   "VPN up": "1 DNS, 2 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "opened",
+   "only rules": "nothing",
+   "all but rules": "2 TCP"
+  },
+  {
+   "channel": "WebTransport",
+   "VPN up": "1 DNS, 6 UDP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: blocking rule",
+   "page saw": "WebTransportError",
+   "only rules": "nothing",
+   "all but rules": "6 UDP"
+  },
+  {
+   "channel": "WebRTC STUN",
+   "VPN up": "2 DNS, 4 UDP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: hold on calls",
+   "page saw": "opened, 0 candidates",
+   "only rules": "1 DNS, 4 UDP",
+   "all but rules": "nothing"
+  },
+  {
+   "channel": "WebRTC TURN (UDP)",
+   "VPN up": "3 DNS, 8 UDP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: hold on calls",
+   "page saw": "opened, 0 candidates",
+   "only rules": "2 DNS, 8 UDP",
+   "all but rules": "nothing"
+  },
+  {
+   "channel": "WebRTC TURN (TCP)",
+   "VPN up": "3 DNS, 2 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: hold on calls",
+   "page saw": "opened, 0 candidates",
+   "only rules": "1 DNS, 2 TCP",
+   "all but rules": "nothing"
+  }
+ ]
+}

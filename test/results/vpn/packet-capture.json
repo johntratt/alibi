@@ -1,0 +1,541 @@
+{
+ "browser": "chrome.exe (Chromium)",
+ "alibi": "1.6.0, background as one file",
+ "vpn": "Windscribe extension 4.3.2",
+ "date": "2026-12-18",
+ "how": "pktmon on the network card only (TCP/UDP 443, DNS), started by the user as administrator, 30 disconnects by tools/vpnlab.js during it. A small reader (not part of the repo) found TLS ClientHello names, DNS questions and answers for www.cloudflare.com, and new TCP and QUIC connections to the addresses those answers gave. Addresses were used in memory only; the capture was deleted after reading. Times are ms after the click on disconnect; the net log clock drifts by up to about 20 ms against the others.",
+ "summary": {
+  "disconnects": 30,
+  "leaked (answered at home)": 2,
+  "rounds where the capture shows a new direct connection to the server within 8 s": 4,
+  "new direct connections to the server outside any disconnect window": "2 (each seen as TCP and as TLS hello): the lab program itself asking for the home address at the start of each run, outside the browser",
+  "conclusion": "Both leaks seen by the page and the net log also appear in the capture: a DNS question and a new QUIC connection to the server at the moment of the leak. In the other 28 disconnects the capture shows no new direct connection near the switch. Alibi's direct exit checks mostly reused one open connection, so new connections appear only in each run's first round and in the leak rounds."
+ },
+ "rounds": [
+  {
+   "group": "background running",
+   "round": 1,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1585,
+    6083,
+    6787
+   ],
+   "capture: DNS questions for the server (ms)": [
+    1585
+   ],
+   "capture: new TCP connections to the server (ms)": [
+    1608,
+    1609
+   ],
+   "capture: new QUIC connections to the server (ms)": [
+    1608,
+    1609,
+    1635
+   ],
+   "proxy change (watcher, ms)": 25,
+   "block rule in (ms)": 26
+  },
+  {
+   "group": "background running",
+   "round": 2,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1572,
+    6074
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 18,
+   "block rule in (ms)": 19
+  },
+  {
+   "group": "background running",
+   "round": 3,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1562,
+    6061
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 18,
+   "block rule in (ms)": 18
+  },
+  {
+   "group": "background running",
+   "round": 4,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1571,
+    6070
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 17,
+   "block rule in (ms)": 18
+  },
+  {
+   "group": "background running",
+   "round": 5,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1572,
+    6073
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 11,
+   "block rule in (ms)": 16
+  },
+  {
+   "group": "background running",
+   "round": 6,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1552,
+    6051
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 20,
+   "block rule in (ms)": 20
+  },
+  {
+   "group": "background running",
+   "round": 7,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1541,
+    6040
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 11,
+   "block rule in (ms)": 16
+  },
+  {
+   "group": "background running",
+   "round": 8,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1545,
+    6045
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 23,
+   "block rule in (ms)": 22
+  },
+  {
+   "group": "background running",
+   "round": 9,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1565,
+    6064
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 18,
+   "block rule in (ms)": 18
+  },
+  {
+   "group": "background running",
+   "round": 10,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1554,
+    6053
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 18,
+   "block rule in (ms)": 23
+  },
+  {
+   "group": "background running",
+   "round": 11,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1554,
+    6052
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 30,
+   "block rule in (ms)": 29
+  },
+  {
+   "group": "background running",
+   "round": 12,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1548,
+    3555,
+    6048
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 19,
+   "block rule in (ms)": 25
+  },
+  {
+   "group": "background running",
+   "round": 13,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1537,
+    6036
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 22,
+   "block rule in (ms)": 20
+  },
+  {
+   "group": "background running",
+   "round": 14,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1530,
+    6029
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 19,
+   "block rule in (ms)": 23
+  },
+  {
+   "group": "background running",
+   "round": 15,
+   "alibi": "kept awake",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1526,
+    6029
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 17,
+   "block rule in (ms)": 21
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 1,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1636,
+    6135
+   ],
+   "capture: DNS questions for the server (ms)": [
+    1597,
+    1598
+   ],
+   "capture: new TCP connections to the server (ms)": [
+    1631
+   ],
+   "capture: new QUIC connections to the server (ms)": [
+    1630,
+    1631,
+    1670,
+    1671
+   ],
+   "proxy change (watcher, ms)": 36,
+   "block rule in (ms)": 82
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 2,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    63,
+    1627,
+    6128
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 22,
+   "block rule in (ms)": 48
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 3,
+   "alibi": "stopped by the lab",
+   "answered at home": 1,
+   "net log: page requests without the proxy (ms)": [
+    33
+   ],
+   "net log: extension requests without the proxy (ms)": [
+    74,
+    1637,
+    6136
+   ],
+   "capture: DNS questions for the server (ms)": [
+    -5
+   ],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [
+    19,
+    51
+   ],
+   "proxy change (watcher, ms)": 28,
+   "block rule in (ms)": 71
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 4,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    63,
+    1614,
+    6115
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 30,
+   "block rule in (ms)": 61
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 5,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    56,
+    1603,
+    6105
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 23,
+   "block rule in (ms)": 58
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 6,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1593,
+    6092
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 20,
+   "block rule in (ms)": 59
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 7,
+   "alibi": "could not be stopped",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1589,
+    6089
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 33,
+   "block rule in (ms)": 33
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 8,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1583,
+    6083
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 10,
+   "block rule in (ms)": 43
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 9,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    35,
+    1578,
+    6078
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 18,
+   "block rule in (ms)": 47
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 10,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    68,
+    1608,
+    6107
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 45,
+   "block rule in (ms)": 67
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 11,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1528,
+    6028
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 13,
+   "block rule in (ms)": 32
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 12,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    1527,
+    6028
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 19,
+   "block rule in (ms)": 31
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 13,
+   "alibi": "stopped by the lab",
+   "answered at home": 1,
+   "net log: page requests without the proxy (ms)": [
+    10
+   ],
+   "net log: extension requests without the proxy (ms)": [
+    36,
+    1576,
+    6079
+   ],
+   "capture: DNS questions for the server (ms)": [
+    -28,
+    -27
+   ],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [
+    -6,
+    29
+   ],
+   "proxy change (watcher, ms)": 20,
+   "block rule in (ms)": 47
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 14,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    27,
+    1583,
+    6082
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 12,
+   "block rule in (ms)": 44
+  },
+  {
+   "group": "background stopped by the lab",
+   "round": 15,
+   "alibi": "stopped by the lab",
+   "answered at home": 0,
+   "net log: page requests without the proxy (ms)": [],
+   "net log: extension requests without the proxy (ms)": [
+    18,
+    1576,
+    6076
+   ],
+   "capture: DNS questions for the server (ms)": [],
+   "capture: new TCP connections to the server (ms)": [],
+   "capture: new QUIC connections to the server (ms)": [],
+   "proxy change (watcher, ms)": 12,
+   "block rule in (ms)": 41
+  }
+ ]
+}

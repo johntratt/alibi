@@ -1,0 +1,208 @@
+// Alibi must not say "Protected" where it isn't: workers it couldn't cover, pages that were faster,
+// an extension that was restarted or updated.
+import http from 'node:http';
+import { test, expect, ORIGIN } from './fixtures.js';
+
+const PAGE = `${ORIGIN}/test/e2e/page.html`;
+const protection = (worker, url) => worker.evaluate(async (u) => {
+  const [t] = (await chrome.tabs.query({})).filter((x) => (x.url || '').startsWith(u));
+  return t ? globalThis.alibi.tabProtection(t.id) : null;
+}, url);
+
+/** Start one worker of each kind and read the zone it sees. */
+const zones = () => {
+  const path_ = (kind) => `/zone-${kind}.js`;
+  const first = (w, port) => new Promise((r) => { (port || w).onmessage = (e) => r(e.data); w.onerror = () => r('error'); setTimeout(() => r('silent'), 4000); });
+  const shared = (o) => { const w = new SharedWorker(path_('shared'), o); return first(w, w.port); };
+  return Promise.all([first(new Worker(path_('worker'))), first(new Worker(path_('worker'), { type: 'module' })), shared({ name: 'a' }), shared({ name: 'b', type: 'module' })]);
+};
+/** A real server: the browser's shared workers don't go through Playwright's routes. */
+async function serve(policy) {
+  const z = 'Intl.DateTimeFormat().resolvedOptions().timeZone';
+  const server = http.createServer((q, r) => {
+    const js = { '/zone-worker.js': `postMessage(${z})`, '/zone-shared.js': `onconnect = (e) => e.ports[0].postMessage(${z})` }[q.url];
+    r.writeHead(200, { 'content-type': js ? 'text/javascript' : 'text/html', ...(policy ? { 'content-security-policy': policy } : {}) });
+    r.end(js || '<title>zones</title>');
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  return { url: `http://localhost:${server.address().port}/zone-page`, close: () => { server.closeAllConnections(); server.close(); } };
+}
+
+test('dedicated, module and shared workers are covered, and counted as such', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const site = await serve();
+  const page = await context.newPage();
+  await page.goto(site.url);
+  expect(await page.evaluate(zones)).toEqual(Array(4).fill('Asia/Tokyo'));
+  expect(await protection(alibi.worker, site.url)).toMatchObject({ page: true, plain: 0 });
+  site.close();
+});
+
+test('a site that forbids Alibi\'s workers: they run, and Alibi says "Partly protected"', async ({ alibi, context, extensionId }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const site = await serve("worker-src 'self'");
+  const page = await context.newPage();
+  await page.goto(site.url);
+  await expect.poll(() => page.evaluate(() => document.title)).toBe('zones');
+  await page.waitForTimeout(300); // the policy reaches the page script a moment after the start
+  const seen = await page.evaluate(zones);
+  expect(seen.every((z) => /\//.test(z) && z !== 'Asia/Tokyo')).toBe(true);
+  expect(await protection(alibi.worker, site.url)).toMatchObject({ page: true, plain: 4 });
+
+  const popup = await context.newPage();
+  await page.bringToFront();
+  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  const id = await alibi.worker.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u).id, site.url);
+  await popup.addInitScript((tabId) => { const { query } = chrome.tabs; chrome.tabs.query = async (q) => (q && q.active ? [await chrome.tabs.get(tabId)] : query.call(chrome.tabs, q)); }, id);
+  await popup.reload();
+  await expect(popup.locator('#hero-title')).toHaveText('Partly protected here');
+  await expect(popup.locator('#persona-label')).toContainText('4 background workers');
+  site.close();
+});
+
+test('VPN drop: a page without Alibi can\'t be told to stop its calls, so it is taken away', async ({ alibi, context }) => {
+  await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' }, excludedSites: ['localhost'] });
+  const geo = (ip, countryCode) => alibi.worker.evaluate(async (g) => {
+    globalThis.fetch = async () => new Response(`ip=${g.ip}\nloc=${g.countryCode}\n`);
+    await globalThis.alibi.refreshGeo({ force: true });
+  }, { ip, countryCode });
+  await geo('185.94.192.217', 'BG');
+  await expect.poll(async () => (await alibi.state()).status.connection.block).toBe(false);
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  expect(await protection(alibi.worker, PAGE)).toMatchObject({ page: false });
+  await page.evaluate(() => { window.pc = new RTCPeerConnection(); });
+  await geo('198.51.100.9', 'GR');
+  const dropAt = Date.now();
+  try {
+    await expect.poll(() => page.evaluate(() => typeof window.pc).catch(() => 'moving')).toBe('undefined');
+  } catch (e) {
+    const timeline = (await alibi.session('timeline')) || [];
+    const s = await alibi.state();
+    throw new Error(`${e.message}\nAlibi's timeline since the drop: ${JSON.stringify(timeline.map(([t, w]) => [t - dropAt, w]))}\nconnection: ${JSON.stringify(s.status.connection)} geo: ${s.geo && s.geo.ip} reason: ${s.status.reason} closed: ${JSON.stringify(s.status.closed)} settings: ${JSON.stringify(s.settings && s.settings.connection)}`);
+
+  }
+  await geo('185.94.192.217', 'BG');
+  await expect.poll(() => page.title(), { timeout: 10_000 }).toBe('Alibi e2e page');
+});
+
+test('an exit check that answers late can\'t undo a newer one', async ({ alibi }) => {
+  await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } });
+  const block = async () => (await alibi.state()).status.connection.block;
+  // the older check still saw the VPN, slowly; the newer one sees home: the VPN dropped in between
+  const answers = await alibi.worker.evaluate(async () => {
+    let slow = true;
+    globalThis.fetch = async () => {
+      if (slow) { await new Promise((r) => { setTimeout(r, 1500); }); return new Response('ip=185.94.192.217\nloc=BG\n'); }
+      return new Response('ip=198.51.100.9\nloc=GR\n');
+    };
+    const older = globalThis.alibi.refreshGeo({ force: true });
+    await new Promise((r) => { setTimeout(r, 100); });
+    slow = false;
+    const newer = await globalThis.alibi.refreshGeo({ force: true });
+    return { newer: newer.geo.ip, older: (await older).outdated === true };
+  });
+  expect(answers).toEqual({ newer: '198.51.100.9', older: true });
+  expect((await alibi.state()).geo.ip).toBe('198.51.100.9');
+  expect(await block()).toBe(true);
+  await expect.poll(async () => ((await alibi.session('timeline')) || []).map(([, w]) => w)).toContain('exit lookup answered too late: ignored'); // written a moment later
+});
+
+test('a page that loaded before Alibi is loaded again behind the protection', async ({ alibi, context, extensionId }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  await alibi.worker.evaluate(() => chrome.userScripts.unregister()); // as if the browser wasn't ready yet
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  expect(await page.evaluate(zone)).not.toBe('Asia/Tokyo');
+  expect(await protection(alibi.worker, PAGE)).toMatchObject({ page: false });
+  await alibi.worker.evaluate(async () => { await globalThis.alibi.rebuild('startup'); await globalThis.alibi.catchEarlyPages(); });
+  await expect.poll(() => page.evaluate(zone).catch(() => null)).toBe('Asia/Tokyo');
+  expect((await alibi.session('early')).hosts).toEqual(['localhost']);
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  await expect(popup.locator('#persona-label')).toContainText('before Alibi had started');
+});
+
+/** The popup for the tab at `url`, writing down every title it showed and whether it was green. */
+async function popupFor(context, worker, extensionId, url) {
+  const id = await worker.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => (t.url || '').startsWith(u)).id, url);
+  const popup = await context.newPage();
+  await popup.addInitScript((tabId) => {
+    const { query } = chrome.tabs;
+    chrome.tabs.query = async (q) => (q && q.active ? [await chrome.tabs.get(tabId)] : query.call(chrome.tabs, q));
+    window.shown = [];
+    new MutationObserver(() => {
+      const t = document.querySelector('#hero-title');
+      if (t) window.shown.push([t.textContent, document.querySelector('#hero').classList.contains('ok')]);
+    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  }, id);
+  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  return popup;
+}
+const wasGreen = (popup) => popup.evaluate(() => window.shown.some(([, ok]) => ok));
+
+test('popup: a tab that doesn\'t answer is never called "Protected"', async ({ alibi, context, extensionId }) => {
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  // too busy to answer for a while
+  await page.evaluate(() => { setTimeout(() => { for (const end = Date.now() + 6000; Date.now() < end;); }, 0); });
+  const popup = await popupFor(context, alibi.worker, extensionId, PAGE);
+  await expect(popup.locator('#hero-title')).toHaveText('Can’t check this tab', { timeout: 5000 });
+  expect(await wasGreen(popup)).toBe(false);
+  await expect(popup.locator('#site-note')).not.toContainText('Protected on this site');
+  // it asks again by itself, and says so once the tab has answered
+  await expect(popup.locator('#hero-title')).toHaveText('Protected', { timeout: 12_000 });
+  await expect(popup.locator('#hero')).toHaveClass(/\bok\b/);
+});
+
+test('popup: a site Alibi is turned off for is not called "Protected"', async ({ alibi, context, extensionId }) => {
+  await alibi.set({ excludedSites: ['localhost'] });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const popup = await popupFor(context, alibi.worker, extensionId, PAGE);
+  await expect(popup.locator('#hero-title')).toHaveText('Off for this site');
+  expect(await wasGreen(popup)).toBe(false);
+});
+
+test('popup: the site check doesn\'t say "Everything matches" next to a warning', async ({ alibi, context, extensionId }) => {
+  await alibi.set({ deferToBrave: false, modules: { serviceWorkers: false } }); // in Brave, Alibi fakes nothing by default
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const popup = await popupFor(context, alibi.worker, extensionId, PAGE);
+  await expect(popup.locator('#hero-title')).toHaveText('Protected'); // before that the popup may not know its tab yet
+  await popup.evaluate(() => document.querySelector('#audit-run').click());
+  await expect(popup.locator('#audit-list li.warn')).not.toHaveCount(0, { timeout: 15_000 });
+  await expect(popup.locator('#audit-list li.bad')).toHaveCount(0);
+  await expect(popup.locator('#audit-title')).toHaveText(/^No mismatch, \d+ to know$/);
+});
+
+test('icon: shows that something failed, and above all that blocking failed', async ({ alibi }) => {
+  const icon = () => alibi.worker.evaluate(() => chrome.action.getBadgeText({}));
+  await alibi.worker.evaluate(async () => {
+    const dnr = chrome.declarativeNetRequest;
+    globalThis.real = dnr.updateDynamicRules;
+    dnr.updateDynamicRules = async () => { throw new Error('refused'); };
+    await globalThis.alibi.rebuild('test');
+  });
+  expect((await alibi.state()).status.errors.join()).toContain('refused');
+  expect(await icon()).toBe('err');
+  // the VPN dropped and the blocking rule can't go in: "DROP" would look as if it had worked
+  await alibi.worker.evaluate(() => { chrome.declarativeNetRequest.updateDynamicRules = globalThis.real; });
+  await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } });
+  await alibi.worker.evaluate(async () => { // the VPN first, or the block is in already
+    globalThis.fetch = async () => new Response('ip=185.94.192.217\nloc=BG\n');
+    await globalThis.alibi.refreshGeo({ force: true });
+  });
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'vpn', block: false });
+  expect(await icon()).toBe('BG');
+  await alibi.worker.evaluate(async () => {
+    chrome.declarativeNetRequest.updateSessionRules = async () => { throw new Error('refused'); };
+    globalThis.fetch = async () => new Response('ip=198.51.100.9\nloc=GR\n');
+    await globalThis.alibi.refreshGeo({ force: true });
+  });
+  const { status } = await alibi.state();
+  expect(status.connection.dropped).toBe(true);
+  expect(status.errors.join()).toContain('block: refused');
+  expect(await icon()).toBe('err');
+});
