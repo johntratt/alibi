@@ -14,6 +14,10 @@
 - The setup page asks what you want when the VPN is off. The choice is also under *Preferences → Connection*. There, *Only protect when the
   VPN is on* is now called *Alibi off*. *Only warn* is now *Warn me when the VPN is off*, under *Safety*.
 
+### Fixed
+- A page that waited for the VPN could stay empty when the VPN was confirmed at the very moment the page was blocked, or when
+  many tabs were waiting. It now always loads by itself.
+
 ### New look
 - Same screens as before, with new graphics and the important choices as big buttons.
 - Plain names instead of technical ones (*Graphics card*, *Video calls*), and the technical name in small print. Rare settings wait under *Advanced*.

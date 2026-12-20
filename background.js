@@ -758,18 +758,52 @@ async function applyDropBlock(on) {
   });
   mark(on ? 'block rule in' : 'block rule out');
   if (on) return;
-  const { heldTabs = [] } = await chrome.storage.session.get('heldTabs');
-  if (!heldTabs.length) return;
-  await chrome.storage.session.remove('heldTabs');
-  for (const id of heldTabs) chrome.tabs.reload(id).catch(() => {});
+  liftedAt = Date.now();
+  loadHeld().catch((e) => console.warn('held pages', e)); // the protection doesn't wait for this
 }
 
-/** Remember tabs whose page was blocked while the VPN wasn't confirmed, to load them afterwards. */
-async function holdTab(tabId) {
+let liftedAt = 0; // when the block was last taken out
+let heldQueue = Promise.resolve(); // one change of the list at a time: many tabs can be blocked at once
+function editHeld(change) {
+  const run = heldQueue.then(async () => {
+    const { heldTabs = [] } = await chrome.storage.session.get('heldTabs');
+    const next = change(heldTabs);
+    if (next.length) await chrome.storage.session.set({ heldTabs: next });
+    else if (heldTabs.length) await chrome.storage.session.remove('heldTabs');
+  });
+  heldQueue = run.catch(() => {});
+  return run;
+}
+
+/** Load the pages that were held back. */
+async function loadHeld() {
+  let held = [];
+  await editHeld((tabs) => { held = tabs; return []; });
+  for (const id of held) loadAgain(id).catch(() => {}); // closed meanwhile
+}
+
+/**
+ * The request is refused before the tab has moved on to the page it belongs to (its error page). A
+ * reload before that would load the page from before again, and the new one would be lost.
+ */
+async function loadAgain(tabId) {
+  for (const end = Date.now() + 5000; Date.now() < end;) {
+    const t = await chrome.tabs.get(tabId);
+    if (t.status === 'complete' && !t.pendingUrl) break;
+    await new Promise((r) => { setTimeout(r, 50); });
+  }
+  await chrome.tabs.reload(tabId);
+}
+
+/** Remember tabs whose page was blocked while the VPN wasn't confirmed, to load them afterwards. `at`: when it was blocked. */
+async function holdTab(tabId, at) {
   const s = await getSettings();
-  if (!isGuarded(s) || !(await currentConnection(s, await getLocal('geo'))).block) return;
-  const { heldTabs = [] } = await chrome.storage.session.get('heldTabs');
-  if (!heldTabs.includes(tabId)) await chrome.storage.session.set({ heldTabs: [...heldTabs, tabId] });
+  const block = isGuarded(s) && (await currentConnection(s, await getLocal('geo'))).block;
+  // blocked just before the block was lifted: still Alibi's doing. Anything later is somebody else's (an ad blocker)
+  if (!block && !(at <= liftedAt && at > liftedAt - 5000)) return;
+  await editHeld((tabs) => (tabs.includes(tabId) ? tabs : [...tabs, tabId]));
+  // lifted while this was written down: whoever did that looked at the list too early
+  if ((await chrome.declarativeNetRequest.getSessionRules()).some((r) => r.id === CONFIRMED_RULE)) await loadHeld();
 }
 
 /**
@@ -1305,7 +1339,7 @@ chrome.webRequest.onErrorOccurred.addListener((d) => {
     if (d.error === 'net::ERR_NETWORK_CHANGED' && d.initiator === `chrome-extension://${chrome.runtime.id}`) doubtNow(d.error);
     return;
   }
-  if (d.error === 'net::ERR_BLOCKED_BY_CLIENT' && d.type === 'main_frame') holdTab(d.tabId).catch(() => {});
+  if (d.error === 'net::ERR_BLOCKED_BY_CLIENT' && d.type === 'main_frame') holdTab(d.tabId, d.timeStamp).catch(() => {});
   else if (DOUBT_ERRORS.includes(d.error)) doubtNow(d.error);
   else if (ROUTE_ERRORS.includes(d.error)) recheckSoon(d.error);
 }, { urls: ['<all_urls>'] });

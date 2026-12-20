@@ -75,6 +75,60 @@ test('VPN can\'t be confirmed: sites wait, and the page loads by itself once it 
   await expect.poll(() => page.title(), { timeout: 10_000 }).toBe('Alibi e2e page');
 });
 
+for (const moment of ['as soon as the page is noted', 'before the page is noted']) {
+  test(`VPN confirmed ${moment}: the page still loads, not the one before it`, async ({ alibi, context }) => {
+    await onVpn(alibi);
+    await exit(alibi.worker, null);
+    await recheck(alibi);
+    await exit(alibi.worker, VPN);
+    const page = await context.newPage();
+    await alibi.worker.evaluate((early) => {
+      const s = chrome.storage.session;
+      const { set } = s;
+      globalThis.lifted = new Promise((done) => {
+        s.set = async (o) => {
+          if (!o.heldTabs) return set.call(s, o);
+          s.set = set;
+          if (early) await globalThis.alibi.refreshGeo(); // the block is out before this is written
+          await set.call(s, o);
+          if (!early) await globalThis.alibi.refreshGeo();
+          done();
+        };
+      });
+    }, moment.startsWith('before'));
+    const error = await page.goto(PAGE).then(() => null, (e) => e.message);
+    expect(error).toMatch(/ERR_BLOCKED_BY_CLIENT|ERR_ABORTED|interrupted/);
+    await alibi.worker.evaluate(() => globalThis.lifted);
+    await expect.poll(() => page.title(), { timeout: 10_000 }).toBe('Alibi e2e page');
+    expect(page.url()).toBe(PAGE);
+    expect(await alibi.session('heldTabs')).toBeFalsy();
+  });
+}
+
+test('many tabs blocked at the same moment: all of them load once the VPN is confirmed', async ({ alibi, context }) => {
+  await onVpn(alibi);
+  await exit(alibi.worker, null);
+  await recheck(alibi);
+  const pages = await Promise.all(Array.from({ length: 6 }, () => context.newPage()));
+  await Promise.all(pages.map((p) => p.goto(PAGE).catch(() => {})));
+  await expect.poll(async () => (await alibi.session('heldTabs') || []).length).toBe(6);
+  await exit(alibi.worker, VPN);
+  await recheck(alibi);
+  for (const p of pages) await expect.poll(() => p.title(), { timeout: 15_000 }).toBe('Alibi e2e page');
+});
+
+test('a page somebody else blocks is not loaded again and again', async ({ alibi, context }) => {
+  await onVpn(alibi); // the block was lifted a moment ago
+  await alibi.worker.evaluate(() => chrome.declarativeNetRequest.updateSessionRules({ addRules: [{ id: 9999, priority: 5000, action: { type: 'block' }, condition: { urlFilter: '/test/e2e/page.html', resourceTypes: ['main_frame'] } }] }));
+  let tries = 0;
+  const page = await context.newPage();
+  page.on('request', (r) => { if (r.isNavigationRequest()) tries++; });
+  await page.goto(PAGE).catch(() => {});
+  await new Promise((r) => { setTimeout(r, 2000); });
+  expect(tries).toBe(1);
+  expect(await alibi.session('heldTabs')).toBeFalsy();
+});
+
 test('while a changed network is being checked, nothing goes out', async ({ alibi, context }) => {
   await onVpn(alibi);
   const { page } = await load(context);
