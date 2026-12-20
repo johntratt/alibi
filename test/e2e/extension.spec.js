@@ -377,7 +377,9 @@ test('blob workers are covered even when the page forbids reading blob: URLs', a
 
 test('a VPN extension switching servers (proxy change) re-checks the exit right away', async ({ alibi }) => {
   test.skip(!!process.env.ALIBI_OFFLINE, 'needs network');
-  await alibi.set({ vpn: { type: 'extension', provider: 'offline' } });
+  // Not blocking: where the real connection counts as a VPN (the data centre CI runs in), Alibi would not trust
+  // the made-up address below and look again by itself. Blocking on a proxy change is tested in vpn.spec.js
+  await alibi.set({ vpn: { type: 'extension', provider: 'offline' }, connection: { onDrop: 'alert' } });
   await alibi.call({ type: 'refreshGeo' });
   await new Promise((r) => setTimeout(r, 1500)); // let lookups started by the settings change finish
   // pretend the last answer is an old server

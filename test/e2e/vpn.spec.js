@@ -302,10 +302,10 @@ test('a VPN extension whose script falls back to a direct connection: noticed an
   const repo = path.resolve(import.meta.dirname, '..', '..');
   const context = await launch(profile, ['--host-resolver-rules=MAP *.test 127.0.0.1'], [], `${repo},${other}`);
   try {
-    const isAlibi = (w) => w.evaluate(() => chrome.runtime.getManifest().name !== 'pac');
-    await expect.poll(() => context.serviceWorkers().length).toBeGreaterThan(1);
+    // Alibi's background. Whether the other extension runs shows further down: geo.direct comes from its script
+    const isAlibi = (w) => w.evaluate(() => chrome.runtime.getManifest().name !== 'pac').catch(() => false);
     let sw = null;
-    for (const w of context.serviceWorkers()) if (await isAlibi(w)) sw = w;
+    await expect.poll(async () => { for (const w of context.serviceWorkers()) if (await isAlibi(w)) sw = w; return !!sw; }, { timeout: 30_000 }).toBe(true);
     await enableUserScripts(context, sw.url().split('/')[2]);
     const call = (m) => sw.evaluate((x) => globalThis.alibi.handle(x), m);
     await exit(sw, VPN);
