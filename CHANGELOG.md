@@ -1,5 +1,52 @@
 # Changelog
 
+## 2.1.0
+
+**Alibi now recognises your VPN by itself.** You don't have to save your home connection any more, and green
+means one thing: Alibi sees that your VPN is on. The findings of a security audit of 2.0.0 are worked into this version.
+
+### VPN guard
+- **Green only for a recognised VPN.** Before, every connection that wasn't your home counted as the VPN, so
+  a hotel's Wi-Fi could show green after the VPN had dropped. Now Alibi looks for a sign of the VPN itself: the
+  address belongs to a company that rents out servers, or a VPN extension sends the browser through its server.
+- **Nothing to set up.** Once Alibi has recognised your VPN, it blocks sites when that VPN is gone
+  (you can change that under *Preferences → Safety → If the VPN drops*). Until then it blocks nothing.
+- **A VPN Alibi doesn't know?** Press *This is my VPN* once. It remembers that server's network, on your device.
+- Saving your home connection is optional now, a second check. Its exact address always counts as home, also
+  when you recognise home by country.
+- **A VPN app that drops is noticed in about 15 to 20 seconds.** Before, it could take minutes. The same goes for a VPN
+  extension that lets the browser go around it when its server can't be reached. In that time sites can see your real
+  address: turn on your VPN's kill switch too. The popup says this as well.
+- Before Alibi lets sites through again, it asks a second service for your address, when that one can be reached.
+- The popup warns when private windows aren't covered, because your browser doesn't let Alibi work in them.
+
+### Sites that didn't work fully
+- On some sites with strict security rules, background workers didn't start with Alibi on, so video or other
+  parts of the page didn't work. They do now, with Alibi in them.
+
+### Harder to see through
+- Frames without an address of their own (sandboxed, `data:`, `srcdoc`, `blob:`) could show the real device to their very first
+  script. They now start with a made-up one, and get this site's as soon as it's there. Functions such a script keeps
+  for later are covered too.
+- A page that asks for an error's call stack as objects found Alibi in it. Errors the browser throws itself now look
+  the same as without Alibi.
+- The tracker counter can't grow without end any more, however long the names are that a page makes up.
+- Right after the browser starts, private windows could briefly have the identity of last time. Fixed.
+- *New identity here* now clears what the site stored under its other addresses as well, as far as they have cookies.
+  What it stored inside other sites stays.
+- A settings file can't bring in a seed that is easy to guess.
+
+### Popup
+- A warning no longer cuts off the bottom of the popup, however long the text is, and moving through it with the Tab key
+  can't slide it sideways.
+- The green dots next to *Timezone* and *Location* only show while the VPN is recognised.
+
+### For those who check
+- The tables of countries and networks are part of the source now, with the SHA-256 of them and of what they were made from.
+  Nothing is downloaded while a release is built.
+- The release is the very file that was tested, with its SHA-256 and a proof of where it was built.
+- The test handle in the background no longer ships.
+
 ## 2.0.0
 
 **A major update, mostly about security. Please update.** It closes a way for pages to read the seed behind

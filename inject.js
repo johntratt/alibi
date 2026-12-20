@@ -165,17 +165,79 @@
   // ======================================================================
   // Stack scrubbing
   // ======================================================================
-  function scrub(e) {
+  // Put in front of a worker's own code, this core has no name of its own there: it's the first
+  // OWN_LINES lines of that script.
+  const OWN_LINES = (BOOT_CFG && typeof BOOT_CFG !== 'function' && BOOT_CFG.ownLines) || 0;
+  const OWN_URL = OWN_LINES ? location.href : '';
+  const LINE_RE = /:(\d+):\d+\)?$/;
+  const isOurs = (line) => {
+    if (strIndexOf(line, MARK) !== -1) return true;
+    if (!OWN_LINES || strIndexOf(line, OWN_URL) === -1) return false;
+    const m = reExec(LINE_RE, line);
+    return !!m && +m[1] <= OWN_LINES;
+  };
+  // A page can have the browser hand it the stack as objects (Error.prepareStackTrace), where taking
+  // lines out of the text doesn't help. These read such an object, whatever the page does to them.
+  let siteUrl = null;
+  let siteLine = null;
+  try {
+    const was = rGOPD(Error, 'prepareStackTrace');
+    let sites = null;
+    rDefine(Error, 'prepareStackTrace', { value: (_, l) => { sites = l; return ''; }, configurable: true, writable: true });
+    void new Error('').stack;
+    if (was) rDefine(Error, 'prepareStackTrace', was);
+    else delete Error.prepareStackTrace;
+    const proto = rGetProto(sites[0]);
+    siteUrl = uncurry(proto.getScriptNameOrSourceURL);
+    siteLine = uncurry(proto.getLineNumber);
+  } catch (_) { /* not V8's */ }
+  const captureStack = Error.captureStackTrace;
+  const isOurSite = (site) => isOurs(`${siteUrl(site)}:${siteLine(site)}:1`);
+
+  /**
+   * Take Alibi out of an error's stack. `hook` is the function the page called.
+   * An error the browser threw at once has Alibi's frames on top and the page's below: the browser
+   * takes the stack again from the page's side, so it is as long and as lazily made as without Alibi.
+   * One from page code that ran in between (an argument's toString) only loses Alibi's frames.
+   */
+  function scrub(e, ErrorC, hook) {
     try {
-      if (e !== null && typeof e === 'object') {
-        const s = e.stack;
-        if (typeof s === 'string' && strIndexOf(s, MARK) !== -1) {
-          const lines = strSplit(s, '\n');
+      if (e === null || typeof e !== 'object') return e;
+      const take = (onTop) => {
+        if (!onTop || !hook || !ErrorC) return false;
+        captureStack(e, hook);
+        return true;
+      };
+      const was = siteUrl && ErrorC && rGOPD(ErrorC, 'prepareStackTrace');
+      const own = was && (was.get ? rApply(was.get, ErrorC, []) : was.value);
+      if (typeof own === 'function' && (was.configurable || was.writable)) {
+        let onTop = false;
+        const stand = (err, sites) => {
           const kept = [];
-          for (let i = 0; i < lines.length; i++) if (strIndexOf(lines[i], MARK) === -1) arrPush(kept, lines[i]);
-          e.stack = arrJoin(kept, '\n');
+          let top = 0;
+          for (let i = 0; i < sites.length; i++) if (!isOurSite(sites[i])) arrPush(kept, sites[i]); else if (!kept.length) top++;
+          onTop = top > 0 && top + kept.length === sites.length;
+          return onTop && hook ? '' : rApply(own, ErrorC, [err, kept]);
+        };
+        rDefine(ErrorC, 'prepareStackTrace', was.configurable ? { value: stand, configurable: true, writable: true, enumerable: was.enumerable } : { value: stand });
+        try { void e.stack; } finally { rDefine(ErrorC, 'prepareStackTrace', was); }
+        take(onTop);
+        return e;
+      }
+      const s = e.stack;
+      if (typeof s !== 'string') return e;
+      const lines = strSplit(s, '\n');
+      const kept = [];
+      let frames = 0; // of the page, above the last one of Alibi's
+      let onTop = false;
+      for (let i = 0; i < lines.length; i++) {
+        if (isOurs(lines[i])) onTop = frames === 0;
+        else {
+          if (strSlice(lines[i], 0, 7) === '    at ') frames++;
+          arrPush(kept, lines[i]);
         }
       }
+      if (kept.length < lines.length && !take(onTop)) e.stack = arrJoin(kept, '\n');
     } catch (_) { /* ignore */ }
     return e;
   }
@@ -191,8 +253,9 @@
     } catch (_) {
       return null;
     }
-    const api = ctx.api || makeApi(cfg, ctx.link);
-    if (wsHas(api.family.patched, FP)) return null; // by this one, or by the page above
+    const api = ctx.api || makeApi(cfg, ctx.link, ctx.family);
+    const ErrorC = G.Error;
+    if (!ctx.redo && wsHas(api.family.patched, FP)) return null; // by this one, or by the page above
     wsAdd(api.family.patched, FP);
     if (ctx.link) api.serve(ctx.link, G);
 
@@ -228,23 +291,57 @@
       return wrapper;
     }
 
+    // A frame that waits for its values keeps a log, so that settle() can do all of this again with
+    // the real ones: every change to undo, and for every hook a way to give it new insides. A hook
+    // the page took meanwhile is then the same function, and answers like all others.
+    const log = ctx.log || null;
+    const change = (target, key, d) => {
+      if (log) arrPush(log.changes, { __proto__: null, target, key, before: rGOPD(target, key), after: d });
+      rDefine(target, key, d);
+    };
+    /** The hook made here the first time, with new insides; null when there is none. */
+    const again = (target, key, kind, impl, orig) => {
+      if (!ctx.redo) return null;
+      for (let i = 0; i < ctx.redo.hooks.length; i++) {
+        const h = ctx.redo.hooks[i];
+        if (h.used || h.target !== target || h.key !== key || h.kind !== kind) continue;
+        h.used = true;
+        h.set(impl, orig);
+        return h.hook;
+      }
+      return null;
+    };
+    const remember = (target, key, kind, hook, set) => {
+      if (log) arrPush(log.hooks, { __proto__: null, target, key, kind, hook, set, used: false });
+      return hook;
+    };
+
     /** impl(thisArg, argsArray, orig) */
     function hookMethod(target, key, impl) {
       if (!target) return null;
       const d = rGOPD(target, key);
       if (!d || typeof d.value !== 'function') return null;
       const orig = d.value;
-      const w = {
-        [key](...args) {
-          try {
-            return impl(this, args, orig);
-          } catch (e) {
-            throw scrub(e);
-          }
-        },
-      }[key];
-      finalize(w, orig);
-      rDefine(target, key, { value: w, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
+      let w = again(target, key, 'call', impl, orig);
+      if (!w) {
+        let run = impl;
+        let base = orig;
+        w = {
+          [key](...args) {
+            try {
+              return run(this, args, base);
+            } catch (e) {
+              throw scrub(e, ErrorC, w);
+            }
+          },
+        }[key];
+        finalize(w, orig);
+        remember(target, key, 'call', w, (f, o) => {
+          run = f || ((self, args, native) => rApply(native, self, args));
+          base = o || base;
+        });
+      }
+      change(target, key, { value: w, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
       return orig;
     }
 
@@ -256,31 +353,49 @@
       const nd = { enumerable: d.enumerable, configurable: d.configurable, get: d.get, set: d.set };
       if (get) {
         const og = d.get;
-        nd.get = rGOPD({
-          get [key]() {
-            try {
-              return get(this, og);
-            } catch (e) {
-              throw scrub(e);
-            }
-          },
-        }, key).get;
-        finalize(nd.get, og);
+        nd.get = again(target, key, 'get', get, og);
+        if (!nd.get) {
+          let run = get;
+          let base = og;
+          nd.get = rGOPD({
+            get [key]() {
+              try {
+                return run(this, base);
+              } catch (e) {
+                throw scrub(e, ErrorC, nd.get);
+              }
+            },
+          }, key).get;
+          finalize(nd.get, og);
+          remember(target, key, 'get', nd.get, (f, o) => {
+            run = f || ((self, native) => rApply(native, self, []));
+            base = o || base;
+          });
+        }
       }
       if (set) {
         const os = d.set;
-        nd.set = rGOPD({
-          set [key](v) {
-            try {
-              set(this, v, os);
-            } catch (e) {
-              throw scrub(e);
-            }
-          },
-        }, key).set;
-        finalize(nd.set, os);
+        nd.set = again(target, key, 'set', set, os);
+        if (!nd.set) {
+          let run = set;
+          let base = os;
+          nd.set = rGOPD({
+            set [key](v) {
+              try {
+                run(this, v, base);
+              } catch (e) {
+                throw scrub(e, ErrorC, nd.set);
+              }
+            },
+          }, key).set;
+          finalize(nd.set, os);
+          remember(target, key, 'set', nd.set, (f, o) => {
+            run = f || ((self, v, native) => { rApply(native, self, [v]); });
+            base = o || base;
+          });
+        }
       }
-      rDefine(target, key, nd);
+      change(target, key, nd);
       return d;
     }
 
@@ -298,31 +413,40 @@
       const d = rGOPD(owner, key);
       if (!d || typeof d.value !== 'function') return null;
       const Orig = d.value;
-      const handler = ObjCreate(null);
-      if (traps.construct) {
-        handler.construct = function (t, args, nt) {
-          try {
-            return traps.construct(t, args, nt);
-          } catch (e) {
-            throw scrub(e);
+      let P = again(owner, key, 'new', traps, Orig);
+      if (!P) {
+        const handler = ObjCreate(null);
+        const use = (x) => {
+          delete handler.construct;
+          delete handler.apply;
+          if (x && x.construct) {
+            handler.construct = function (t, args, nt) {
+              try {
+                return x.construct(t, args, nt);
+              } catch (e) {
+                throw scrub(e, ErrorC, handler.construct);
+              }
+            };
+          }
+          if (x && x.apply) {
+            handler.apply = function (t, self, args) {
+              try {
+                return x.apply(t, self, args);
+              } catch (e) {
+                throw scrub(e, ErrorC, handler.apply);
+              }
+            };
           }
         };
+        use(traps);
+        P = new Proxy(Orig, handler);
+        wmSet(registry, P, nativeSrc(Orig));
+        remember(owner, key, 'new', P, use);
       }
-      if (traps.apply) {
-        handler.apply = function (t, self, args) {
-          try {
-            return traps.apply(t, self, args);
-          } catch (e) {
-            throw scrub(e);
-          }
-        };
-      }
-      const P = new Proxy(Orig, handler);
-      wmSet(registry, P, nativeSrc(Orig));
-      rDefine(owner, key, { value: P, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
+      change(owner, key, { value: P, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
       try {
         const pd = rGOPD(Orig.prototype, 'constructor');
-        if (pd && pd.value === Orig) rDefine(Orig.prototype, 'constructor', { ...pd, value: P });
+        if (pd && pd.value === Orig) change(Orig.prototype, 'constructor', { ...pd, value: P });
       } catch (_) { /* ignore */ }
       return Orig;
     }
@@ -1346,7 +1470,7 @@
           return pc;
         },
       });
-      if (G.webkitRTCPeerConnection === PC) G.webkitRTCPeerConnection = G.RTCPeerConnection;
+      if (G.webkitRTCPeerConnection === PC) change(G, 'webkitRTCPeerConnection', { ...rGOPD(G, 'webkitRTCPeerConnection'), value: G.RTCPeerConnection });
 
       for (const k of ['localDescription', 'currentLocalDescription', 'pendingLocalDescription']) {
         hookAccessor(PCP, k, (self, og) => {
@@ -1410,7 +1534,7 @@
         if (same) {
           const d = rGOPD(SRP, Symbol.iterator);
           d.value = SRP.entries;
-          rDefine(SRP, Symbol.iterator, d);
+          change(SRP, Symbol.iterator, d);
         }
       }
 
@@ -1800,7 +1924,13 @@
       try {
         const c = ObjCreate(null);
         c.api = api;
-        alibiCore(cfg, w, c);
+        if (api.next) { // the stand-ins are gone: what this frame would do now
+          c.api = api.next.api;
+          alibiCore(api.next.cfg, w, c);
+          return;
+        }
+        if (log) c.log = newLog();
+        if (alibiCore(cfg, w, c) && log) arrPush(api.realms, { __proto__: null, G: w, log: c.log });
       } catch (_) { /* cross-origin or detached */ }
     }
     function patchFrames() {
@@ -1894,6 +2024,10 @@
     const bootSrc = rApply(OUR_TOSTRING, alibiBoot, []);
     const docQueryAll = G.Document && G.Document.prototype.querySelectorAll;
     const getAttr = G.Element && G.Element.prototype.getAttribute;
+    const ErrorEventP = G.ErrorEvent && G.ErrorEvent.prototype;
+    const evFile = ErrorEventP && rGOPD(ErrorEventP, 'filename').get;
+    const evLine = ErrorEventP && rGOPD(ErrorEventP, 'lineno').get;
+    const evMessage = ErrorEventP && rGOPD(ErrorEventP, 'message').get;
     const workerBase = () => ctx.workerUrl || (G.location && G.location.href);
 
     function readBlobSync(url) {
@@ -1917,7 +2051,8 @@
     function makeBlobUrl(src) {
       return rApply(createURL, URLC, [new BlobC([src], { type: 'text/javascript' })]);
     }
-    function wrapWorkerUrl(urlArg, opts, keep) {
+    /** `limits`: what the page's security policy refuses inside a blob: worker (see cspLimits). */
+    function wrapWorkerUrl(urlArg, opts, keep, limits) {
       const abs = new URLC('' + urlArg, workerBase()).href;
       const isModule = !!(opts && typeof opts === 'object' && opts.type === 'module');
       const child = ObjCreate(null);
@@ -1925,19 +2060,26 @@
       child.site = site;
       child.workerUrl = abs;
       child.dropName = api.dropName;
-      const childCfg = JSONstringify(child);
-      const bootCall = '(' + bootSrc + ')(' + childCfg + ');\n';
+      child.csp = limits; // a blob: worker has the policy of the page that made it
+      const call = () => '(' + bootSrc + ')(' + JSONstringify(child) + ');\n';
+      const inFront = () => { // our core as the first lines of the worker's own script
+        child.ownLines = strSplit(call(), '\n').length - 1;
+        return call();
+      };
       if (strSlice(abs, 0, 5) === 'data:') {
         // Own opaque origin: it can't import our blob, so put the core in front of its source.
         const src = dataUrlText(abs);
         api.deaf++;
-        return src === null ? null : 'data:text/javascript;charset=utf-8,' + encodeURI_(bootCall + src);
+        return src === null ? null : 'data:text/javascript;charset=utf-8,' + encodeURI_(inFront() + src);
       }
-      const boot = bootCall + '//# sourceURL=' + MARK + '.js';
-      const bootUrl = makeBlobUrl(boot);
-      const head = isModule ? 'import ' + JSONstringify(bootUrl) + ';\n' : 'importScripts(' + JSONstringify(bootUrl) + ');\n';
+      let bootUrl = null;
+      const load = () => JSONstringify(bootUrl = makeBlobUrl(call() + '//# sourceURL=' + MARK + '.js'));
       let mainUrl;
       if (strSlice(abs, 0, 5) === 'blob:') {
+        // Loading our core from the worker is a script load of its own, which the page's policy can
+        // refuse (Trusted Types, script-src without blob:), and the worker dies. So it goes in front
+        // of the worker's own code. A module runs its imports first, so there only where it must.
+        const head = isModule && !limits.load ? 'import ' + load() + ';\n' : inFront();
         // Page may revoke right after new Worker(): use the Blob it was made from if we saw it,
         // else read it back synchronously.
         const known = api.blobs[abs];
@@ -1945,13 +2087,14 @@
           ? rApply(createURL, URLC, [new BlobC([head, known], { type: 'text/javascript' })])
           : makeBlobUrl(head + readBlobSync(abs));
       } else {
+        const own = JSONstringify(abs);
         mainUrl = makeBlobUrl(isModule
-          ? head + 'import ' + JSONstringify(abs) + ';'
-          : 'importScripts(' + JSONstringify(bootUrl) + ',' + JSONstringify(abs) + ');');
+          ? 'import ' + load() + ';\nimport ' + own + ';'
+          : limits.load ? inFront() + 'importScripts(' + own + ');' : 'importScripts(' + load() + ',' + own + ');');
       }
       if (!keep) rApply(sto, G, [() => {
         try {
-          rApply(revokeURL, URLC, [bootUrl]);
+          if (bootUrl) rApply(revokeURL, URLC, [bootUrl]);
           rApply(revokeURL, URLC, [mainUrl]);
         } catch (_) { /* ignore */ }
       }, 30000]);
@@ -1965,18 +2108,85 @@
         return false;
       }
     }
-    // Would this page's security policy stop a blob: worker? The browser only says so after the
-    // worker was made, too late to start the page's own one instead.
-    function blobForbidden(url) {
-      if (reExec(/^\s*data:/i, '' + url)) return false; // wrapped as data:, under the page's own permission
-      if (api.csp.blocked) return true;
-      if (isWorker) return false;
+    /**
+     * What this page's security policy refuses. The browser only says so after the worker was made,
+     * too late to start the page's own one instead.
+     */
+    function limitsHere() {
+      const all = api.csp;
+      if (isWorker) return all;
       const metas = rApply(docQueryAll, G.document, ['meta[http-equiv][content]']);
+      let found = all;
       for (let i = 0; i < metas.length; i++) {
-        if (reExec(/^\s*content-security-policy\s*$/i, rApply(getAttr, metas[i], ['http-equiv'])) &&
-          cspBlocksBlob(rApply(getAttr, metas[i], ['content']))) return true;
+        if (reExec(/^\s*content-security-policy\s*$/i, rApply(getAttr, metas[i], ['http-equiv']))) {
+          found = cspLimits(rApply(getAttr, metas[i], ['content']), found);
+        }
       }
-      return false;
+      return found;
+    }
+    /** Can this worker only start without Alibi? */
+    function mustBePlain(url, opts, limits) {
+      const abs = new URLC('' + url, workerBase()).href;
+      if (strSlice(abs, 0, 5) === 'data:') return false; // wrapped as data:, under the page's own permission
+      if (limits.worker) return true;
+      if (strSlice(abs, 0, 5) === 'blob:') return false;
+      // a script from the site itself has to be loaded by the wrapper
+      if (limits.types) return true;
+      if (!limits.load) return false;
+      return limits.self || !!(opts && typeof opts === 'object' && opts.type === 'module');
+    }
+    /** A wrapper the browser refused after all leaves a dead worker. Say so instead of "protected". */
+    function watchStart(w, isModule) {
+      let alive = false;
+      const on = (e) => {
+        if (alive) return;
+        alive = true;
+        const ours = isModule ? !evFile || !(e instanceof G.ErrorEvent) : evFile && e instanceof G.ErrorEvent &&
+          strSlice(rApply(evFile, e, []), 0, 5) === 'blob:' && rApply(evLine, e, []) === 1 && reExec(/importScripts/, rApply(evMessage, e, []));
+        if (ours) {
+          api.dead++;
+          api.diag.worker = 'the browser refused to load Alibi into it';
+        }
+      };
+      docAdd(w, 'error', on);
+      docAdd(w, 'message', () => { alive = true; }, { __proto__: null, once: true });
+    }
+    // Trusted Types: such a page only starts workers from addresses one of its own policies approved.
+    // Ours gets its approval from the same policy, without the page's function being asked. A policy
+    // of our own would be refused wherever the page names the ones it allows, and reported.
+    let approve = null;
+    let approving = null;
+    function trustedUrl(url) {
+      if (!approve) return url;
+      approving = url;
+      try {
+        return approve(url);
+      } catch (_) {
+        return url;
+      } finally {
+        approving = null;
+      }
+    }
+    const TTF = M.workers && G.TrustedTypePolicyFactory && G.TrustedTypePolicyFactory.prototype;
+    if (TTF && G.TrustedTypePolicy) {
+      const makeUrl = G.TrustedTypePolicy.prototype.createScriptURL;
+      hookMethod(TTF, 'createPolicy', (self, args, orig) => {
+        const given = args[1];
+        if (!given || typeof given !== 'object') return rApply(orig, self, args);
+        const rules = ObjCreate(null);
+        for (const k of ['createHTML', 'createScript', 'createScriptURL']) { // in the order the browser reads them
+          const v = given[k];
+          if (v !== undefined) rules[k] = v;
+        }
+        const fn = rules.createScriptURL;
+        if (typeof fn !== 'function') return rApply(orig, self, [args[0], rules]);
+        rules.createScriptURL = function (...a) {
+          return approving !== null && a[0] === approving ? approving : rApply(fn, this, a);
+        };
+        const policy = rApply(orig, self, [args[0], rules]);
+        if (!approve) approve = (url) => rApply(makeUrl, policy, [url]);
+        return policy;
+      });
     }
     function workerTrap(t, args, nt) {
       let wrapped;
@@ -1987,21 +2197,24 @@
       };
       // No URL, or another origin's script: natively an error, which a blob: URL would hide.
       if (!args.length || !sameOriginUrl(args[0])) return rConstruct(t, args, nt);
-      if (blobForbidden(args[0])) {
+      const limits = limitsHere();
+      if (mustBePlain(args[0], args[1], limits)) {
         why('starting the worker', 'forbidden by this page\'s security policy');
         api.plain++;
         return rConstruct(t, args, nt);
       }
       try {
-        wrapped = wrapWorkerUrl(args[0], args[1]);
+        wrapped = wrapWorkerUrl(args[0], args[1], false, limits);
       } catch (e) {
         why('preparing the worker', e);
         wrapped = null;
       }
       if (wrapped) {
         try {
+          const w = rConstruct(t, [trustedUrl(wrapped), args[1]], nt);
           api.workers++;
-          return rConstruct(t, [wrapped, args[1]], nt);
+          watchStart(w, !!(args[1] && typeof args[1] === 'object' && args[1].type === 'module'));
+          return w;
         } catch (e) {
           /* CSP worker-src blocked blob: -> fall back to the unpatched worker */
           why('starting the worker', e);
@@ -2036,7 +2249,8 @@
       hookCtor(G, 'SharedWorker', {
         construct: (t, args, nt) => {
           if (!args.length || !sameOriginUrl(args[0])) return rConstruct(t, args, nt);
-          if (blobForbidden(args[0])) {
+          const limits = limitsHere();
+          if (mustBePlain(args[0], args[1], limits)) {
             api.plain++;
             return rConstruct(t, args, nt);
           }
@@ -2044,10 +2258,10 @@
           try {
             const type = args[1] && typeof args[1] === 'object' && args[1].type === 'module' ? 'module ' : 'classic ';
             const key = type + new URLC('' + args[0], workerBase()).href;
-            url = sharedUrls[key] || (sharedUrls[key] = wrapWorkerUrl(args[0], args[1], true));
+            url = sharedUrls[key] || (sharedUrls[key] = wrapWorkerUrl(args[0], args[1], true, limits));
             if (url) {
               api.workers++;
-              return rConstruct(t, [url, args[1]], nt);
+              return rConstruct(t, [trustedUrl(url), args[1]], nt);
             }
           } catch (_) { /* can't be wrapped here: the page gets its plain worker */ }
           api.plain++;
@@ -2137,7 +2351,7 @@
           return made;
         },
       });
-      if (alias) G.webkitRTCPeerConnection = G[name];
+      if (alias) change(G, 'webkitRTCPeerConnection', { ...rGOPD(G, 'webkitRTCPeerConnection'), value: G[name] });
       if (isCall) {
         hookMethod(P, 'setConfiguration', (self, args, orig) => {
           if (!api.held || !args[0] || typeof args[0] !== 'object') return rApply(orig, self, args);
@@ -2155,10 +2369,13 @@
       const PromiseC = G.Promise;
       const promiseReject = PromiseC.reject;
       // Native rejections created from inside our hook carry our frame in their stack: scrub it.
-      const scrubRejection = (p) => rApply(pThen, p, [undefined, (e) => { throw scrub(e); }]);
+      const scrubRejection = (p) => rApply(pThen, p, [undefined, (e) => { throw scrub(e, ErrorC); }]);
       // One installed before Alibi would keep seeing the real device: remove it. The page itself loads
       // without it from the next visit on; its cookies and other storage stay.
-      const swc = G.navigator.serviceWorker;
+      let swc = null;
+      try {
+        swc = G.navigator.serviceWorker;
+      } catch (_) { /* a sandboxed frame may not even ask */ }
       const SWR = G.ServiceWorkerRegistration && G.ServiceWorkerRegistration.prototype;
       if (swc && SWR) {
         const unregister = SWR.unregister;
@@ -2184,7 +2401,7 @@
             'The user denied permission to use Service Worker.',
           'SecurityError',
         );
-        return rApply(promiseReject, PromiseC, [scrub(err)]);
+        return rApply(promiseReject, PromiseC, [scrub(err, ErrorC)]);
       });
     }
 
@@ -2238,6 +2455,7 @@
     if (M.detect !== false && !isWorker) {
       const counters = api.counters;
       const MAX_KEYS = 200;
+      const MAX_ROOM = 24_000; // characters of names and values in all: the page chooses some of them
       const numToString = uncurry(Number.prototype.toString);
       const short = (v) => {
         const t = typeof v;
@@ -2246,8 +2464,9 @@
         if (isView(v)) return 'array';
         return 'object';
       };
-      const note = (cat, key, val) => {
+      const note = (cat, label, val) => {
         if (api.paused) return; // Alibi's own check is reading
+        const key = short(label);
         let c = counters[cat];
         if (!c) {
           c = ObjCreate(null);
@@ -2259,10 +2478,13 @@
         }
         c.n++;
         if (c.keys[key] === undefined) {
-          if (c.k >= MAX_KEYS) return;
+          const got = val === undefined ? '' : short(val);
+          const size = key.length + got.length;
+          if (c.k >= MAX_KEYS || api.noted + size > MAX_ROOM) return;
+          api.noted += size;
           c.k++;
           c.keys[key] = 0;
-          if (val !== undefined) c.ret[key] = short(val);
+          if (val !== undefined) c.ret[key] = got;
         }
         c.keys[key]++;
       };
@@ -2324,24 +2546,108 @@
     return api;
   }
 
-  /** Does any of these policies (one per line or comma) forbid starting a worker from a blob: URL? */
-  function cspBlocksBlob(text) {
+  /**
+   * What these policies (one per line or comma) refuse, added to what `was` refuses already:
+   *   worker  a worker from a blob: URL
+   *   load    such a worker loading another blob: script
+   *   self    it loading a script of the site itself
+   *   types   it loading any script by a plain address (Trusted Types)
+   */
+  function cspLimits(text, was) {
+    const out = { __proto__: null, worker: was.worker, load: was.load, self: was.self, types: was.types };
     const policy = /[^,\n]+/g;
     for (let p = reExec(policy, text); p; p = reExec(policy, text)) {
-      for (const name of ['worker-src', 'child-src', 'script-src', 'default-src']) {
-        const m = reExec(new RegExp_('(?:^|;)\\s*' + name + '(?:\\s+([^;]*))?(?:;|$)', 'i'), p[0]);
-        if (!m) continue;
-        const list = m[1] || '';
-        if (!reExec(/(?:^|\s)blob:(?:\s|$)/i, list) && !(name === 'script-src' && reExec(/'strict-dynamic'/i, list))) return true;
-        break; // the first directive present decides for this policy
-      }
+      /** The sources of the first of these directives that the policy has, or null. */
+      const sources = (names) => {
+        for (let i = 0; i < names.length; i++) {
+          const m = reExec(new RegExp_('(?:^|;)\\s*' + names[i] + '(?:\\s+([^;]*))?(?:;|$)', 'i'), p[0]);
+          if (m) return { __proto__: null, name: names[i], list: m[1] || '' };
+        }
+        return null;
+      };
+      const has = (d, re) => !d || !!reExec(re, d.list);
+      const worker = sources(['worker-src', 'child-src', 'script-src', 'default-src']);
+      const script = sources(['script-src-elem', 'script-src', 'default-src']);
+      const blob = /(?:^|\s)blob:(?:\s|$)/i;
+      const dynamic = /'strict-dynamic'/i;
+      if (!has(worker, blob) && !(worker.name === 'script-src' && has(worker, dynamic))) out.worker = true;
+      if (!has(script, blob) && !has(script, dynamic)) out.load = true;
+      if (!has(script, /'self'/i) && !has(script, dynamic)) out.self = true;
+      if (reExec(/(?:^|;)\s*require-trusted-types-for\s[^;]*'script'/i, p[0])) out.types = true;
     }
-    return false;
+    return out;
   }
 
-  function makeApi(cfg, link) {
-    let family = null;
-    if (link && link.owner) { // another Alibi of this site is here already
+  // ---------------- stand-ins ----------------
+  // Frames that are cut off from the page (sandboxed, data:) get their values a moment after their
+  // first script. Until then they show a plain device that says nothing about the real one.
+  const newLog = () => ({ __proto__: null, changes: [], hooks: [] });
+  function standIn(G, device, clock) {
+    const ua = G.navigator.userAgent;
+    const gpu = ObjCreate(null);
+    const intel = 'ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+    gpu.vendor = strIndexOf(ua, 'Mac') !== -1 ? 'Google Inc. (Apple)' : 'Google Inc. (Intel)';
+    gpu.renderer = strIndexOf(ua, 'Mac') !== -1 ? 'ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)'
+      : strIndexOf(ua, 'Linux') !== -1 ? 'ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6)' : intel;
+    return {
+      __proto__: null,
+      site: '', // not known here
+      seed: rApply(getRandomValues, cryptoObj, [new Uint32Array(1)])[0],
+      modules: { __proto__: null, navigator: device, canvas: device, webgl: device, audio: device, timezone: clock, webrtc: true, workers: true, sharedWorkers: true, detect: true },
+      nav: { __proto__: null, hardwareConcurrency: 8, deviceMemory: 8 },
+      gpu,
+      timezone: clock ? 'UTC' : null,
+      tzChecked: true,
+      webrtc: { __proto__: null, mode: 'filter', exitIp: 'none' },
+      closeOnDrop: true,
+    };
+  }
+  /** The real values are here (null: Alibi is off here). Every hook gets them, also those a page kept. */
+  function settle(was, G, log, cfg, link) {
+    const realms = was.realms;
+    was.realms = [];
+    arrPush(realms, { __proto__: null, G, log });
+    let api = null;
+    for (let r = realms.length - 1; r >= 0; r--) { // the frame itself first, then those inside it
+      const { changes, hooks } = realms[r].log;
+      const kept = []; // what the page put over ours stays
+      try {
+        for (let i = changes.length - 1; i >= 0; i--) {
+          const c = changes[i];
+          const now = rGOPD(c.target, c.key);
+          if (now && (now.value !== c.after.value || now.get !== c.after.get || now.set !== c.after.set)) arrPush(kept, { __proto__: null, target: c.target, key: c.key, now });
+          if (c.before) rDefine(c.target, c.key, c.before);
+        }
+        for (let i = 0; i < hooks.length; i++) hooks[i].set(null);
+        if (cfg) {
+          const c = ObjCreate(null);
+          c.redo = realms[r].log;
+          if (api) c.api = api;
+          else {
+            c.link = link;
+            c.family = was.family;
+          }
+          api = alibiCore(cfg, realms[r].G, c) || api;
+        }
+        for (let i = kept.length - 1; i >= 0; i--) rDefine(kept[i].target, kept[i].key, kept[i].now);
+      } catch (_) { /* the frame is gone */ }
+    }
+    if (!api) return;
+    was.next = { __proto__: null, api, cfg };
+    // what was started meanwhile: close it with the rest, and let it follow the VPN
+    api.sockets = was.sockets;
+    api.blobs = was.blobs;
+    api.dropName = was.dropName;
+    api.workers = was.workers;
+    api.plain += was.plain;
+    api.deaf += was.deaf;
+    for (let i = 0; i < api.sockets.length; i++) api.sockets[i].hold(api.held);
+    if (api.workers && cfg.timezone) api.tellWorkers({ __proto__: null, timezone: cfg.timezone, exitIp: cfg.webrtc && cfg.webrtc.exitIp });
+  }
+
+  function makeApi(cfg, link, known) {
+    let family = known || null;
+    if (!family && link && link.owner) { // another Alibi of this site is here already
       const box = ObjCreate(null);
       box.family = null;
       docDispatch(link.owner, new CE('join', { __proto__: null, detail: box }));
@@ -2356,14 +2662,20 @@
       registry,
       // Fingerprinting-detector counters (module 14), shared by this instance's realms.
       counters: ObjCreate(null),
+      noted: 0, // characters kept in them
       // blob: URL -> the Blob the page made it from, so workers can be wrapped without reading
       // the blob back (some sites' connect-src forbids fetching blob: URLs).
       blobs: ObjCreate(null),
       // Why something couldn't be covered (read by the site check).
       diag: ObjCreate(null),
-      csp: { __proto__: null, blocked: false }, // page policy forbids blob: workers (told by bridge.js)
+      // what the page's policy refuses (told by bridge.js, or by the page that made this worker)
+      csp: cfg.csp || { __proto__: null, worker: false, load: false, self: false, types: false },
       workers: 0, // started so far: they keep their clock, so the page must too
       plain: 0, // workers that had to start without Alibi: they see the real device
+      dead: 0, // workers the browser refused to start with Alibi in them
+      realms: [], // frames inside a frame that still waits for its values
+      next: null, // what took over from the stand-ins
+      tellWorkers,
       movers: [], // change timezone and language in place, see 'move'
       paused: false, // the counter ignores Alibi's own site check
       sockets: [], // open WebSockets, see closeOnDrop
@@ -2415,10 +2727,17 @@
     };
     function answer(ask, data, G) {
       switch (ask) {
-        case 'state': return bare({ ok: true, by: 'own', site: cfg.site, plain: api.plain, deaf: api.deaf + api.loose });
+        case 'state': return bare({ ok: true, by: 'own', site: cfg.site, plain: api.plain, dead: api.dead, deaf: api.deaf + api.loose });
         case 'move': return move(data);
+        case 'config': { // for a frame of this page that has no values of its own yet
+          const own = ObjCreate(null);
+          for (const k in cfg) own[k] = cfg[k];
+          own.held = api.held;
+          own.csp = api.csp; // it has this page's policy
+          return own;
+        }
         case 'csp':
-          if (cspBlocksBlob(data)) api.csp.blocked = true;
+          api.csp = cspLimits(data, api.csp);
           return true;
         case 'pause': case 'resume':
           api.paused = ask === 'pause';
@@ -2485,7 +2804,11 @@
       if (can.languages && to.languages) cfg.nav.languages = to.languages;
       if (cfg.webrtc) cfg.webrtc.exitIp = to.exitIp;
       if (g.mode === was.mode) cfg.geo = g;
-      if (api.workers && BC && api.dropName) {
+      if (api.workers) tellWorkers(to);
+      return ok;
+    }
+    function tellWorkers(to) {
+      if (BC && api.dropName) {
         const ch = new BC(api.dropName);
         const tell = () => rApply(bcPost, ch, ['m' + JSONstringify(to)]);
         tell();
@@ -2495,7 +2818,6 @@
           rApply(bcClose, ch, []);
         }, 3000);
       }
-      return ok;
     }
     /** Why workers might not be covered (shown by the site check). */
     function diag(G) {
@@ -2528,7 +2850,7 @@
     const c = ObjCreate(null);
     c.link = link;
     if (typeof document === 'undefined') c.workerUrl = cfg.workerUrl;
-    alibiCore(cfg, G, c);
+    return alibiCore(cfg, G, c);
   };
   /** Ask bridge.js for the private line. If it's already running, its answer is there at once. */
   const connect = () => {
@@ -2537,6 +2859,8 @@
     link.kin = null;
     link.owner = null;
     link.isPrivate = false;
+    link.device = false;
+    link.clock = false;
     if (typeof document === 'undefined' || !FE) return link;
     const on = (e) => {
       const node = relatedOf(e);
@@ -2546,6 +2870,8 @@
       docAdd(node, 'kin', (x) => { link.kin = relatedOf(x); });
       docAdd(node, 'owner', (x) => { link.owner = relatedOf(x); });
       docAdd(node, 'private', () => { link.isPrivate = true; });
+      docAdd(node, 'device', () => { link.device = true; });
+      docAdd(node, 'clock', () => { link.clock = true; });
     };
     docAdd(document, 'load', on);
     docDispatch(document, new FE('load')); // no related node: that's the question
@@ -2583,16 +2909,41 @@
     return;
   }
   // Started by the browser in every frame, but only meant for those user scripts can't reach.
-  if (typeof document === 'undefined' || (G.origin !== 'null' && (/^https?:$/.test(G.location.protocol) || G.location.href.slice(0, 11) === 'about:blank'))) return;
+  const web = /^https?:$/.test(G.location?.protocol);
+  const opaque = G.origin === 'null';
+  if (typeof document === 'undefined' || (!opaque && (web || G.location.href.slice(0, 11) === 'about:blank'))) return;
   const link = connect();
-  if (!link.line) return;
-  let started = false;
-  docAdd(link.line, 'ask', (e) => {
-    const d = getDetail(e);
-    if (started || strSlice(d, 0, 7) !== 'config|') return;
-    started = true;
-    evStopNow(e); // this question is answered; the core listens from now on
-    start(JSONparse(strSlice(d, 7)), link);
-  });
+  if (link.line) wait(link);
+  else { // bridge.js is late
+    const onReady = (e) => {
+      if (relatedOf(e) !== document) return;
+      const late = connect();
+      if (!late.line) return;
+      docRemove(document, 'load', onReady);
+      evStopNow(e);
+      wait(late);
+    };
+    docAdd(document, 'load', onReady);
+  }
+  function wait(link) {
+    let started = false;
+    let waiting = null; // the stand-ins
+    docAdd(link.line, 'ask', (e) => {
+      const d = getDetail(e);
+      if (started || strSlice(d, 0, 7) !== 'config|') return;
+      started = true;
+      evStopNow(e); // this question is answered; the core listens from now on
+      const raw = JSONparse(strSlice(d, 7));
+      if (waiting) settle(waiting.api, G, waiting.log, bare(raw), link);
+      else if (raw) start(raw, link);
+    });
+    // A frame of the same site has its values from the page above by the time this returns.
+    docDispatch(link.line, new CE('want'));
+    if (started || !opaque || web || (!link.device && !link.clock)) return;
+    const c = ObjCreate(null);
+    c.log = newLog();
+    const api = alibiCore(standIn(G, link.device, link.clock), G, c);
+    if (api) waiting = { __proto__: null, api, log: c.log };
+  }
 })(typeof __ALIBI_CFG__ === 'undefined' ? null : __ALIBI_CFG__);
 //# sourceURL=alibi-core.js

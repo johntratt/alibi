@@ -31,7 +31,12 @@ function render() {
   else if (type === 'none') say('vpn-status', 'Your clock and location stay as they are.', 'ok');
   else if (geo && geo.countryCode && !geo.stale) {
     const country = new Intl.DisplayNames(['en'], { type: 'region' }).of(geo.countryCode);
-    say('vpn-status', `Sites see you in ${[geo.city, country].filter(Boolean).join(', ')}. Not where your VPN is? Connect it, Alibi notices by itself.`, 'ok');
+    const conn = (state.status && state.status.connection) || {};
+    const where = `Sites see you in ${[geo.city, country].filter(Boolean).join(', ')}.`;
+    // green only for a VPN Alibi recognised
+    if (conn.state === 'vpn') say('vpn-status', `VPN recognised. ${where}`, 'ok');
+    else if (conn.leak) say('vpn-status', `${where} But your VPN doesn’t carry ${conn.leak === 'ipv6' ? 'IPv6' : 'IPv4'}: turn on leak protection in it.`, 'err');
+    else say('vpn-status', `${where} Alibi doesn’t recognise this as a VPN. Connect yours, Alibi notices by itself. If it’s on already, open Alibi’s popup and press “This is my VPN”.`);
   } else say('vpn-status', 'Looking for your VPN…');
 
   mark('step-scripts', userScriptsAvailable);

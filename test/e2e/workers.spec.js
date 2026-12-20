@@ -62,6 +62,42 @@ test('workers still start where the page\'s security policy forbids Alibi\'s wra
   }
 });
 
+test('workers a page makes itself run, with Alibi in them, whatever its security policy says about scripts', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const split = "default-src 'none'; worker-src 'self' blob:; script-src 'nonce-x'";
+  const policies = [split, `${split}; require-trusted-types-for 'script'`, `${split}; require-trusted-types-for 'script'; trusted-types mine`,
+    "worker-src blob:; script-src 'nonce-x' 'self'", "worker-src blob:; script-src 'nonce-x' 'strict-dynamic'; require-trusted-types-for 'script'", "script-src 'nonce-x' blob:"];
+  let meta = false;
+  // the page starts its workers in its first script, as a video player does
+  const code = `const seen = {}; window.seen = seen; const asked = []; window.asked = asked;
+    const ok = trustedTypes.createPolicy('mine', { createScriptURL(u) { asked.push(u); return u; } });
+    const made = [];
+    const see = "({ hc: navigator.hardwareConcurrency, tz: Intl.DateTimeFormat().resolvedOptions().timeZone })";
+    const run = (name, src, opt, Kind = Worker) => { seen[name] = 'timeout'; const w = new Kind(ok.createScriptURL(made[made.push(URL.createObjectURL(new Blob([src]))) - 1]), opt);
+      const p = w.port || w; p.onmessage = (e) => { seen[name] = e.data; }; w.onerror = (e) => { seen[name] = 'broken: ' + e.message; }; };
+    run('classic', 'postMessage(' + see + ')'); run('module', 'postMessage(' + see + ')', { type: 'module' });
+    run('shared', 'onconnect = (e) => e.ports[0].postMessage(' + see + ')', {}, SharedWorker);
+    run('nested', 'const ok = trustedTypes.createPolicy("mine", { createScriptURL: (u) => u }); const w = new Worker(ok.createScriptURL(URL.createObjectURL(new Blob(["postMessage(' + see + ')"])))); w.onmessage = (e) => postMessage(e.data); w.onerror = (e) => postMessage("broken inside: " + e.message);');
+    run('stack', 'try { new Intl.DateTimeFormat("xx-invalid-locale-"); } catch (e) { postMessage(e.stack.split(String.fromCharCode(10)).filter((l) => /blob:/.test(l)).length); }');
+    window.mine = { hc: navigator.hardwareConcurrency, tz: Intl.DateTimeFormat().resolvedOptions().timeZone };`;
+  await context.route('**/split-*', (route) => {
+    const p = policies[Number(route.request().url().split('-').pop())];
+    return route.fulfill({ contentType: 'text/html', headers: meta ? {} : { 'content-security-policy': p },
+      body: `<!doctype html>${meta ? `<meta http-equiv="Content-Security-Policy" content="${p}">` : ''}<title>split</title><script nonce="x">${code}</script>` });
+  });
+  for (meta of [false, true]) {
+    for (let i = 0; i < policies.length; i++) {
+      const page = await open(context, `${ORIGIN}/split-${i}`);
+      const mine = await page.evaluate(() => window.mine);
+      expect(mine.tz).toBe('Asia/Tokyo');
+      await expect.poll(() => page.evaluate(() => window.seen), { message: `${meta ? 'meta' : 'header'}: ${policies[i]}`, timeout: 6000 })
+        .toEqual({ classic: mine, module: mine, shared: mine, nested: mine, stack: 1 });
+      expect(await page.evaluate(`JSON.stringify(asked) === JSON.stringify(made)`), 'the page\'s policy only sees its own addresses').toBe(true);
+      await page.close();
+    }
+  }
+});
+
 test('service workers: blocked like in a browser without site storage, allowed again for one site', async ({ alibi, context }) => {
   await alibi.set({ deferToBrave: false });
   expect(await register(await open(context))).toMatch(/^SecurityError: Failed to register a ServiceWorker/);
@@ -248,7 +284,8 @@ for (const kind of ['one the site\'s rules keep Alibi out of', 'one from a data:
   test(`VPN drop: the WebSocket of a worker Alibi can't reach is cut too (${kind})`, async ({ alibi, context }) => {
     await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } });
     const exit = (ip, countryCode) => alibi.worker.evaluate(async (g) => {
-      globalThis.fetch = async () => new Response(`ip=${g.ip}\nloc=${g.countryCode}\n`);
+      globalThis.realFetch = globalThis.realFetch || globalThis.fetch;
+      globalThis.fetch = async (u, o) => (String(u).startsWith('chrome-extension:') ? globalThis.realFetch(u, o) : new Response(`ip=${g.ip}\nloc=${g.countryCode}\n`));
       await globalThis.alibi.refreshGeo({ force: true });
     }, { ip, countryCode });
     await exit('185.94.192.217', 'BG');

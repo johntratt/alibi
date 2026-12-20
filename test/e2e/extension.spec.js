@@ -508,6 +508,65 @@ test('popup: the Check tab is highlighted when the site screen opens', async ({ 
   await expect(page.locator('[data-stab="audit"]')).not.toHaveClass(/\bon\b/);
 });
 
+test('popup: a warning never cuts off the rest, however long it is', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 600 }); // the most Chrome gives a popup
+  const look = () => page.evaluate(() => {
+    const box = (q) => document.querySelector(q).getBoundingClientRect();
+    const rows = document.querySelector('.rows');
+    const text = document.querySelector('#persona-label');
+    return {
+      height: document.body.offsetHeight,
+      button: box('#reload-tab').bottom <= document.body.offsetHeight && box('#reload-tab').height === 40,
+      inOrder: box('.hero').bottom <= box('#alert').top && box('#alert').bottom <= box('.rows').top && box('.rows').bottom <= box('#reload-tab').top,
+      wide: document.querySelector('#alert').scrollWidth <= document.querySelector('#alert').clientWidth,
+      rowsFit: rows.scrollHeight <= rows.clientHeight,
+      textFits: text.scrollHeight <= text.clientHeight + 1,
+    };
+  });
+  const preview = `${ORIGIN}/test/popup-preview.html?engine=alibi&farble=0&home=1`;
+  await page.goto(preview);
+  await expect(page.locator('#hero-title')).toHaveText('Protected');
+  await expect(page.locator('#alert')).toBeHidden();
+  expect(await page.evaluate(() => [document.body.offsetHeight, document.querySelector('#reload-tab').getBoundingClientRect().bottom <= 540, document.querySelector('.rows').scrollHeight <= document.querySelector('.rows').clientHeight])).toEqual([540, true, true]);
+
+  await page.goto(`${preview}&drop=1`);
+  await expect(page.locator('#alert')).toBeVisible();
+  const say = (text) => page.evaluate((t) => { document.querySelector('#persona-label').textContent = t; }, text);
+  const fits = { height: 600, button: true, inOrder: true, wide: true, rowsFit: true, textFits: true };
+  expect(await look()).toEqual(fits);
+  for (const text of [
+    'You’re on your home connection, not the VPN.',
+    'Your device is disguised, but this connection isn’t one Alibi recognises as a VPN. Connect your VPN. If it’s on already, tell Alibi.',
+    'You’re on your home connection: sites are blocked until the VPN is back. Closed 12 open connections: chat.example.com, live.example.org, stream.example.net.',
+    'You’re on your home connection: sites are blocked until the VPN is back. Closed 12 open connections: chat.example.com, live.example.org, stream.example.net. The browser opened example.com before Alibi had started, so Alibi loaded it again. If your VPN was off, the site saw your home address.',
+  ]) { await say(text); expect(await look(), text).toEqual(fits); }
+  // two buttons, and the line about private windows
+  await page.goto(`${preview}&state=vpn&noprivate=1&vpn=system`); // all green, and that line
+  await expect(page.locator('#private-open')).toBeVisible();
+  await expect(page.locator('#alert')).toBeHidden();
+  expect(await page.evaluate(() => [document.body.offsetHeight, document.querySelector('.rows').scrollHeight <= document.querySelector('.rows').clientHeight, document.querySelector('#reload-tab').getBoundingClientRect().bottom <= 600])).toEqual([600, true, true]);
+  await page.goto(`${preview}&state=unproven&noprivate=1`);
+  await expect(page.locator('#confirm-vpn')).toBeVisible();
+  await expect(page.locator('#open-details')).toHaveText('Allow');
+  await expect(page.locator('#private-open')).toBeVisible();
+  expect(await look()).toEqual(fits);
+  expect(await page.evaluate(() => document.querySelector('#private-open').getBoundingClientRect().bottom <= document.querySelector('.rows').getBoundingClientRect().top)).toBe(true);
+  await page.goto(`${preview}&drop=1`);
+  await expect(page.locator('#alert')).toBeVisible();
+  await say(`Error · ${'averylongname'.repeat(40)}`); // not even this: the rows and the text scroll, the button stays
+  expect(await look()).toMatchObject({ height: 600, button: true, inOrder: true, wide: true });
+});
+
+test('popup: moving to something on a hidden screen never slides the popup sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 540 });
+  await page.goto(`${ORIGIN}/test/popup-preview.html`);
+  const left = () => page.evaluate(() => [scrollX, document.documentElement.scrollLeft, document.body.scrollLeft, document.querySelector('#view-main').getBoundingClientRect().left]);
+  for (const to of ['#audit-run', '[data-tab="safety"]', '#on-drop']) {
+    await page.evaluate((q) => { const e = document.querySelector(q); e.focus(); e.scrollIntoView(); }, to);
+    expect(await left(), to).toEqual([0, 0, 0, 0]);
+  }
+});
+
 test('many changes at once: the protection is set up once, without errors', async ({ worker }) => {
   const statuses = await worker.evaluate(() => Promise.all([1, 2, 3, 4, 5, 6].map(() => globalThis.alibi.rebuild('burst'))));
   expect(statuses.flatMap((s) => s.errors)).toEqual([]);

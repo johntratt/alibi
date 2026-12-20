@@ -38,7 +38,7 @@
   </tr>
 </table>
 
-<p align="center"><sub>Pictures of version 2.0 with made-up example addresses and hardware.</sub></p>
+<p align="center"><sub>Pictures of version 2.0.1 with made-up example addresses and hardware.</sub></p>
 
 ---
 
@@ -49,26 +49,22 @@ to everything, but sites like CreepJS spot that noise right away.
 So Alibi does it differently. Each site sees one normal-looking device, and the things that give
 away your location (timezone, language, WebRTC, geolocation) follow wherever your VPN exits.
 
-**Contents:** [New in 2.0](#new-in-20) · [What it does](#what-it-does) · [Install](#install) ·
+**Contents:** [New in 2.1](#new-in-21) · [What it does](#what-it-does) · [Install](#install) ·
 [Using it with a VPN](#using-it-with-a-vpn) · [When a site breaks](#when-a-site-breaks) ·
 [Tracker counter](#which-sites-are-fingerprinting-you) ·
 [VPN drops](#when-the-vpn-drops-or-isnt-needed) · [Brave](#brave) ·
 [Checking it works](#checking-it-works) · [Limits](#what-still-gives-you-away) · [Privacy](#privacy)
 
-## New in 2.0
+## New in 2.1
 
-A major update, mostly about security. **If you have an older version, please update.**
+- **Alibi recognises your VPN by itself.** Nothing to set up any more: connect, and the icon turns green.
+- **Green means your VPN is on.** A hotel's Wi-Fi or your phone's hotspot isn't taken for it any longer.
+- **A VPN app that drops is noticed in about 15 to 20 seconds**, not minutes. Your VPN's own kill switch is still
+  what stops everything, so turn it on too.
+- **Fixed:** on some sites with strict security rules, video and other parts didn't work with Alibi on.
+- **Audited:** every finding of a security audit of 2.0 is fixed, or named as a limit in the [threat model](THREAT_MODEL.md).
 
-- **An important security fix.** In 1.5.0 a page written for it could work out your made-up
-  fingerprint on other sites. Everybody gets a new identity once, so sites may ask you to sign in again.
-- **Sooner when the VPN drops.** Alibi blocks before it does anything else, stays running while it
-  guards your VPN, and is started again if the browser stops it.
-- **More is blocked or closed when the VPN drops:** calls, live streams, shared workers and running downloads.
-- **"Protected" has to be true.** The popup asks the tab itself, and only turns green when Alibi really
-  runs there and your VPN is confirmed.
-- **Updates wait for a safe moment,** because no rule applies while the browser replaces an extension.
-- **Tested in the open:** a [threat model](THREAT_MODEL.md) and [network tests](NETWORK_TESTS.md) with a
-  real VPN extension, including what still goes wrong.
+Version 2.0 fixed a way for a page to work out your made-up fingerprint on other sites. **If you have anything older, please update.**
 
 Alibi works next to your VPN. It isn't a VPN or a kill switch, and it can't stop every leak: see
 [What still gives you away](#what-still-gives-you-away). Everything that changed is in the
@@ -117,9 +113,9 @@ one of the two turned on.
 
 **From GitHub:**
 
-1. Grab `alibi-<version>.zip` from [Releases](../../releases) and unzip it. If you clone the repo
-   instead, run `npm run geoip` once to download the offline geo-IP data (without it Alibi uses the
-   country Cloudflare reports for your IP).
+1. Grab `alibi-<version>.zip` from [Releases](../../releases) and unzip it. You can also
+   clone the repo. Each release names the SHA-256 of its zip, and `gh attestation verify alibi-<version>.zip -R johntratt/alibi`
+   proves that it was built from this source.
 2. Go to `chrome://extensions` (`brave://extensions` / `edge://extensions`) and turn on
    **Developer mode**.
 3. Click **Load unpacked** and pick the folder with `manifest.json` in it.
@@ -150,8 +146,8 @@ A few things worth knowing:
 - Language matching is off by default, since plenty of people use a VPN abroad and keep their
   own language.
 - When you switch servers, Alibi notices within seconds: VPN browser extensions change the
-  browser's proxy setting, which Alibi watches, and VPN apps cause network errors that trigger a
-  re-check. Opening the popup also re-checks if the last check is more than 20 seconds old. Its
+  browser's proxy setting, which Alibi watches. With a VPN app it asks for your address every 15
+  seconds while it guards, and after network errors. Opening the popup also re-checks if the last check is more than 20 seconds old. Its
   timed check (1, 5, 15 or 60 minutes) and the re-check button catch anything else. Tabs that need a reload get
   **OLD** on the toolbar icon. If a check fails while the VPN reconnects, it keeps
   the last exit instead of falling back to your real timezone.
@@ -170,7 +166,8 @@ A few things worth knowing:
 
 ## What the popup tells you
 
-Green *Protected* only appears when the open tab answered that Alibi runs there. Everything else:
+Green *Protected* only appears when the open tab answered that Alibi runs there and Alibi recognises
+your VPN (or you chose *No VPN*). Everything else:
 
 | The popup says | What it means | What to do |
 |---|---|---|
@@ -180,9 +177,11 @@ Green *Protected* only appears when the open tab answered that Alibi runs there.
 | **Can't check this tab** | The tab doesn't answer: busy, or a page extensions can't look into | Wait, or reload the tab |
 | **Off for this site** | You turned Alibi off here | Turn the site back on in the popup |
 | **Checking your VPN** | Sites wait until Alibi has seen your VPN's exit | Nothing, it takes a few seconds |
-| **VPN not confirmed** | The check fails, or sees nothing it knows. With *Block sites*, sites wait | Connect the VPN. Alibi tries again every 30 seconds |
-| **VPN not watched** | Your home connection isn't saved, so Alibi can't notice a drop | **Preferences → Safety → Save current**, with the VPN off |
-| **VPN dropped** | You're on your home connection | Connect the VPN, or press **Allow** |
+| **No VPN recognised** | This connection isn't one Alibi recognises as a VPN. Once it has seen your VPN, sites wait here | Connect the VPN. If it's on already, press **This is my VPN**, once |
+| **VPN leaks** | Your VPN carries only IPv4 or only IPv6 | Turn on leak protection in your VPN app |
+| **VPN not confirmed** | The check fails. With *Block sites*, sites wait | Connect the VPN. Alibi tries again every 30 seconds |
+| **VPN not checked** | You picked the country yourself, so there are no lookups | Nothing, or pick another way under *Find exit location* |
+| **VPN dropped** | You're on your home connection, or the one from before the VPN | Connect the VPN, or press **Allow** |
 | **Brave in the way** | Brave also changes what Alibi changes | See [Brave](#brave) |
 | **Error** | Something failed, for example setting the block. The popup says what | Reload Alibi on the extensions page. If it comes back, [report it](../../issues) |
 
@@ -256,26 +255,42 @@ connection the page can't use. Turn it off with the *Tracker counter* shield or 
 
 ## When the VPN drops, or isn't needed
 
-Under **Preferences → Safety**, turn your VPN off once and press **Save current**. Alibi now knows
-your home connection (by country, or by exact IP if your VPN server is in your home country) and
-can tell three situations apart:
+Alibi recognises your VPN by itself. It takes a sign of the VPN, not just "somewhere else":
 
-- **On the VPN**: everything is matched to the exit, as usual.
-- **Home, on purpose**: with *Only protect when the VPN is on*, Alibi stays completely off at
-  home, so sites see one consistent real you, and switches back on as soon as the exit changes.
-- **Not confirmed** (the browser just started, the network changed, or the check failed): with *Block
-  sites*, sites wait until Alibi has confirmed the VPN, then load by themselves.
-- **Home, but the VPN should be on** (it dropped): the badge turns red (**DROP**) and, depending on
+- **The address belongs to a company that rents out servers**, where VPN exits stand. Alibi looks that up in a table on your device.
+- **A VPN extension sends the browser through its server**, and the address isn't the one you had without it.
+- **You said so.** For a server Alibi doesn't know, press **This is my VPN** in the popup, once per network.
+
+Once it has recognised your VPN for the first time, it guards it. It tells these apart:
+
+- **On the VPN**: green. Everything is matched to the exit, as usual.
+- **No VPN recognised**, or your own connection (it dropped): the icon turns red or amber and, depending on
   *If the VPN drops*, Alibi blocks all sites, pauses itself, or only warns. Blocked pages show
   Chrome's "blocked by an extension" error. Press **Allow** in the popup to carry on without the VPN
   until the exit changes. WebSockets a page already had open are closed, and the popup says to which
-  servers. Connections opened inside its workers are closed too, and so are calls and running downloads.
-  A page with a worker Alibi can't reach is loaded again instead, so unsent text there is lost.
+  servers. Connections opened inside its workers are closed too, and so are calls and streams a page is still reading.
+  A page with a worker Alibi can't reach is loaded again instead, so unsent text there is lost. Files the browser itself is
+  downloading go on.
+- **Not confirmed** (the browser just started, the network changed, or the check failed): with *Block
+  sites*, sites wait until Alibi has confirmed the VPN, then load by themselves.
+- **Home, on purpose**: with *Only protect when the VPN is on*, Alibi stays completely off on your own
+  connection, so sites see one consistent real you, and switches back on as soon as the VPN is back.
+
+**How late it can be.** A VPN extension that disconnects is noticed at once. A VPN app tells nobody that it dropped, so Alibi asks for
+your address every 15 seconds: **for about 20 seconds sites can see your real one.** The same goes for a VPN
+extension whose proxy script lets the browser go around a server that can't be reached. Your VPN's own kill switch closes that.
+
+**Private windows** are only covered when you allow Alibi there (*Allow in Incognito* on its Details page). The popup warns you if not.
+
+**Optional: save your home connection** under **Preferences → Safety**, with the VPN off. It's a second check: that address, or its
+country, never counts as your VPN. Pick *IP address* if your VPN server is in your home country.
+
+**What can go wrong:** a network that isn't a VPN but belongs to a server company, for example some company networks and web filters, looks
+like one to Alibi. And the table is as old as the version you have.
 
 Alibi doesn't only wait for its timer. When a VPN browser extension switches servers (it changes
 the browser's proxy setting), Alibi re-checks the exit right away and once more a few seconds later.
-When requests fail with network-change or proxy errors (what happens when a VPN app connects or
-drops), it re-checks within seconds. And opening the popup re-checks if the last answer is more
+When requests fail with network-change or proxy errors, it blocks and re-checks at once. And opening the popup re-checks if the last answer is more
 than 20 seconds old. When the exit really
 changes, open tabs follow without a reload: clock, language, location and WebRTC address, in their
 frames and workers too. Only a tab Alibi can't update that way, for example one opened before
@@ -366,12 +381,12 @@ There's also a local test page (over 80 checks) and a few others. See
 ### Latest results
 
 <!-- results -->
-Alibi 2.0.0 on Windows:
+Alibi 2.1.0 on Windows:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 114/114 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 132/132 pass |
+| Unit tests (`npm test`) | 124/124 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 148/148 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |
@@ -399,6 +414,9 @@ Some things just aren't reachable from an extension:
   Brave doesn't do this. Start the browser first, or use your VPN app's kill switch.
 - **The moment of an update.** While the browser replaces Alibi, no blocking rule is active, for about
   50 ms. Alibi waits with updates until your VPN is confirmed, but one you start yourself doesn't wait.
+- **The seconds after a VPN app drops.** It tells nobody. Alibi asks every 15 seconds, so for about 20 seconds sites can see
+  your real address. Your VPN's own kill switch closes that.
+- **Private windows**, unless you allow Alibi in them. The popup warns you.
 - **The moment a VPN extension disconnects.** The browser switches before any extension is told. In
   tests with a real VPN extension and a page asking 10 times a second, one request got out in 3 of 260
   disconnects. When Alibi's background was stopped in the same moment, it was 19 of 70: a known limit that
@@ -418,7 +436,7 @@ Alibi makes you harder to track. It doesn't make you anonymous. The full picture
 ## Privacy
 
 No analytics, no account, no server. By itself Alibi only asks an IP echo for your
-exit IP (Cloudflare, or ipify as a backup), and only when you've picked a VPN. The setup page opens
+exit IP (Cloudflare, and ipify as a backup and second opinion), and only when you've picked a VPN. While it guards a VPN app, it asks every 15 seconds. The setup page opens
 `example.com` when you press its check button. The location is
 looked up on your device. ipwho.is and ipapi.co are only contacted if you choose them. Everything
 else stays in local storage. Full details in [PRIVACY.md](PRIVACY.md).
@@ -447,6 +465,6 @@ Lots learned from [CreepJS](https://github.com/abrahamjuliot/creepjs),
 [MIT](LICENSE)
 
 IP geolocation data: [IP Geolocation by DB-IP](https://db-ip.com), licensed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Release builds include that month's
-*IP to Country Lite* file (`data/geoip.bin`, converted by `tools/update-geoip.js`). Timezone
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Alibi includes tables made from its
+*IP to Country Lite* and *IP to ASN Lite* files and from [ipverse as-metadata](https://github.com/ipverse/as-metadata) (CC0), see `data/` and `tools/update-geoip.js`. Timezone
 locations come from the [IANA tz database](https://www.iana.org/time-zones) (public domain).

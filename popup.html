@@ -63,8 +63,12 @@
 
     <div class="alert" id="alert" hidden>
       <span id="persona-label"></span>
-      <button id="open-details" class="alert-btn">Fix</button>
+      <div class="alert-btns">
+        <button id="confirm-vpn" class="alert-btn" hidden title="Alibi remembers this server’s network as your VPN">This is my VPN</button>
+        <button id="open-details" class="alert-btn">Fix</button>
+      </div>
     </div>
+    <p class="private-open" id="private-open" hidden>Private windows are <b>not</b> blocked when your VPN drops. <button id="private-fix" title="Opens Alibi’s page in your browser: turn on “Allow in Incognito” there">Fix</button></p>
 
     <div class="rows">
       <button class="row link" id="open-identity">
@@ -200,7 +204,16 @@
 
       <!-- Safety -->
       <section class="panel" data-panel="safety">
-        <h3>Home connection</h3>
+        <h3>VPN guard</h3>
+        <p class="note" id="guard-info"></p>
+        <p class="note warn" id="private-open-2" hidden>Private windows are not blocked when your VPN drops: your browser doesn’t let Alibi work there. <button id="private-fix-2" class="pill-btn">Turn it on</button></p>
+        <div class="group" id="known-row" hidden>
+          <div class="item">
+            <span>VPNs you confirmed<small id="known-info"></small></span>
+            <button class="pill-btn" id="forget-vpns">Forget</button>
+          </div>
+        </div>
+        <h3>Home connection (optional)</h3>
         <div class="group">
           <div class="item">
             <span>Home<small id="home-info">Not saved yet</small></span>
@@ -214,7 +227,7 @@
             </select>
           </label>
         </div>
-        <p class="note">Turn your VPN off, then save. Pick “IP address” if your VPN server is in your home country.</p>
+        <p class="note">Alibi recognises your VPN without this. Saving your home, with the VPN off, is a second check: that address or country never counts as your VPN. Pick “IP address” if your VPN server is in your home country.</p>
         <h3>When I'm home</h3>
         <div class="group">
           <label class="item" title="At home Alibi stays completely off, so sites see one consistent real you">

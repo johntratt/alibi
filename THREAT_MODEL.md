@@ -12,22 +12,22 @@ a guarantee, use your VPN app's kill switch or a firewall, which work below it.
 |---|---|---|
 | **Fingerprint resistance** | Pages, their frames and their workers read one made-up, consistent device. Canvas, sound and WebGL differ per site, so they can't link you between sites | A script written against Alibi can notice it, or read some real values (below) |
 | **IP leak prevention** | WebRTC only shows hidden addresses or the VPN's exit. A connection that bypasses the VPN over IPv6 or IPv4 is noticed | See which DNS server answers. Programs other than the browser |
-| **VPN disconnect protection** | Blocks pages while the VPN is down or can't be confirmed | Act before the browser reports the change, or before the browser starts extensions |
+| **VPN disconnect protection** | Blocks pages while the VPN is down or can't be confirmed | Act before it can know. With a VPN app that is about 15 to 20 seconds, see [below](#how-alibi-recognises-your-vpn-and-how-late) |
 | **Anonymity** | Nothing | Your IP's reputation, TLS fingerprint, logins, writing and behaviour |
 
 ## Protected
 
 While Alibi runs in the page, with *Allow User Scripts* on:
 
-- Pages, their ordinary frames and their workers get the made-up device before their first script runs.
-  Sandboxed, `data:` and `srcdoc` frames don't, see *Known residual vulnerabilities*.
+- Pages, their frames and their workers get a made-up device before their first script runs. Frames without an address of
+  their own start with a stand-in, see *Known residual vulnerabilities*.
 - A page can't read the identity seed, other sites' rules or your settings, and can't give Alibi orders.
 
-While Alibi blocks, with your home connection saved and *Block sites* chosen:
+While Alibi blocks, once it has recognised your VPN and with *Block sites* chosen:
 
 - None of 21 tested ways to contact a server gets a connection out of a page, in Chromium, Edge or Brave.
   That includes workers, calls (STUN and TURN) and WebTransport. See [NETWORK_TESTS.md](NETWORK_TESTS.md).
-- WebSockets, calls, event streams and downloads from before the drop are closed. A page with a worker
+- WebSockets, calls, event streams and responses a page is still reading (`fetch`) from before the drop are closed. A page with a worker
   Alibi can't reach is loaded again, which ends that worker.
 
 ## Degraded: Alibi works, but not fully, and says so
@@ -37,6 +37,7 @@ While Alibi blocks, with your home connection saved and *Block sites* chosen:
 | The tab was asked and no Alibi answered | *Not protected here*, with a reload button |
 | Some frames or background workers run without Alibi, for example on sites whose security rules forbid `blob:` workers | *Partly protected here*, with how many |
 | A page loaded before Alibi did, at browser start | Alibi reloads it and the popup names it for 10 minutes |
+| The connection isn't home, and nothing says it's a VPN | *No VPN recognised*. Sites wait until the VPN is back or you press *This is my VPN* |
 | The VPN can't be confirmed: browser start, network or proxy change, failed check | Sites wait. Alibi tries again every 30 seconds |
 | A page without Alibi is open when the VPN drops | It can't be told to stop its calls, so Alibi reloads it, and it's blocked |
 
@@ -45,10 +46,13 @@ An unknown always counts as bad. Alibi never shows full protection because the p
 ## Unsupported: no protection
 
 - *Allow User Scripts* is off. Nothing is changed in pages, and the popup says *Not protected*.
-- No home connection saved: Alibi can't recognise a drop and blocks nothing.
+- Alibi has never recognised a VPN here and no home connection is saved: it blocks nothing, and isn't green.
+- **Private windows, unless you allowed Alibi in them.** Browsers don't by default. They aren't blocked when the VPN drops, and nothing
+  is disguised there. The popup says so while Alibi guards.
+- Files the browser's download manager is already fetching. Alibi has no say over those.
 - Sites where you turned Alibi off, the browser's own pages, and the extension store.
 - You pressed *Allow*: lifts the block until the VPN exit changes.
-- Other extensions and the browser's own traffic. They still get through while sites are blocked. A VPN
+- Other extensions and the browser's own traffic, such as suggestions for what you type in the address bar. They still get through while sites are blocked. A VPN
   extension needs that to connect again.
 - Somebody watching the network, your VPN provider, and anybody with access to your computer or browser profile.
 
@@ -77,8 +81,8 @@ any part of it. Blocking sites while the VPN is down is a second line. It can't 
 - **A VPN extension changes the browser's proxy setting, and the browser uses the new setting before any
   extension hears of it.** Between the two, a request can leave without the VPN. Alibi can only make
   that moment short. Measured with a real VPN extension, see [the network tests](NETWORK_TESTS.md#a-real-vpn-extension).
-- **A VPN app changes the network below the browser.** Alibi only learns of it from its next exit
-  lookup or a network error, which takes longer.
+- **A VPN app changes the network below the browser.** Alibi only learns of it from a network error, or
+  when it asks for the address, every 15 seconds while it guards.
 - Alibi sees nothing outside the browser, and nothing of other extensions.
 
 **What closes the gap completely** works below the browser, so it's in place before anything leaves:
@@ -91,6 +95,33 @@ any part of it. Blocking sites while the VPN is down is a second line. It can't 
 
 Alibi can't check either of them, and doesn't claim to. **Alibi doesn't guarantee that nothing leaks
 when the VPN drops.**
+
+## How Alibi recognises your VPN, and how late
+
+Not being at home proves nothing: a hotel isn't home either. So an address only counts as the VPN, and only then is anything
+green, with a sign of its own:
+
+| Sign | What can be wrong with it |
+|---|---|
+| It belongs to a network that rents out servers (a table in `data/`, made by `tools/vpn-networks.js`) | Some company networks and web filters stand there too, and would pass for a VPN. The table is as old as your version |
+| Another extension sets a proxy server elsewhere, and the address isn't the one this browser had without it | Any extension with a remote proxy counts, not only VPNs. A proxy on your own computer or network doesn't count |
+| You pressed *This is my VPN*. Counts for that network: 256 addresses, or one IPv6 network | Pressed on the wrong connection, that one passes for your VPN. *Forget* under Safety takes it back |
+
+Your saved home address never counts, whatever the sign. Both IPv4 and IPv6 need a sign.
+
+**Who decides.** The address comes from Cloudflare. Before a block is lifted, ipify has to see a VPN as well; if ipify can't be reached,
+Cloudflare's answer is enough. Both companies see the address the request comes from. With the VPN down that is your real
+one: every 30 seconds, for as long as sites are blocked.
+
+**How late:**
+
+| What drops | Alibi knows | Until then |
+|---|---|---|
+| VPN extension that disconnects | At once, from the browser's proxy setting | A few ms, see the measurements below |
+| VPN extension whose script says `; DIRECT`, when its server is gone | At the next question, 15 seconds apart | The browser goes around the VPN. With a page asking 5 times a second, 73 requests did in the test |
+| VPN app | At the next question, or at once if a request fails with a network error | Sites see your real address. In the test, with a drop that gave no sign, 14.7 to 15.0 seconds |
+
+If the address service is slow to answer, it takes longer. **Use your VPN's kill switch.**
 
 ## If a page's process is compromised
 
@@ -110,8 +141,15 @@ from them. *New identity* makes a stolen seed worthless.
 - In rare cases the browser starts `bridge.js` late. Alibi waits for it until just before the page's first
   content. If it comes even later, the page still gets the made-up device, but in a private window it may be the one of your
   normal windows. Not seen in 160 tries in Chromium since the fix.
-- **Sandboxed, `data:` and `srcdoc` frames get Alibi a moment later.** The browser doesn't run user scripts there, so
-  Alibi fetches their values from its background. A script that runs at once in such a frame can see real values.
+- **Sandboxed, `data:`, `srcdoc` and `blob:` frames get this site's values a moment later.** The browser doesn't run user scripts there, so
+  Alibi starts with stand-ins (8 threads, 8 GB, a common graphics card, UTC, canvas noise nobody can repeat) and puts the real made-up values in
+  once its background has answered. Functions a script kept from the first moment are covered as well. Not hidden in that moment: your
+  operating system, browser and language. And a script made for it can see that the values change once.
+  There are no stand-ins for the device with *Navigator*, *Canvas* or *WebGL* turned off in the preferences, and in Brave's own mode Brave
+  decides what the hardware looks like.
+- **A page can notice that Alibi is there** when its own code runs in the middle of a call Alibi covers, for example in the
+  `toString` of an argument: the call stack it asks for there is a little longer. Errors the browser throws itself look as they do without Alibi.
+- *New identity here* can't clear what a site stored inside other sites, or at an address of its own that has no cookie.
 - A page can read the source of its own workers, and so this site's made-up values. It gets nothing real.
 - The browser saves the page script in its profile, with the private windows' seed in it. After a crash it stays
   there until the next start.
@@ -121,12 +159,16 @@ from them. *New identity* makes a stolen seed worthless.
 
 | Claim | Test |
 |---|---|
-| No connection leaves a page while blocked | `test/e2e/egress.spec.js`, and from outside of the browser [`tools/netlab.js`](NETWORK_TESTS.md) |
+| No connection leaves a page **once the block is in** (not: in the moment of the drop) | `test/e2e/egress.spec.js`, and from outside of the browser [`tools/netlab.js`](NETWORK_TESTS.md) |
 | Browser start, restored tabs, updates | `tools/netlab.js`, 1,000 starts per browser |
 | A hostile frame gets no secrets. A late `bridge.js` does no harm | `test/e2e/race.spec.js` |
 | No answer to events, names or look-alike elements | `test/e2e/hostile.spec.js` |
 | A content script can't read storage, change settings or ask for another site | `test/e2e/extension.spec.js` |
-| Dropped, unconfirmed, switched, IPv6, browser start | `test/e2e/vpn.spec.js` (the exit lookup is faked) |
+| Dropped, not recognised, unconfirmed, switched, IPv6, browser start | `test/e2e/vpn.spec.js`, `test/unit/connection.test.js`. The exit lookup is faked: this tests what Alibi does with an answer, not a real network |
+| A VPN app that drops without a sign, and a proxy script that falls back to a direct connection | `test/e2e/vpn.spec.js`. The second with a real proxy that goes away. How long it takes is in the output |
+| The first script of a frame, and functions it keeps | `test/e2e/hostile.spec.js` |
+| Error stacks are the same as without Alibi | `test/e2e/hostile.spec.js`, compared with the browser alone |
+| The package itself works, and a newer version put in its place starts blocked | `test/e2e/package.spec.js` |
 | WebSockets, calls and event streams are closed | `test/e2e/vpn.spec.js`, `workers.spec.js` |
 | Missing protection in frames, workers and early pages is found and shown | `test/e2e/status.spec.js` |
 | Private windows are separate and leave nothing in Alibi's storage | `test/e2e/identity.spec.js` |
@@ -141,6 +183,8 @@ from them. *New identity* makes a stolen seed worthless.
 - **Browser restarts** with the VPN on or off (over 70) and **reloads while connected** (10): none.
 - **While the browser replaces Alibi** with the VPN off: requests got through in 20 of 20 reloads.
 - Each leak has its timeline in [NETWORK_TESTS.md](NETWORK_TESTS.md#a-real-vpn-extension).
+
+The numbers above are from 2.0.0. Since then the way Alibi reacts to a proxy change is the same; how it recognises a VPN is new.
 
 **Not tested:** real VPN apps, other VPN extensions, Google Chrome itself with a real VPN, real IPv6 networks
 (the test network has none), a long sleep or a VPN that

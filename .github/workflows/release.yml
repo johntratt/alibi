@@ -6,7 +6,7 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # Separate from publishing, so the test tools never run with write access.
@@ -15,25 +15,38 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - run: npm ci
       - run: npx playwright install chromium
-      - name: Offline geo-IP data
-        run: node tools/update-geoip.js
+      # Built once, here: the tests load this file, and this same file is published.
+      - name: Build extension zip
+        shell: bash
+        run: |
+          node tools/build.js
+          echo "ALIBI_ZIP=dist/alibi-$(node -p "require('./manifest.json').version").zip" >> "$GITHUB_ENV"
       - name: Browser tests
         run: npx playwright test
       - name: The README's numbers are about this version
         run: node tools/results.js --check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: package
+          path: dist/
+          if-no-files-found: error
 
   release:
     needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write # these two: the attestation
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -49,11 +62,16 @@ jobs:
       - name: Static checks
         run: bash tools/check.sh
 
-      - name: Offline geo-IP data (DB-IP Lite, current month)
-        run: node tools/update-geoip.js
-
-      - name: Build extension zip
-        run: node tools/build.js
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: package
+          path: dist/
+      - name: It is the file that was tested
+        run: cd dist && sha256sum -c "alibi-${VERSION}.zip.sha256"
+      - name: Say where it was built
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: dist/alibi-${{ env.VERSION }}.zip
 
       - name: Release notes from CHANGELOG.md
         run: node tools/release-notes.js "$VERSION" > notes.md
@@ -64,7 +82,7 @@ jobs:
         run: |
           zip="dist/alibi-${VERSION}.zip"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+            gh release upload "$GITHUB_REF_NAME" "$zip" "$zip.sha256" # fails if one is there: a published file is never replaced
           else
-            gh release create "$GITHUB_REF_NAME" "$zip" --title "Alibi ${VERSION}" --notes-file notes.md
+            gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" --title "Alibi ${VERSION}" --notes-file notes.md
           fi

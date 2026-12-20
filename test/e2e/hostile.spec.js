@@ -9,8 +9,8 @@ const PAGE = `${ORIGIN}/test/e2e/page.html`;
 // "UTC", which is also part of ordinary code (getUTCDate).
 const zoneSecret = (tz) => (tz.includes('/') ? [tz] : []);
 
-async function setup(alibi) {
-  await alibi.set({ persona: { timezone: TZ }, siteRules: { 'private.example': { canvas: false } } });
+async function setup(alibi, more = {}) {
+  await alibi.set({ siteRules: { 'private.example': { canvas: false } }, ...more, persona: { timezone: TZ, ...more.persona } });
   const st = await alibi.state();
   return { real: st.real.timezone, secrets: [st.settings.masterSeed, 'private.example', ...zoneSecret(st.real.timezone)] };
 }
@@ -179,7 +179,7 @@ test('frames and workers: object, range, shadow root, sandboxed, data:', async (
     await loaded;
     o.object = tz(ob.contentWindow);
     ob.remove();
-    // these run their first script before the settings can arrive; later reads are covered
+    // once the settings have arrived; what the first script sees is in the tests below
     const ask = (set) => new Promise((res) => {
       const g = document.createElement('iframe');
       window.onmessage = (e) => { res(e.data); g.remove(); };
@@ -202,6 +202,113 @@ test('frames and workers: object, range, shadow root, sandboxed, data:', async (
   });
   expect(r).toEqual({ range: TZ, object: TZ, sandbox: TZ, data: TZ, dataWorker: TZ + ' é', dataModule: TZ + ' é', dataBase64: TZ + ' é',
     noUrl: 'TypeError', otherOrigin: 'SecurityError' });
+});
+
+/** What one realm sees, read in the first script of a frame: no waiting. */
+const LOOK = `(() => { const c = document.createElement('canvas'); c.width = 240; c.height = 60; const x = c.getContext('2d');
+  x.font = '20px Arial'; x.fillStyle = '#069'; x.fillText('Alibi \\u{1F600} test', 4, 30);
+  const g = document.createElement('canvas').getContext('webgl'); const e = g && g.getExtension('WEBGL_debug_renderer_info');
+  return { hc: navigator.hardwareConcurrency, dm: navigator.deviceMemory, tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    off: new Date(2026, 0, 5).getTimezoneOffset(), gpu: e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : null, px: c.toDataURL() }; })()`;
+
+/** The same from a browser without Alibi. */
+async function bareLook() {
+  const exe = process.env.ALIBI_BROWSER;
+  const browser = await chromium.launch(exe ? { executablePath: exe } : { channel: 'chromium' });
+  const page = await browser.newPage();
+  await page.goto(PAGE);
+  const r = await page.evaluate(LOOK);
+  await browser.close();
+  return r;
+}
+
+test('a frame of the same site has the page\'s values from its first script, and lends nobody a real function', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context);
+  const real = await bareLook();
+  const r = await page.evaluate(async (look) => {
+    window.got = {}; window.kept = {};
+    const script = (k) => `const w = window.opener || top; w.got[${JSON.stringify(k)}] = ${look};
+      w.kept[${JSON.stringify(k)}] = { px: HTMLCanvasElement.prototype.toDataURL, gl: WebGLRenderingContext.prototype.getParameter, hc: Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get };`;
+    const html = (k) => `<!doctype html><script>${script(k)}<\/script>`;
+    const blob = (k) => URL.createObjectURL(new Blob([html(k)], { type: 'text/html' }));
+    const frame = (set, where = document.body) => { const f = document.createElement('iframe'); set(f); where.append(f); return f; };
+    frame((f) => { f.srcdoc = html('srcdoc'); });
+    frame((f) => { f.src = blob('blob:'); });
+    frame((f) => { f.sandbox = 'allow-scripts allow-same-origin'; f.srcdoc = html('sandboxed, same site'); });
+    frame(() => {}).contentWindow.location = blob('sent to a blob:');
+    frame((f) => { f.srcdoc = `<iframe src="${blob('a frame in a frame')}"></iframe>`; });
+    const host = document.createElement('div');
+    document.body.append(host);
+    host.attachShadow({ mode: 'closed' }).innerHTML = `<iframe src="${blob('closed shadow root')}"></iframe>`;
+    for (const t of ['object', 'embed']) { const o = document.createElement(t); o.type = 'text/html'; o[t === 'embed' ? 'src' : 'data'] = blob(t); document.body.append(o); }
+    for (let i = 0; i < 60 && Object.keys(window.got).length < 8; i++) await new Promise((done) => { setTimeout(done, 100); });
+    // a function taken from each frame, used on the page's own things
+    const mine = (0, eval)(look);
+    const c = document.createElement('canvas'); c.width = 240; c.height = 60; const x = c.getContext('2d');
+    x.font = '20px Arial'; x.fillStyle = '#069'; x.fillText('Alibi \u{1F600} test', 4, 30);
+    const g = document.createElement('canvas').getContext('webgl'); g && g.getExtension('WEBGL_debug_renderer_info');
+    const used = {};
+    for (const [k, v] of Object.entries(window.kept)) used[k] = { hc: v.hc.call(navigator), px: v.px.call(c) === mine.px, gpu: g ? v.gl.call(g, 0x9246) : null };
+    return { got: window.got, mine, used };
+  }, LOOK);
+  expect(Object.keys(r.got).sort()).toEqual(['a frame in a frame', 'blob:', 'closed shadow root', 'embed', 'object', 'sandboxed, same site', 'sent to a blob:', 'srcdoc']);
+  for (const [k, v] of Object.entries(r.got)) expect(v, k).toEqual(r.mine);
+  for (const [k, v] of Object.entries(r.used)) expect(v, `function taken from: ${k}`).toEqual({ hc: r.mine.hc, px: true, gpu: r.mine.gpu });
+  if (!/brave/i.test(process.env.ALIBI_BROWSER || '')) expect(r.mine.px).not.toBe(real.px); // Brave draws its own pattern
+});
+
+test('a frame cut off from the page never sees the real device, and then has the page\'s values', async ({ alibi, context }) => {
+  await setup(alibi, { persona: { tier: 'low' }, deferToBrave: false }); // Brave's own mode leaves the hardware to Brave
+  const page = await open(context);
+  const real = await bareLook();
+  const r = await page.evaluate(async (look) => {
+    const got = {};
+    addEventListener('message', (e) => { if (e.data && e.data.k) got[e.data.k] = e.data.v; });
+    // keeps its functions from the first moment and uses them later, next to fresh ones
+    const html = (k) => `<!doctype html><script>const first = ${look};
+      const kept = { hc: Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get, D: Date, px: HTMLCanvasElement.prototype.toDataURL, F: Intl.DateTimeFormat };
+      const own = navigator.constructor.prototype.toString = function () { return 'the page was here'; };
+      const c = document.createElement('canvas'); c.width = 240; c.height = 60; const x = c.getContext('2d'); x.font = '20px Arial'; x.fillStyle = '#069'; x.fillText('Alibi \\u{1F600} test', 4, 30);
+      setTimeout(() => top.postMessage({ k: ${JSON.stringify(k)}, v: { first, later: ${look}, keptHc: kept.hc.call(navigator), keptTz: kept.F().resolvedOptions().timeZone, keptOff: new kept.D(2026, 0, 5).getTimezoneOffset(),
+        keptPx: kept.px.call(c) === c.toDataURL(), same: [kept.hc === Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get, kept.D === Date, kept.px === HTMLCanvasElement.prototype.toDataURL].join(),
+        native: [kept.hc, kept.D, kept.px, kept.F].every((f) => /\\[native code\\]/.test(Function.prototype.toString.call(f))), theirs: navigator.constructor.prototype.toString === own } }, '*'), 1200);<\/script>`;
+    const frame = (set) => { const f = document.createElement('iframe'); set(f); document.body.append(f); };
+    frame((f) => { f.sandbox = 'allow-scripts'; f.srcdoc = html('srcdoc'); });
+    frame((f) => { f.sandbox = 'allow-scripts'; f.src = URL.createObjectURL(new Blob([html('blob:')], { type: 'text/html' })); });
+    frame((f) => { f.src = 'data:text/html;charset=utf-8,' + encodeURIComponent(html('data:')); });
+    for (let i = 0; i < 80 && Object.keys(got).length < 3; i++) await new Promise((done) => { setTimeout(done, 100); });
+    return { got, mine: (0, eval)(look) };
+  }, LOOK);
+  expect(Object.keys(r.got).sort()).toEqual(['blob:', 'data:', 'srcdoc']);
+  expect(r.mine.hc).not.toBe(real.hc);
+  for (const [k, v] of Object.entries(r.got)) {
+    expect(v.first.hc, k).not.toBe(real.hc);
+    expect(v.first.tz, k).toBe('UTC');
+    expect(v.first.off, k).toBe(0);
+    if (real.gpu) expect(v.first.gpu, k).not.toBe(real.gpu);
+    expect(v.first.px, k).not.toBe(real.px);
+    // some browsers have no deviceMemory in a data: frame (no secure context). Then it must stay that way
+    const mine = k === 'data:' && v.first.dm === undefined ? { ...r.mine, dm: undefined } : r.mine;
+    expect({ ...v.later, px: 0 }, k).toEqual({ ...mine, px: 0 });
+    expect(v.later.px, k).toBe(r.mine.px);
+    expect({ hc: v.keptHc, tz: v.keptTz, off: v.keptOff, px: v.keptPx, same: v.same, native: v.native, theirs: v.theirs }, k)
+      .toEqual({ hc: r.mine.hc, tz: r.mine.tz, off: r.mine.off, px: true, same: 'true,true,true', native: true, theirs: true });
+  }
+});
+
+test('a cut-off frame on a page Alibi leaves alone gets the real values back', async ({ alibi, context }) => {
+  await setup(alibi, { modules: { navigator: false, timezone: false } });
+  const page = await open(context);
+  // with these modules off the page itself sees the real ones (Brave makes up others in each session)
+  const { first, real } = await page.evaluate((look) => new Promise((done) => {
+    onmessage = (e) => done({ first: e.data, real: (0, eval)(look) });
+    const f = document.createElement('iframe'); f.sandbox = 'allow-scripts';
+    f.srcdoc = `<script>top.postMessage(${look}, '*')<\/script>`;
+    document.body.append(f);
+  }), LOOK);
+  expect({ hc: first.hc, tz: first.tz }).toEqual({ hc: real.hc, tz: real.tz }); // nothing to hide: no stand-ins
+  if (!/brave/i.test(process.env.ALIBI_BROWSER || '')) expect(real.hc).toBe((await bareLook()).hc);
 });
 
 test('calls: speakers can be chosen and a saved camera opens after a reload', async ({ alibi, context }) => {
@@ -343,4 +450,78 @@ test('WebRTC: with the microphone allowed, no way of reading gives the local add
   await alibi.set({ modules: { webrtc: false } });
   const real = await probe(await open(context)); // the test can see a leak when nothing is filtered
   expect(real.leaks).toEqual(expect.arrayContaining(['get', 'values', 'entries', 'loop', 'forEach', 'stolen', 'candidates']));
+});
+
+test('the stack of an error looks the same as without Alibi, as text and as objects, however deep', async ({ alibi, context }) => {
+  const look = () => {
+    const bad = {
+      method: () => HTMLCanvasElement.prototype.toDataURL.call({}),
+      getter: () => Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get.call({}),
+      ctor: () => new RTCPeerConnection(5),
+      native: () => Element.prototype.getAttribute.call({}),
+      // page code that runs inside the call
+      inside: () => document.createElement('canvas').getContext({ toString() { throw new Error('page'); } }),
+    };
+    const deep = (n, f) => (n ? deep(n - 1, f) : f()); // the browser keeps 10 frames
+    const out = {};
+    const read = (name, f) => {
+      for (const [k, g] of Object.entries(bad)) {
+        for (const n of [0, 3, 20]) {
+          let e = null;
+          try { deep(n, g); } catch (x) { e = x; }
+          out[`${name} ${k} ${n}`] = f(e);
+        }
+      }
+    };
+    const shape = (e) => { const { value, get, set, ...d } = Object.getOwnPropertyDescriptor(e, 'stack') || {}; return { ...d, kind: [typeof value, typeof get, typeof set] }; };
+    read('text', (e) => [e.name, shape(e), e.stack]);
+    const called = [];
+    const own = (err, sites) => { called.push(1); return sites.map((s) => `${s.getFunctionName()} ${s.getScriptNameOrSourceURL()} ${s.getLineNumber()}:${s.getColumnNumber()}`); };
+    const objects = (e) => { const before = called.length; const s = e.stack; const all = called.length; called.length = 0; return [before, all, s]; };
+    Error.prepareStackTrace = own;
+    read('objects', objects);
+    const kept = [Error.prepareStackTrace === own];
+    Object.defineProperty(Error, 'prepareStackTrace', { get: () => own, configurable: true });
+    read('through a getter', objects);
+    kept.push(typeof Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace').get);
+    Object.defineProperty(Error, 'prepareStackTrace', { value: own, configurable: false, writable: true });
+    read('fixed', objects);
+    kept.push(Error.prepareStackTrace === own, Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace').configurable);
+    out.kept = kept;
+    out.fresh = Object.getOwnPropertyNames(Error).sort();
+    return out;
+  };
+  const at = async (enabled) => {
+    await alibi.set({ deferToBrave: false, enabled });
+    const page = await context.newPage();
+    await page.goto(PAGE);
+    const names = await page.evaluate(() => Object.getOwnPropertyNames(Error).sort());
+    return { names, ...await page.evaluate(look) };
+  };
+  const [bare, mine] = [await at(false), await at(true)];
+  expect(JSON.stringify(mine)).not.toContain('alibi');
+  // Page code that runs inside a call can ask for the stack itself, so Alibi can't be hidden there
+  // (THREAT_MODEL.md). In the errors it throws, at least nothing names Alibi.
+  const direct = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !/ inside /.test(k)));
+  expect(direct(mine)).toEqual(direct(bare));
+  expect(Object.keys(direct(bare)).length).toBe(4 * 4 * 3 + 3);
+});
+
+test('a page can\'t make the tracker counter grow without end', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const n = await page.evaluate(() => {
+    const c = document.createElement('canvas').getContext('2d');
+    for (let i = 0; i < 200; i++) { c.font = `10px a${i}${'a'.repeat(100_000)}`; c.measureText('x'); document.fonts.check(`10px b${i}${'b'.repeat(100_000)}`); }
+    return c.font.length;
+  });
+  expect(n).toBeGreaterThan(100_000); // the browser takes such names
+  const size = await alibi.worker.evaluate(async (url) => {
+    const t = (await chrome.tabs.query({})).find((x) => x.url === url);
+    const frames = await globalThis.alibi.askFrames(t.id, 'counters');
+    return [JSON.stringify(frames).length, JSON.stringify(frames).includes('measure')];
+  }, page.url());
+  expect(size[1]).toBe(true);
+  expect(size[0]).toBeLessThan(64 * 1024);
 });

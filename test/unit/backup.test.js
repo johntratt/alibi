@@ -5,7 +5,7 @@ import { presetRule, matchPreset, PRESETS } from '../../lib/presets.js';
 import { SUSPECTS } from '../../lib/siterules.js';
 
 const current = {
-  settingsVersion: 4, masterSeed: 'seed-1', enabled: true,
+  settingsVersion: 4, masterSeed: '11'.repeat(16), enabled: true,
   modules: { canvas: true, webgl: true }, excludedSites: ['a.example'], siteRules: {}, siteSalts: {},
   home: { ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 }, seed: { rotate: 'never' },
 };
@@ -16,21 +16,28 @@ test('export leaves out the token, and the identity unless asked', () => {
   assert.equal('token' in b.settings, false);
   assert.equal('masterSeed' in b.settings, false);
   assert.equal('home' in b.settings, false);
-  assert.equal(makeBackup(current, { includeIdentity: true }).settings.masterSeed, 'seed-1');
+  assert.equal(makeBackup(current, { includeIdentity: true }).settings.masterSeed, '11'.repeat(16));
+});
+
+test('the networks confirmed as a VPN are only exported with the identity, and leave the settings as they were', () => {
+  const s = { ...current, vpn: { type: 'system', seen: true, known: ['203.0.113.0/24'] } };
+  assert.deepEqual(makeBackup(s).settings.vpn, { type: 'system', seen: true });
+  assert.deepEqual(makeBackup(s, { includeIdentity: true }).settings.vpn, s.vpn);
+  assert.deepEqual(s.vpn.known, ['203.0.113.0/24']);
 });
 
 test('import round trip keeps this install\'s token and identity', () => {
-  const other = { ...current, token: 'other', masterSeed: 'seed-2', modules: { canvas: false, webgl: true },
+  const other = { ...current, token: 'other', masterSeed: '22'.repeat(16), modules: { canvas: false, webgl: true },
     excludedSites: ['b.example'], siteRules: { 'c.example': { webgl: false } } };
   const { settings, identity } = readBackup(JSON.stringify(makeBackup(other)), current);
   assert.equal('token' in settings, false);
-  assert.equal(settings.masterSeed, 'seed-1');
+  assert.equal(settings.masterSeed, '11'.repeat(16));
   assert.equal(identity, false);
   assert.equal(settings.modules.canvas, false);
   assert.deepEqual(settings.excludedSites, ['b.example']);
   assert.deepEqual(settings.siteRules, { 'c.example': { webgl: false } });
   const withId = readBackup(JSON.stringify(makeBackup(other, { includeIdentity: true })), current);
-  assert.equal(withId.settings.masterSeed, 'seed-2');
+  assert.equal(withId.settings.masterSeed, '22'.repeat(16));
 });
 
 test('import ignores unknown keys and wrong types, rejects other files', () => {

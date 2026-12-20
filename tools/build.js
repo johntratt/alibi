@@ -5,16 +5,19 @@
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, dirname, posix } from 'node:path';
-import { deflateRawSync, crc32 } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { deflateRawSync, inflateRawSync, crc32 } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { bundle, OUT } from './bundle.js';
+import { checkData } from './update-geoip.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const FILES = [
-  'manifest.json', 'background.bundle.js', 'tie.js', 'bridge.js', 'inject.js', 'popup.html', 'popup.css', 'popup.js',
+  'manifest.json', 'background.bundle.js', 'tie.js', 'bridge.js', 'inject.js', 'veil/device.js', 'veil/clock.js', 'popup.html', 'popup.css', 'popup.js',
   'backup.html', 'backup.js', 'welcome.html', 'welcome.js', 'LICENSE',
 ];
-export const DIRS = ['icons', 'data'];
+const DATA = ['data/geoip.bin', 'data/vpn-nets.bin', 'data/geoip-meta.json']; // named: a stray file in there must not ship
+export const DIRS = ['icons'];
 
 /** The files in lib/ that a page of the extension loads. The background has its own copy in the bundle. */
 export function pageModules() {
@@ -85,17 +88,48 @@ export function zip(entries) {
   return Buffer.concat([...locals, cd, end]);
 }
 
-function main() {
-  if (bundle().code !== readFileSync(join(ROOT, OUT), 'utf8')) throw new Error(`${OUT} is out of date: run node tools/bundle.js`);
-  const { version } = JSON.parse(readFileSync(join(ROOT, 'manifest.json'), 'utf8'));
-  const paths = [...[...FILES, ...pageModules()].map((f) => join(ROOT, f)), ...DIRS.flatMap((d) => (existsSync(join(ROOT, d)) ? walk(join(ROOT, d)) : []))];
-  const missing = paths.filter((p) => !existsSync(p));
-  if (missing.length) throw new Error(`missing files: ${missing.join(', ')}`);
-  mkdirSync(join(ROOT, 'dist'), { recursive: true });
-  const out = join(ROOT, 'dist', `alibi-${version}.zip`);
-  const buf = zip(paths.map((p) => ({ name: relative(ROOT, p).split('\\').join('/'), data: readFileSync(p) })));
-  writeFileSync(out, buf);
-  console.log(`${relative(ROOT, out)}  (${paths.length} files, ${Math.floor(buf.length / 1024)} KB)`);
+/** What such a zip holds: [{ name, data }]. Only for the ones made above. */
+export function unzip(buf) {
+  const out = [];
+  for (let at = 0; buf.readUInt32LE(at) === 0x04034b50;) {
+    const [packed, nameLen] = [buf.readUInt32LE(at + 18), buf.readUInt16LE(at + 26)];
+    const from = at + 30 + nameLen;
+    out.push({ name: buf.toString('utf8', at + 30, from), data: inflateRawSync(buf.subarray(from, from + packed)) });
+    at = from + packed;
+  }
+  return out;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+/** The handle for the console and the tests is no part of what ships: with it, the checks of who is asking could be gone around. */
+const HANDLE = /^\/\/ For the service-worker console and the end-to-end tests.*\r?\nglobalThis\.alibi = \{.*\};\r?\n/m;
+export function withoutHandle(code) {
+  const out = code.replace(HANDLE, '');
+  if (out === code || out.includes('globalThis.alibi')) throw new Error(`${OUT}: the test handle is still in it`);
+  return out;
+}
+
+/** The files of the package, as they ship. */
+export async function pack() {
+  if (bundle().code !== readFileSync(join(ROOT, OUT), 'utf8')) throw new Error(`${OUT} is out of date: run node tools/bundle.js`);
+  const paths = [...[...FILES, ...DATA, ...pageModules()].map((f) => join(ROOT, f)), ...DIRS.flatMap((d) => walk(join(ROOT, d)))];
+  const wrong = await checkData();
+  if (wrong) throw new Error(wrong);
+  const missing = paths.filter((p) => !existsSync(p));
+  if (missing.length) throw new Error(`missing files: ${missing.join(', ')}`);
+  return paths.map((p) => ({ name: relative(ROOT, p).split('\\').join('/'), data: readFileSync(p) }))
+    .map((f) => (f.name === OUT ? { ...f, data: Buffer.from(withoutHandle(f.data.toString('utf8'))) } : f));
+}
+
+async function main() {
+  const { version } = JSON.parse(readFileSync(join(ROOT, 'manifest.json'), 'utf8'));
+  const files = await pack();
+  mkdirSync(join(ROOT, 'dist'), { recursive: true });
+  const out = join(ROOT, 'dist', `alibi-${version}.zip`);
+  const buf = zip(files);
+  const hash = createHash('sha256').update(buf).digest('hex');
+  writeFileSync(out, buf);
+  writeFileSync(`${out}.sha256`, `${hash}  alibi-${version}.zip\n`);
+  console.log(`${relative(ROOT, out)}  (${files.length} files, ${Math.floor(buf.length / 1024)} KB)\nSHA-256 ${hash}`);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

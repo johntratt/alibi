@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { parseCsv, encodeGeoDb, parseZoneTab } from '../../tools/update-geoip.js';
+import { parseCsv, encodeGeoDb, parseZoneTab, networksCsv, checkData } from '../../tools/update-geoip.js';
+import { rentsServers } from '../../tools/vpn-networks.js';
 import { parseGeoDb, lookupCountry, locateCountry, zonesFor } from '../../lib/geoip.js';
 import { locateOffline } from '../../lib/geo.js';
 
@@ -96,4 +97,24 @@ test('manual exit: country picked by hand, city choice respected, no network', a
   assert.equal(de.ip, '');
   assert.equal(manualExit('US', { US: 'America/Denver' }).timezone, 'America/Denver');
   assert.throws(() => manualExit(''), /Pick a country/);
+});
+
+test('networks that rent out servers count, home providers don\'t', () => {
+  const is = (description, category = 'hosting', handle = '') => rentsServers({ description, category, handle });
+  for (const n of ['M247 Europe SRL', 'Datacamp Limited', 'PacketHub S.A.', 'tzulo inc.', '31173 Services AB', 'Private Layer INC', 'Example Hosting GmbH', 'Cloudflare Inc.']) assert.equal(is(n), true, n);
+  // all of these carry the label "hosting" in the source
+  for (const n of ['V tal', 'XFERA Moviles S.A.', 'TELEFONICA BRASIL S.A', 'CenturyLink Communications LLC', 'Airtel Networks Limited', 'Charter Communications LLC', 'ALARES INTERNET S/A', 'Example Cloud Broadband Ltd']) assert.equal(is(n), false, n);
+  assert.equal(is('WideOpenWest Finance LLC', 'hosting', 'WOW-CLOUD'), false, 'only the handle says cloud');
+  assert.equal(is('Some Cloud ISP', 'isp'), false);
+  assert.equal(is('University Hosting', 'education_research'), false);
+  assert.equal(is('Realcloud OU', 'business'), true);
+  const csv = networksCsv('1.0.0.0,1.0.0.255,1,"A"\n1.0.1.0,1.0.1.255,2,"B, Ltd."\n2001:db8::,2001:db8:ffff:ffff:ffff:ffff:ffff:ffff,1,"A"', [{ asn: 1, metadata: { description: 'M247', category: 'hosting' } }, { asn: 2, metadata: { description: 'Home Telecom', category: 'isp' } }]);
+  const nets = parseGeoDb(encodeGeoDb(parseCsv(csv)));
+  assert.equal(lookupCountry(nets, '1.0.0.9'), 'VP');
+  assert.equal(lookupCountry(nets, '1.0.1.9'), null);
+  assert.equal(lookupCountry(nets, '2001:db8:5::1'), 'VP');
+});
+
+test('the tables that ship are the ones their hashes are about', async () => {
+  assert.equal(await checkData(), '');
 });

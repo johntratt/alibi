@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectionState, isGuarded, isHome, exitCheckDue, proxyKey } from '../../lib/connection.js';
+import { connectionState, isGuarded, isHome, isVpn, networkOf, proxyProof, fallsBack, proofOf, exitCheckDue, proxyKey } from '../../lib/connection.js';
 
 const home = { ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 };
 const settings = (over = {}) => ({
@@ -11,7 +11,7 @@ const settings = (over = {}) => ({
   ...over,
   ...(over.connection ? { connection: { homeMatch: 'country', auto: false, onDrop: 'block', ...over.connection } } : {}),
 });
-const vpnExit = { ip: '185.94.192.217', countryCode: 'BG' };
+const vpnExit = { ip: '185.94.192.217', countryCode: 'BG', proof: 'network' };
 const homeExit = { ip: '198.51.100.9', countryCode: 'GR' };
 
 test('isHome by country or by IP', () => {
@@ -72,8 +72,80 @@ test('a VPN that lets IPv6 past counts as dropped', () => {
   assert.deepEqual(connectionState(settings(), geo), { state: 'home', spoof: true, dropped: true, block: true, leak: 'ipv6' });
   const byIp = settings({ home: { ...home, ip2: '2001:db8:1:2::1' }, connection: { homeMatch: 'ip' } });
   assert.equal(connectionState(byIp, geo).leak, 'ipv6', 'same network, another device part');
-  assert.equal(connectionState(byIp, { ...geo, other: { ip: '2001:db8:1:3::9', countryCode: 'GR' } }).state, 'vpn');
-  assert.equal(connectionState(settings(), { ...vpnExit, other: { ip: '2001:db8::1', countryCode: 'BG' } }).state, 'vpn');
+  assert.equal(connectionState(byIp, { ...geo, other: { ip: '2001:db8:1:3::9', countryCode: 'GR', proof: 'network' } }).state, 'vpn');
+  assert.equal(connectionState(settings(), { ...vpnExit, other: { ip: '2001:db8::1', countryCode: 'BG', proof: 'network' } }).state, 'vpn');
+});
+
+test('away from home isn\'t "on the VPN": without a sign of one, sites wait', () => {
+  const hotel = { ip: '203.0.113.5', countryCode: 'DE', checkedAt: Date.now() };
+  assert.deepEqual(connectionState(settings(), hotel), { state: 'unproven', spoof: true, dropped: false, block: true });
+  assert.equal(connectionState(settings(), hotel, true).block, false, '"Allow"');
+  assert.equal(connectionState(settings({ connection: { onDrop: 'alert' } }), hotel).state, 'unproven', 'only warn: still not green');
+  // in IP mode a new home address is no VPN either
+  assert.equal(connectionState(settings({ connection: { homeMatch: 'ip' } }), { ...hotel, countryCode: 'GR' }).block, true);
+});
+
+test('the exact home address is home, whatever the country table says this month', () => {
+  for (const countryCode of ['TR', 'GR', '']) {
+    assert.equal(connectionState(settings(), { ip: home.ip, countryCode, proof: 'network' }).state, 'home');
+  }
+});
+
+test('nobody has to set anything up: from the first recognised VPN on, one is expected', () => {
+  const s = (vpn) => settings({ home: null, vpn: { type: 'system', ...vpn } });
+  const isp = { ip: '203.0.113.5', countryCode: 'GR' };
+  assert.deepEqual(connectionState(s({}), isp), { state: 'unguarded', spoof: true, dropped: false, block: false });
+  assert.equal(connectionState(s({}), null).block, false);
+  assert.equal(connectionState(s({}), vpnExit).state, 'vpn');
+  assert.equal(isGuarded(s({})), false);
+  assert.equal(isGuarded(s({ seen: true })), true);
+  assert.deepEqual(connectionState(s({ seen: true }), isp), { state: 'unproven', spoof: true, dropped: false, block: true });
+  assert.deepEqual(connectionState(s({ seen: true }), { ...isp, bare: true }), { state: 'home', spoof: true, dropped: true, block: true });
+  for (const geo of [null, { ...vpnExit, unverified: true }, { ...vpnExit, stale: true }]) assert.equal(connectionState(s({ seen: true }), geo).block, true);
+});
+
+test('a VPN for one address family only', () => {
+  const s = settings({ home: null, vpn: { type: 'system', seen: true } });
+  const six = { ip: '2001:db8:9::1', countryCode: 'GR' };
+  assert.deepEqual(connectionState(s, { ...vpnExit, other: six }), { state: 'unproven', spoof: true, dropped: false, block: true, leak: 'ipv6' });
+  assert.equal(connectionState(s, { ...six, other: vpnExit }).leak, 'ipv6');
+  assert.equal(connectionState(s, { ...vpnExit, other: { ...six, proof: 'network' } }).state, 'vpn');
+});
+
+test('servers the user confirmed: that network, and no other', () => {
+  const s = settings({ vpn: { type: 'system', known: [networkOf('203.0.113.5'), networkOf('2001:db8:1:2::9')] } });
+  assert.equal(networkOf('203.0.113.5'), '203.0.113.0/24');
+  for (const [ip, yes] of [['203.0.113.200', true], ['203.0.114.5', false], ['2001:db8:1:2:aaaa::1', true], ['2001:db8:1:3::9', false], ['', false]]) assert.equal(isVpn({ ip }, s), yes, ip);
+  assert.equal(connectionState(s, { ip: '203.0.113.7', countryCode: 'DE' }).state, 'vpn');
+});
+
+test('what a proxy setting proves', () => {
+  const by = 'controlled_by_other_extensions';
+  const fixed = (rules, levelOfControl = by) => ({ levelOfControl, value: { mode: 'fixed_servers', rules } });
+  const pac = (data) => ({ levelOfControl: by, value: { mode: 'pac_script', pacScript: { data } } });
+  assert.equal(proxyProof(fixed({ singleProxy: { host: 'de-1.vpn.example', port: 443 } })), 'yes');
+  assert.equal(proxyProof(fixed({ singleProxy: { host: 'de-1.vpn.example', port: 443 } }, 'controlled_by_this_extension')), '');
+  assert.equal(proxyProof(fixed({ proxyForHttp: { host: 'de-1.vpn.example' } })), '', 'https goes out directly');
+  for (const host of ['127.0.0.1', 'localhost', '[::1]', '192.168.1.5', '10.0.0.2', 'proxy', '172.20.1.1']) assert.equal(proxyProof(fixed({ singleProxy: { host } })), '', `${host}: a program here, or a box at home`);
+  assert.equal(proxyProof({ levelOfControl: by, value: { mode: 'direct' } }), '');
+  assert.equal(proxyProof({ levelOfControl: by, value: { mode: 'system' } }), '');
+  assert.equal(proxyProof(null), '');
+  const script = (s) => `function FindProxyForURL(url, host) { if (isPlainHostName(host)) return "DIRECT"; return "${s}"; }`;
+  assert.equal(proxyProof(pac(script('HTTPS de-1.vpn.example:443'))), 'maybe');
+  assert.equal(proxyProof(pac(script('HTTPS de-1.vpn.example:443; DIRECT'))), '', 'the browser may go around it');
+  assert.equal(fallsBack(pac(script('HTTPS de-1.vpn.example:443; DIRECT'))), true);
+  assert.equal(fallsBack(pac(script('HTTPS de-1.vpn.example:443'))), false);
+  assert.equal(proxyProof(pac('function FindProxyForURL() { return "DIRECT"; }')), '');
+});
+
+test('the signs together', () => {
+  assert.equal(proofOf({}), '');
+  assert.equal(proofOf({ network: true }), 'network');
+  assert.equal(proofOf({ warp: true }), 'warp');
+  assert.equal(proofOf({ proxy: 'yes' }), 'proxy');
+  assert.equal(proofOf({ proxy: 'yes', bare: true }), '', 'a proxy is set, and the address is still the one without it');
+  assert.equal(proofOf({ proxy: 'maybe' }), '', 'nothing to compare with');
+  assert.equal(proofOf({ proxy: 'maybe', bareKnown: true }), 'proxy');
 });
 
 test('the startup guard exists only when a drop would block', () => {

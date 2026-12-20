@@ -19,5 +19,3 @@ node_modules/
 test-results/
 playwright-report/
 .claude/
-data/geoip.bin
-data/geoip-meta.json

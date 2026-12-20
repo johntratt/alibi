@@ -1,15 +1,18 @@
 // Rebuild the bundled offline geo-IP data.
 //
-//   node tools/update-geoip.js [YYYY-MM]     -> data/geoip.bin (not committed; built for each release)
+//   node tools/update-geoip.js [YYYY-MM]     -> data/ (committed, with hashes; updated by hand)
 //   node tools/update-geoip.js --zones       -> lib/zones-data.js (committed)
 //
 // Sources
 //  - DB-IP "IP to Country Lite" (https://db-ip.com/db/lite.php), CC BY 4.0: IP range -> country.
+//  - DB-IP "IP to ASN Lite" (the same page), CC BY 4.0: IP range -> network.
+//  - ipverse as-metadata (https://github.com/ipverse/as-metadata), CC0: what kind of network it is.
 //  - IANA tz database zone.tab (public domain): country -> timezones with a representative location.
 //
 // Output
 //  - data/geoip.bin        compact range table (format below), loaded by lib/geoip.js
-//  - data/geoip-meta.json  source, month, licence, row counts
+//  - data/vpn-nets.bin     the same format: "VP" where servers are rented out, see vpn-networks.js
+//  - data/geoip-meta.json  sources, month, licences, SHA-256 of everything
 //  - lib/zones-data.js     { CC: [[zone, lat, lon], ...] } as an ES module (--zones)
 //
 // geoip.bin format (all integers big-endian):
@@ -18,10 +21,12 @@
 //   u32 n4, n4 x u32 range starts (sorted), n4 x u8 country index
 //   u32 n6, n6 x (u32 hi, u32 lo) = upper 64 bits of the range start, n6 x u8 country index
 // A range runs until the next start. Gaps between DB-IP ranges are stored as index 255.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rentsServers } from './vpn-networks.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NONE = 255;
@@ -151,37 +156,70 @@ export function parseZoneTab(text) {
   return zones;
 }
 
-function previousMonth(month) {
-  const [y, m] = month.split('-').map(Number);
-  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
+
+/** IP ranges of networks that rent out servers, in the same format as the countries: "VP" or nothing. */
+export function networksCsv(asnCsv, metadata) {
+  const yes = new Set(metadata.filter((x) => rentsServers(x.metadata || {})).map((x) => String(x.asn)));
+  const out = [];
+  for (const line of asnCsv.split('\n')) {
+    const [from, to, asn] = line.trim().split(',');
+    if (asn) out.push(`${from},${to},${yes.has(asn) ? 'VP' : 'ZZ'}`);
+  }
+  return out.join('\n');
 }
 
+/**
+ * The tables are committed, and so are the hashes of what they were made from: what is tested is
+ * what is released, and nothing is downloaded while a release is built. Run this by hand to update.
+ * --asn FILE and --networks FILE use files that are there already.
+ */
 async function main() {
-  const zonesOnly = process.argv.includes('--zones');
-  if (zonesOnly) {
+  if (process.argv.includes('--zones')) {
     await writeZones();
     return;
   }
-  let month = monthArg();
-  let gz;
-  try {
-    gz = await download(`https://download.db-ip.com/free/dbip-country-lite-${month}.csv.gz`);
-  } catch (e) {
-    // early in the month the new file may not be published yet
-    console.warn(`${month} not available (${e.message}), using the previous month`);
-    month = previousMonth(month);
-    gz = await download(`https://download.db-ip.com/free/dbip-country-lite-${month}.csv.gz`);
-  }
-  const tables = parseCsv(gunzipSync(gz).toString('utf8'));
-  const buf = encodeGeoDb(tables);
-  await mkdir(path.join(ROOT, 'data'), { recursive: true });
-  await writeFile(path.join(ROOT, 'data', 'geoip.bin'), buf);
-  const meta = {
-    source: 'DB-IP IP to Country Lite', url: 'https://db-ip.com/db/lite.php', license: 'CC BY 4.0',
-    month, countries: tables.countries.length, ipv4Ranges: tables.t4.length, ipv6Ranges: tables.t6.length, bytes: buf.length,
+  const given = (name) => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1]; };
+  const get = async (file, url) => (file ? readFile(file) : download(url));
+  const month = monthArg();
+  const sources = {
+    country: { name: 'DB-IP IP to Country Lite', license: 'CC BY 4.0', url: `https://download.db-ip.com/free/dbip-country-lite-${month}.csv.gz` },
+    asn: { name: 'DB-IP IP to ASN Lite', license: 'CC BY 4.0', url: `https://download.db-ip.com/free/dbip-asn-lite-${month}.csv.gz` },
+    networks: { name: 'ipverse as-metadata', license: 'CC0 1.0', url: `https://raw.githubusercontent.com/ipverse/as-metadata/${given('--commit') || 'master'}/as.json` },
   };
+  const raw = {};
+  for (const [k, s] of Object.entries(sources)) {
+    raw[k] = await get(given(`--${k}`), s.url);
+    s.sha256 = sha256(raw[k]);
+  }
+  const made = {
+    'geoip.bin': parseCsv(gunzipSync(raw.country).toString('utf8')),
+    'vpn-nets.bin': parseCsv(networksCsv(gunzipSync(raw.asn).toString('utf8'), JSON.parse(raw.networks.toString('utf8')))),
+  };
+  const files = {};
+  await mkdir(path.join(ROOT, 'data'), { recursive: true });
+  for (const [name, t] of Object.entries(made)) {
+    const buf = encodeGeoDb(t);
+    if (t.t4.length < 10_000) throw new Error(`${name}: only ${t.t4.length} ranges, something is wrong with the source`);
+    await writeFile(path.join(ROOT, 'data', name), buf);
+    files[name] = { sha256: sha256(buf), bytes: buf.length, ipv4Ranges: t.t4.length, ipv6Ranges: t.t6.length };
+  }
+  const meta = { month, files, sources };
   await writeFile(path.join(ROOT, 'data', 'geoip-meta.json'), JSON.stringify(meta, null, 2) + '\n');
   console.log(meta);
+}
+
+/** Are the committed tables the ones the hashes are about? Returns what's wrong, or ''. */
+export async function checkData() {
+  try {
+    const { files } = JSON.parse(await readFile(path.join(ROOT, 'data', 'geoip-meta.json'), 'utf8'));
+    for (const name of ['geoip.bin', 'vpn-nets.bin']) {
+      if (sha256(await readFile(path.join(ROOT, 'data', name))) !== files[name].sha256) return `data/${name} isn't the file its hash is about`;
+    }
+    return '';
+  } catch (e) {
+    return `data: ${e.message}`;
+  }
 }
 
 /** lib/zones-data.js is committed; refresh it with --zones when the tz database changes. */

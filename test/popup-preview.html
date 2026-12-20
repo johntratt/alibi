@@ -21,10 +21,11 @@
       persona: { label: q.get('engine') === 'alibi' ? 'Windows desktop · 8 cores · 8 GB · Radeon RX 6600 · TZ Europe/Amsterdam' : 'Brave handles hardware, GPU, screen, canvas & audio · TZ Europe/Amsterdam', timezone: 'Europe/Amsterdam', os: 'windows',
         gpu: q.get('engine') === 'alibi' ? { vendor: 'Google Inc. (AMD)', renderer: 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)' } : null,
         nav: { languages: null, hardwareConcurrency: q.get('engine') === 'alibi' ? 12 : null, deviceMemory: q.get('engine') === 'alibi' ? 16 : null } },
-      status: { mode: q.get('mode') || 'userScripts', errors: [], connection: q.get('drop') != null ? { state: 'home', dropped: true, block: true, spoof: true } : { state: 'vpn', spoof: true }, webrtc: { control: 'controlled_by_other_extensions', value: 'disable_non_proxied_udp' } },
+      status: { mode: q.get('mode') || 'userScripts', errors: [], connection: q.get('state') ? { state: q.get('state'), dropped: false, block: q.get('state') === 'unproven', spoof: true } : q.get('drop') != null ? { state: 'home', dropped: true, block: true, spoof: true } : { state: 'vpn', spoof: true }, webrtc: { control: 'controlled_by_other_extensions', value: 'disable_non_proxied_udp' } },
     };
     const merge = (a, b) => { const o = { ...a }; for (const k in b) o[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) ? merge(a[k] || {}, b[k]) : b[k]; return o; };
     window.chrome = {
+      extension: { isAllowedIncognitoAccess: async () => q.get('noprivate') == null },
       runtime: {
         getManifest: () => ({ version: '0.0.0' }),
         id: 'preview',

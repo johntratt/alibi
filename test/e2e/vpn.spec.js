@@ -1,6 +1,6 @@
 // What happens to real requests when the VPN drops, changes or can't be confirmed. The exit lookup
 // is answered here (the only thing faked), everything else is the browser's own behaviour.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -8,7 +8,8 @@ import { test, expect, ORIGIN, launch, enableUserScripts } from './fixtures.js';
 
 const PAGE = `${ORIGIN}/test/e2e/page.html`;
 const VPN = { ip: '185.94.192.217', loc: 'BG' };
-const VPN2 = { ip: '203.0.113.7', loc: 'US' };
+const VPN2 = { ip: '104.200.16.1', loc: 'US' };
+const HOTEL = { ip: '203.0.113.5', loc: 'DE' }; // neither home nor a network VPN servers stand in
 const HOME = { ip: '198.51.100.9', loc: 'GR' };
 const HOME6 = { ip: '2001:db8:1:2::9', loc: 'GR' };
 
@@ -19,8 +20,11 @@ const exit = (worker, four, six = null) => worker.evaluate((e) => {
   globalThis.fetch = async (url, o) => {
     if (!/cdn-cgi\/trace|ipify/.test(url)) return globalThis.realFetch(url, o);
     if (globalThis.exit.wait) await new Promise((r) => { setTimeout(r, globalThis.exit.wait); });
-    const x = String(url).includes('[') ? globalThis.exit.six : /ipify/.test(url) ? null : globalThis.exit.four;
+    const ipify = /ipify/.test(url);
+    const x = String(url).includes('[') ? globalThis.exit.six : ipify ? globalThis.exit.also : globalThis.exit.four;
     if (!x) throw new TypeError('Failed to fetch');
+    globalThis.asked = (globalThis.asked || 0) + 1;
+    if (ipify) return Response.json({ ip: x.ip });
     return new Response(`ip=${x.ip}\nloc=${x.loc}\n`);
   };
 }, { four, six });
@@ -30,6 +34,14 @@ async function onVpn(alibi, more = {}) {
   await alibi.call({ type: 'refreshGeo' });
   await expect.poll(async () => (await alibi.state()).status.connection).toMatchObject({ state: 'vpn', block: false });
 }
+const GREEN = [22, 163, 74, 255];
+const badge = (alibi) => alibi.worker.evaluate(async () => [...await chrome.action.getBadgeBackgroundColor({})]);
+const hero = async (context, id) => {
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${id}/popup.html`);
+  await expect(popup.locator('#hero-title')).not.toHaveText(/Starting|—/);
+  return { popup, title: await popup.locator('#hero-title').textContent(), green: await popup.evaluate(() => document.querySelector('#hero').classList.contains('ok')) };
+};
 const load = async (context, url = PAGE) => {
   const page = await context.newPage();
   return { page, error: await page.goto(url).then(() => null, (e) => e.message) };
@@ -161,12 +173,166 @@ test('live calls and event streams are closed when the VPN drops', async ({ alib
   await expect.poll(() => page.evaluate(() => [window.pc.signalingState, window.es.readyState])).toEqual(['closed', 2]);
 });
 
-test('without a saved home connection Alibi can\'t tell, says so, and blocks nothing', async ({ alibi, context }) => {
+test('before Alibi has ever recognised a VPN it says so, and blocks nothing', async ({ alibi, context }) => {
   await exit(alibi.worker, null);
   await alibi.set({ vpn: { type: 'system', provider: 'offline' } });
   await recheck(alibi);
   expect((await alibi.state()).status.connection).toMatchObject({ state: 'unguarded', block: false });
   expect((await load(context)).error).toBeNull();
+});
+
+test('a hotel\'s network isn\'t the VPN because it isn\'t home: not green, and sites wait', async ({ alibi, context, extensionId }) => {
+  await onVpn(alibi);
+  expect(await badge(alibi)).toEqual(GREEN);
+  // the browser doesn't let Alibi into private windows until the user allows it: the popup says so
+  expect(await alibi.worker.evaluate(() => chrome.extension.isAllowedIncognitoAccess())).toBe(false);
+  await expect((await hero(context, extensionId)).popup.locator('#private-open')).toBeVisible();
+  const { page } = await load(context);
+  await exit(alibi.worker, HOTEL);
+  await recheck(alibi);
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'unproven', block: true, dropped: false });
+  expect(await badge(alibi)).not.toEqual(GREEN);
+  expect(await reach(page)).toBe('blocked');
+  const h = await hero(context, extensionId);
+  expect([h.title, h.green]).toEqual(['No VPN recognised', false]);
+  await expect(h.popup.locator('#confirm-vpn')).toBeVisible();
+  // only warned: not blocked then, and still not green
+  await alibi.set({ connection: { onDrop: 'alert' } });
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'unproven', block: false });
+  expect((await hero(context, extensionId)).green).toBe(false);
+  expect(await badge(alibi)).not.toEqual(GREEN);
+});
+
+test('nothing to set up: green once Alibi recognises the VPN, and from then on a drop is blocked', async ({ alibi, context, extensionId }) => {
+  await exit(alibi.worker, { ip: '203.0.113.9', loc: 'GR' });
+  await alibi.set({ deferToBrave: false, vpn: { type: 'system', provider: 'offline' } });
+  await recheck(alibi);
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'unguarded', block: false });
+  expect(await badge(alibi)).not.toEqual(GREEN);
+  expect((await hero(context, extensionId)).green).toBe(false);
+  await exit(alibi.worker, VPN);
+  await recheck(alibi);
+  await expect.poll(async () => { const s = await alibi.state(); return [s.status.connection.state, s.settings.vpn.seen, s.status.keptAwake]; }).toEqual(['vpn', true, true]);
+  expect(await badge(alibi)).toEqual(GREEN);
+  const { page } = await load(context);
+  expect(await reach(page)).toBe('through');
+  await exit(alibi.worker, { ip: '203.0.113.9', loc: 'GR' });
+  await recheck(alibi);
+  // it was this browser's own connection before there was a VPN, so Alibi knows it as that
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'home', dropped: true, block: true });
+  expect(await reach(page)).toBe('blocked');
+});
+
+test('"This is my VPN": one click for a server Alibi doesn\'t know, and only for that network', async ({ alibi, context, extensionId }) => {
+  await onVpn(alibi);
+  await exit(alibi.worker, HOTEL);
+  await recheck(alibi);
+  const { popup } = await hero(context, extensionId);
+  await popup.locator('#confirm-vpn').click();
+  await expect(popup.locator('#hero-title')).toHaveText('Protected');
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'vpn', block: false });
+  await exit(alibi.worker, { ip: '203.0.114.5', loc: 'DE' });
+  await recheck(alibi);
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'unproven', block: true });
+  // the saved home connection can't be confirmed as the VPN
+  await exit(alibi.worker, HOME);
+  await recheck(alibi);
+  await expect(alibi.call({ type: 'confirmVpn' })).rejects.toThrow(/home connection/);
+  expect((await alibi.state()).status.connection.block).toBe(true);
+  // and "Forget" takes it back
+  await exit(alibi.worker, HOTEL);
+  await recheck(alibi);
+  expect((await alibi.state()).status.connection.state).toBe('vpn');
+  await alibi.call({ type: 'forgetVpns' });
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'unproven', block: true });
+});
+
+test('one address service alone can\'t open the sites again', async ({ alibi }) => {
+  await onVpn(alibi);
+  await exit(alibi.worker, HOME);
+  await recheck(alibi);
+  // one says VPN, the other still sees home
+  await alibi.worker.evaluate(([four, also]) => { globalThis.exit = { four, also }; }, [VPN, HOME]);
+  await recheck(alibi);
+  expect((await alibi.state()).status.connection.block).toBe(true);
+  expect((await alibi.state()).status.connection.state).not.toBe('vpn');
+  await alibi.worker.evaluate((four) => { globalThis.exit = { four, also: four }; }, VPN);
+  await recheck(alibi);
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'vpn', block: false });
+});
+
+test('a VPN app that drops without a sign: noticed and blocked within 20 seconds', async ({ alibi, context }) => {
+  test.setTimeout(90_000);
+  await onVpn(alibi);
+  const { page } = await load(context);
+  for (const to of [HOME, HOTEL]) {
+    await exit(alibi.worker, to); // nobody tells Alibi, and no request fails
+    const at = Date.now();
+    await expect.poll(() => reach(page), { timeout: 20_000, intervals: [100] }).toBe('blocked');
+    console.log(`noticed after ${Date.now() - at} ms`);
+    await exit(alibi.worker, VPN);
+    await recheck(alibi);
+    await expect.poll(() => reach(page)).toBe('through');
+  }
+  await exit(alibi.worker, VPN2); // another server of the VPN: sites go on
+  await expect.poll(async () => (await alibi.state()).geo.ip, { timeout: 25_000 }).toBe(VPN2.ip);
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'vpn', block: false });
+});
+
+test('a VPN extension whose script falls back to a direct connection: noticed and blocked when its server goes', async () => {
+  test.setTimeout(90_000);
+  const [profile, other] = [mkdtempSync(path.join(tmpdir(), 'alibi-')), mkdtempSync(path.join(tmpdir(), 'alibi-pac-'))];
+  // a site that notes who asks, and a proxy in front of it
+  const seen = { proxy: 0, direct: 0 };
+  const site = http.createServer((req, res) => {
+    if (req.url.startsWith('/ask')) seen[req.headers['x-through-proxy'] ? 'proxy' : 'direct']++;
+    res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' });
+    res.end('<!DOCTYPE html><title>site</title>');
+  });
+  await new Promise((r) => { site.listen(0, '127.0.0.1', r); });
+  const sitePort = site.address().port;
+  const proxy = http.createServer((req, res) => {
+    const u = new URL(req.url);
+    http.get({ host: '127.0.0.1', port: sitePort, path: u.pathname + u.search, headers: { 'x-through-proxy': '1' } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }).on('error', () => res.destroy());
+  });
+  await new Promise((r) => { proxy.listen(0, '127.0.0.1', r); });
+  writeFileSync(path.join(other, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'pac', version: '1', permissions: ['proxy'], background: { service_worker: 'b.js' } }));
+  const pac = `function FindProxyForURL(url, host) { return /\\.test$/.test(host) ? "PROXY 127.0.0.1:${proxy.address().port}; DIRECT" : "DIRECT"; }`;
+  writeFileSync(path.join(other, 'b.js'), `chrome.proxy.settings.set({ scope: 'regular', value: { mode: 'pac_script', pacScript: { data: ${JSON.stringify(pac)} } } });`);
+  const repo = path.resolve(import.meta.dirname, '..', '..');
+  const context = await launch(profile, ['--host-resolver-rules=MAP *.test 127.0.0.1'], [], `${repo},${other}`);
+  try {
+    const isAlibi = (w) => w.evaluate(() => chrome.runtime.getManifest().name !== 'pac');
+    await expect.poll(() => context.serviceWorkers().length).toBeGreaterThan(1);
+    let sw = null;
+    for (const w of context.serviceWorkers()) if (await isAlibi(w)) sw = w;
+    await enableUserScripts(context, sw.url().split('/')[2]);
+    const call = (m) => sw.evaluate((x) => globalThis.alibi.handle(x), m);
+    await exit(sw, VPN);
+    await call({ type: 'saveSettings', patch: { deferToBrave: false, home: { ip: HOME.ip, countryCode: 'GR' }, vpn: { type: 'extension', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } } });
+    await call({ type: 'refreshGeo' });
+    await expect.poll(async () => { const s = await call({ type: 'getState' }); return [s.status.connection.state, s.status.connection.block, s.geo.direct]; }, { timeout: 15_000 }).toEqual(['vpn', false, true]);
+    const page = await context.newPage();
+    await page.goto(`http://shop.test:${sitePort}/`);
+    const ask = () => page.evaluate(() => fetch(`/ask?${Math.random()}`).then(() => 'through', () => 'blocked'));
+    expect(await ask()).toBe('through');
+    expect(seen).toEqual({ proxy: 1, direct: 0 });
+    // the server goes. The setting stays as it was, and the browser quietly goes around it
+    proxy.closeAllConnections();
+    await new Promise((r) => { proxy.close(r); });
+    await exit(sw, HOME);
+    const at = Date.now();
+    await expect.poll(ask, { timeout: 20_000, intervals: [200] }).toBe('blocked');
+    console.log(`blocked after ${Date.now() - at} ms; ${seen.direct} requests went out directly before that`);
+    const { direct } = seen;
+    for (let i = 0; i < 5; i++) expect(await ask()).toBe('blocked');
+    expect(seen.direct).toBe(direct);
+  } finally {
+    await context.close();
+    site.close();
+    proxy.close();
+    for (const d of [profile, other]) rmSync(d, { recursive: true, force: true, maxRetries: 5 });
+  }
 });
 
 test('browser start: pages wait until Alibi confirmed the VPN', async () => {
@@ -674,11 +840,46 @@ test('popup: no green "Protected" while the VPN isn\'t confirmed, also when noth
   await recheck(alibi);
   expect((await alibi.state()).status.connection).toMatchObject({ state: 'stale', block: false });
   expect(await hero()).toEqual(['VPN not confirmed', false]);
-  await exit(alibi.worker, VPN);
-  await alibi.set({ home: { ip: '', ip2: '', countryCode: '' } });
+  await exit(alibi.worker, HOTEL);
+  await alibi.set({ home: { ip: '', ip2: '', countryCode: '' }, vpn: { seen: false } });
   await recheck(alibi);
   expect((await alibi.state()).status.connection.state).toBe('unguarded');
-  expect(await hero()).toEqual(['VPN not watched', false]);
+  expect(await hero()).toEqual(['No VPN recognised', false]);
+});
+
+test('popup: timezone and location are only green while the VPN is confirmed', async ({ alibi, context, extensionId }) => {
+  await onVpn(alibi, { onDrop: 'alert' });
+  const popup = await context.newPage();
+  const facts = async () => {
+    await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+    await expect(popup.locator('#hero-title')).not.toHaveText(/Starting|…/);
+    return popup.evaluate(() => {
+      const tone = (id) => ['ok', 'warn'].find((c) => document.querySelector(id).classList.contains(c)) || 'none';
+      return { tz: tone('#fact-tz'), tzText: document.querySelector('#fact-tz').textContent, geo: tone('#fact-geo'), geoText: document.querySelector('#fact-geo').textContent };
+    });
+  };
+  expect(await facts()).toMatchObject({ tz: 'ok', geo: 'ok', geoText: 'Near VPN exit' });
+
+  await exit(alibi.worker, null);
+  await recheck(alibi);
+  expect((await alibi.state()).status.connection.state).toBe('stale');
+  expect(await facts()).toMatchObject({ tz: 'warn', geo: 'warn', geoText: 'Near last exit' });
+
+  await exit(alibi.worker, HOME);
+  await recheck(alibi);
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'home', dropped: true, spoof: true });
+  const dropped = await facts();
+  expect(dropped).toMatchObject({ geo: 'warn', geoText: 'Near your home' });
+  expect(dropped.tz).not.toBe('ok');
+  expect(dropped.tzText).not.toMatch(/Matches/);
+
+  await alibi.set({ connection: { onDrop: 'pause' } }); // Alibi is off then: sites get the real values
+  expect((await alibi.state()).status.connection).toMatchObject({ dropped: true, spoof: false });
+  expect(await facts()).toMatchObject({ tz: 'none', tzText: expect.stringContaining('(real)'), geo: 'none', geoText: 'Real' });
+
+  await exit(alibi.worker, VPN);
+  await recheck(alibi);
+  expect(await facts()).toMatchObject({ tz: 'ok', geo: 'ok', geoText: 'Near VPN exit' });
 });
 
 /**
@@ -722,7 +923,7 @@ test('a rebuild that read the exit before a new answer came in can\'t take the n
   expect(await ruleIds(alibi.worker)).toEqual([3001]);
 });
 
-for (const [what, four, six] of [['the same exit', VPN, null], ['another exit', VPN2, null], ['the same exit, now with IPv6', VPN, { ip: '2001:db8:ffff::7', loc: 'BG' }]]) {
+for (const [what, four, six] of [['the same exit', VPN, null], ['another exit', VPN2, null], ['the same exit, now with IPv6', VPN, { ip: '2a03:b0c0::7', loc: 'BG' }]]) {
   test(`a confirmation that comes in during a rebuild still lifts the block afterwards (${what})`, async ({ alibi }) => {
     await onVpn(alibi);
     await exit(alibi.worker, four, six);
@@ -792,6 +993,8 @@ test('a page that comes back from the back/forward cache wakes the background to
     await ext.goto(`chrome-extension://${extensionId}/backup.html`);
     await ext.evaluate((h) => chrome.runtime.sendMessage({ type: 'saveSettings', patch: { home: { ip: h, countryCode: 'NZ' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } } }), HOME.ip);
     await expect.poll(() => ext.evaluate(() => chrome.storage.session.get('guarded').then((r) => r.guarded))).toBe(true);
+    await exit(sw, VPN);
+    await sw.evaluate(() => globalThis.alibi.handle({ type: 'refreshGeo' }));
     const page = await context.newPage();
     await expect.poll(() => page.goto(`${at}/one`).then(() => true, () => false), { timeout: 20_000 }).toBe(true);
     await page.evaluate(() => { window.before = true; });

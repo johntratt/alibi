@@ -78,6 +78,7 @@
       if (out !== undefined) return out;
       // No core of its own: an empty frame, or one the page above patched first.
       if (!owner) return null;
+      if (question === 'config') return owner.ask(question); // for a frame inside this one
       if (question === 'state') {
         const by = self.frameElement && alibiOf(self.parent);
         return by && by.covers(self.frameElement) ? { ok: true, by: 'parent' } : owner.ask('state') ? { ok: false } : null;
@@ -102,6 +103,9 @@
     give('kin', kin);
     if (owner) give('owner', owner.kin);
     if (inPrivate) line.dispatchEvent(new Event('private'));
+    // what has to be hidden from the first script on (the files in veil/)
+    if (Object.hasOwn(self, 'alibiVeilDevice')) line.dispatchEvent(new Event('device'));
+    if (Object.hasOwn(self, 'alibiVeilClock')) line.dispatchEvent(new Event('clock'));
   };
   const watcher = new MutationObserver(() => close()); // the page's first script is next
   const close = () => {
@@ -118,7 +122,18 @@
   const message = (type) => chrome.runtime.sendMessage({ type }).then((r) => (r && r.result) || null, () => null);
   // The page's security policy, from its response headers: some forbid the way workers are wrapped.
   message('csp').then((list) => { if (list && list.length) alibi.ask('csp', list.join('\n')); });
-  // User scripts can't reach sandboxed, data: and srcdoc frames. The core there starts without a
-  // config; the background works out this site's values and nothing else comes near the frame.
-  if (opaque || !web) message('frameConfig').then((cfg) => { if (cfg) raw('config', cfg); });
+  // User scripts can't reach sandboxed, data:, blob: and srcdoc frames. The core there asks for its
+  // config. A frame of the same site gets the page's, at once. For the others the background works out
+  // this site's values, and nothing else comes near the frame; until then the core uses stand-ins.
+  if (!opaque && web) return;
+  const fromAfar = () => chrome.runtime.sendMessage({ type: 'frameConfig' }).then((r) => { if (r && r.ok) raw('config', r.result); }, () => {});
+  if (opaque) fromAfar();
+  else {
+    line.addEventListener('want', () => {
+      let cfg = null;
+      try { cfg = owner && owner.ask('config'); } catch { /* gone */ }
+      if (cfg) raw('config', cfg);
+      else fromAfar();
+    }, { once: true });
+  }
 })();

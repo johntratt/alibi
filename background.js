@@ -17,11 +17,11 @@ import { auditProbe, scoreAudit, auditContext, effectiveAcceptLanguage, summariz
 import { siteOf, hostOf } from './lib/site.js';
 import { askFrames, pageStart, tabProtection } from './lib/ask.js';
 import { configFor, pageScript } from './lib/sitecfg.js';
-import { connectionState, isGuarded, DOUBT_ERRORS, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS } from './lib/connection.js';
+import { connectionState, isGuarded, isVpn, isHome, networkOf, proxyProof, fallsBack, proofOf, DOUBT_ERRORS, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS, WATCH_EXIT_MS } from './lib/connection.js';
 import { mergeCounters, classifyTracking } from './lib/tracking.js';
 import { setRule } from './lib/siterules.js';
 import { addedFonts, fontConfig } from './lib/fonts.js';
-import { echoIp, echoOtherFamily, loadGeoDb, locateOffline } from './lib/geo.js';
+import { echoIp, echoOtherFamily, secondOpinion, isServerNetwork, loadGeoDb, locateOffline } from './lib/geo.js';
 import { buildHeaderRules, applyHeaderRules } from './lib/headers.js';
 
 // ---------------- timeline of the background, for the network lab ----------------
@@ -92,6 +92,8 @@ export const DEFAULT_SETTINGS = {
     provider: 'offline', // or 'manual': the user picks the country, no lookups at all
     manualCountry: '', // ISO code for provider 'manual'
     onlineFallback: false, // offline mode: ask ipwho.is when the table can't pin the timezone
+    seen: false, // Alibi has recognised a VPN here: from then on it expects one
+    known: [], // networks the user said are their VPN, for servers Alibi can't recognise (networkOf)
     zoneChoice: {}, // { CC: 'Area/City' } the user's pick for countries with several timezones
   },
   webrtc: { policy: 'auto', jsMode: 'filter' }, // policy: 'auto' | 'leave'; jsMode: 'filter' | 'relay' | 'off'
@@ -103,7 +105,7 @@ export const DEFAULT_SETTINGS = {
   // Run the consistency check on every page that finishes loading and show the result on the
   // toolbar icon: 'off' | 'problems' (badge only when something doesn't match) | 'always'
   autoCheck: { mode: 'off' },
-  // Saved with the VPN off (Preferences → Safety). Lets Alibi tell VPN from home.
+  // Optional, saved with the VPN off (Preferences → Safety). Alibi recognises a VPN without it.
   home: { ip: '', ip2: '', countryCode: '', savedAt: 0 }, // ip2: the other address family
   connection: {
     homeMatch: 'country', // 'country' | 'ip' (use ip if your VPN server is in your home country)
@@ -309,8 +311,9 @@ async function putScripts(api, get, update, scripts) {
   // Only what really changed: after an update the browser loads the file again, and a page opened
   // in that moment gets it late.
   const same = (a, b) => Object.keys(b).every((k) => JSON.stringify(a[k] ?? []) === JSON.stringify(b[k]));
-  const changed = scripts.filter((s) => known.has(s.id) && !same(known.get(s.id), s));
-  if (changed.length) await api[update](changed);
+  // All of them then, in order: one updated by itself would run behind the others from then on.
+  const old = scripts.filter((s) => known.has(s.id));
+  if (old.some((s) => !same(known.get(s.id), s))) await api[update](old);
   if (fresh.length) await api[get === 'getScripts' ? 'register' : 'registerContentScripts'](fresh);
 }
 const putUserScripts = (scripts) => putScripts(chrome.userScripts, 'getScripts', 'update', scripts);
@@ -333,9 +336,13 @@ async function registerInjection(cfg, settings) {
   };
 
   // Registered first, because scripts run in that order: the core asks the bridge for its line.
-  // The second one is for frames user scripts can't reach (sandboxed, data:, srcdoc).
+  // The second one is for frames user scripts can't reach (sandboxed, data:, blob:, srcdoc).
+  // Those can't be given any values in time, only which files run: that tells them what to hide.
+  const veils = [];
+  if (cfg.modules.navigator && cfg.modules.canvas && cfg.modules.webgl) veils.push('veil/device.js');
+  if (cfg.modules.timezone) veils.push('veil/clock.js');
   await putContentScripts([
-    { ...common, id: BRIDGE_ID, js: ['bridge.js', 'tie.js'], world: 'ISOLATED' },
+    { ...common, id: BRIDGE_ID, js: [...veils, 'bridge.js', 'tie.js'], world: 'ISOLATED' },
     { ...common, id: SCRIPT_ID, js: ['inject.js'], world: 'MAIN' },
   ]);
   await putUserScripts([{
@@ -476,6 +483,7 @@ async function rebuildNow(reason) {
     await applyNoGuessing(false).catch(() => {});
     await holdPages(false).catch(() => {});
     stayAwake(false);
+    watchExit(false);
     tiePages(false);
     guardedNow = false;
     await chrome.storage.session.set({ guarded: false });
@@ -500,6 +508,8 @@ async function rebuildNow(reason) {
   if (before && before.connection) await chrome.storage.local.set({ status: { ...before, connection: conn } });
   await holdPages(conn.block).catch((e) => status.errors.push(`hold: ${e.message}`));
   guardedNow = isGuarded(settings);
+  // a VPN extension with a fixed server can't drop without changing the setting; all others can
+  watchExit(guardedNow && !!geo && (settings.vpn.type === 'system' || geo.proof !== 'proxy' || !!geo.direct));
   // for a background that the browser stopped anyway: the first thing it reads after waking
   if ((await chrome.storage.session.get('guarded')).guarded !== guardedNow) await chrome.storage.session.set({ guarded: guardedNow });
   tiePages(guardedNow, settings.excludedSites);
@@ -575,7 +585,7 @@ async function updateBadge(settings, geo, status) {
     text = 'DROP';
     color = '#ef4444';
   } else if (conn.block) {
-    text = conn.state === 'stale' ? 'VPN?' : '…';
+    text = ['stale', 'unproven'].includes(conn.state) ? 'VPN?' : '…';
     color = '#f59e0b';
   } else if (conn.state === 'home' && !conn.spoof) {
     text = 'home';
@@ -588,7 +598,7 @@ async function updateBadge(settings, geo, status) {
     color = '#ef4444';
   } else if (settings.vpn.type !== 'none' && geo && geo.countryCode) {
     text = geo.countryCode;
-    color = ['vpn', 'home'].includes(conn.state) && !geo.stale ? '#16a34a' : '#f59e0b'; // green only for an exit that was checked
+    color = conn.state === 'vpn' && !conn.leak && !geo.stale ? '#16a34a' : '#f59e0b'; // green only for a VPN Alibi recognised
   }
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color });
@@ -681,7 +691,7 @@ async function closeConnections() {
 // A confirmation names the exit it's about. A rebuild reads the exit first and the confirmation a moment
 // later: with a plain yes, an answer saved in between ("you're at home") passed for a yes to the exit
 // before it, and the block was lifted for about 30 ms.
-const exitKey = (geo) => JSON.stringify([geo.ip, geo.countryCode, !!geo.stale, geo.other && geo.other.ip].map((x) => x ?? null));
+const exitKey = (geo) => JSON.stringify([geo.ip, geo.countryCode, !!geo.stale, geo.other && geo.other.ip, geo.proof, geo.other && geo.other.proof].map((x) => x ?? null));
 /** Save what a check found, as confirmed. Both at once: a doubt that comes later is also written later, and wins. */
 const saveExit = (geo, more = {}) => Promise.all([
   chrome.storage.local.set({ geo }),
@@ -853,6 +863,52 @@ async function resyncTabs(settings) {
 }
 
 // ---------------- VPN exit discovery ----------------
+const proxyNow = () => new Promise((done) => {
+  if (!chrome.proxy || !chrome.proxy.settings) done(null);
+  else chrome.proxy.settings.get({}, (d) => done(chrome.runtime.lastError ? null : d));
+});
+/**
+ * Look for signs of a VPN in what an exit check found, and note them in it (see isVpn). The address
+ * this browser has without any is remembered (`bare`), to know it again behind a proxy that isn't used.
+ */
+async function findProof(exit, proxy) {
+  const bare = (await getLocal('bare')) || [];
+  const seen = { network: await isServerNetwork(exit.ip), warp: !!exit.warp, proxy, bare: bare.includes(networkOf(exit.ip)), bareKnown: bare.length > 0 };
+  return { ...exit, proof: proofOf(seen), bare: seen.bare };
+}
+async function rememberBare(geo, settings) {
+  const nets = [geo, geo.other].filter((x) => x && x.ip && !isVpn(x, settings)).map((x) => networkOf(x.ip));
+  const bare = (await getLocal('bare')) || [];
+  const next = [...new Set([...nets, ...bare])].slice(0, 6);
+  if (JSON.stringify(next) !== JSON.stringify(bare)) await chrome.storage.local.set({ bare: next });
+}
+
+/** While guarding a VPN that can drop without a sign: ask for the address every few seconds. */
+let exitWatch = null;
+function watchExit(on) {
+  if (on && !exitWatch) exitWatch = setInterval(() => glance().catch((e) => console.warn('exit watch', e)), WATCH_EXIT_MS);
+  if (!on && exitWatch) exitWatch = clearInterval(exitWatch) || null;
+}
+/** One small request. Only when it says something else than before, the full check follows. */
+async function glance() {
+  const [settings, geo] = [await getSettings(), await getLocal('geo')];
+  if (!isGuarded(settings) || !geo || (await currentConnection(settings, geo)).state !== 'vpn') return; // the other timers look
+  const started = doubts;
+  const seq = ++lookups;
+  const now = await echoIp(5000).catch(() => null);
+  if (outdated(seq, started)) return;
+  if (!now) { await refreshGeo(); return; } // looks twice, then says it can't tell
+  newestAnswered = seq;
+  if ([geo.ip, geo.other && geo.other.ip].includes(now.ip)) {
+    if (Date.now() - geo.checkedAt > 60_000) await chrome.storage.local.set({ geo: { ...geo, checkedAt: Date.now() } });
+    return;
+  }
+  // another server of the VPN, or the VPN is gone: only the second may not wait
+  const found = await findProof({ ip: now.ip, warp: now.warp }, proxyProof(await proxyNow()));
+  if (isVpn(found, settings) && !isHome(found, settings.home, 'ip')) await refreshGeo();
+  else doubtNow('another address');
+}
+
 async function refreshGeo({ force = false } = {}) {
   const settings = await getSettings();
   if (!force && (!settings.enabled || settings.vpn.type === 'none')) return { changed: false, geo: await getLocal('geo') };
@@ -874,12 +930,26 @@ async function refreshGeo({ force = false } = {}) {
   try {
     const guarded = isGuarded(settings);
     // one failed request must not cut the user off: try once more before calling it stale
-    const geo = await look().catch(async (e) => {
+    // Sites wait, and this answer may let them through: ask a second company too.
+    const waiting = guarded && (await currentConnection(settings, prev)).block;
+    const second = waiting && settings.vpn.provider !== 'manual' ? secondOpinion() : null;
+    let geo = await look().catch(async (e) => {
       if (!guarded) throw e;
       await new Promise((r) => { setTimeout(r, 1500); });
       return look();
     });
-    if (guarded && geo.provider !== 'manual') geo.other = await echoOtherFamily(geo.ip);
+    if (geo.provider !== 'manual') {
+      const proxy = await proxyNow();
+      const proxied = proxyProof(proxy);
+      const [other, also] = await Promise.all([guarded || !settings.vpn.seen ? echoOtherFamily(geo.ip) : null, geo.via === 'ipify' ? null : second]);
+      geo = await findProof(geo, proxied);
+      geo.other = other && await findProof(other, proxied);
+      geo.direct = fallsBack(proxy); // the proxy script may let requests past the VPN
+      if (also && connectionState(settings, geo).state === 'vpn' && connectionState(settings, await findProof(also, proxied)).state !== 'vpn') {
+        throw new Error('two services see different addresses, and one is no VPN');
+      }
+      if (!proxied && !outdated(seq, started) && connectionState(settings, geo).state === 'unguarded') await rememberBare(geo, settings);
+    }
     if (outdated(seq, started)) {
       mark('exit lookup answered too late: ignored');
       return { changed: false, geo: await getLocal('geo'), outdated: true };
@@ -887,6 +957,12 @@ async function refreshGeo({ force = false } = {}) {
     newestAnswered = seq;
     mark('exit lookup answered');
     await saveExit(geo); // right after the check above
+    // From the first VPN Alibi recognised on, it expects one. Nobody has to set that up.
+    if (!settings.vpn.seen && connectionState(settings, geo).state === 'vpn') {
+      await updateSettings((s) => ({ ...s, vpn: { ...s.vpn, seen: true } }));
+      mark('a VPN recognised for the first time');
+      await rebuild('VPN recognised');
+    }
     await chrome.alarms.clear(RETRY_ALARM);
     const changed =
       !prev || prev.ip !== geo.ip || prev.timezone !== geo.timezone || prev.countryCode !== geo.countryCode || prev.stale;
@@ -934,7 +1010,9 @@ async function newSiteIdentity(site) {
   await updateSettings((s) => ({ ...s, siteSalts: { ...(s.siteSalts || {}), [site]: randomHex(8) } }));
   const tabs = (await chrome.tabs.query({})).filter((t) => siteOf(hostOf(t.url || '')) === site);
   const origins = new Set();
-  for (const scheme of ['https', 'http']) for (const h of [site, 'www.' + site]) origins.add(`${scheme}://${h}`);
+  // storage has no "whole site" like cookies do: the site's other addresses are known by their cookies
+  const hosts = chrome.cookies ? (await chrome.cookies.getAll({ domain: site })).map((c) => c.domain.replace(/^\./, '')) : [];
+  for (const scheme of ['https', 'http']) for (const h of new Set([site, 'www.' + site, ...hosts])) origins.add(`${scheme}://${h}`);
   for (const t of tabs) {
     try { origins.add(new URL(t.url).origin); } catch { /* skip */ }
   }
@@ -1036,10 +1114,12 @@ const saveUpdate = () => chrome.storage.session.set({ update }).catch((e) => con
 /**
  * Install a waiting update, if this is a safe moment: nothing to guard, or the VPN confirmed.
  *
- * While guarding, the block has to be in before the browser replaces Alibi. Session rules outlive
- * that, so the new version starts blocked; without it the allow-rule of the confirmed VPN would
- * outrank the start-up guard until the new version's first rebuild (69-90 ms after the reload began,
- * measured), and a VPN dropping right then would not be blocked.
+ * What keeps the new version blocked is the start-up guard (3002): dynamic rules and the registered
+ * scripts stay when a version is replaced. Session rules and session storage don't have to: the
+ * browser clears them when it installs a new version, and with them the "VPN confirmed". Where it
+ * keeps them (the same version loaded again), the allow-rule of the confirmed VPN would outrank the
+ * guard until the first rebuild (69-90 ms after the reload began, measured). So while guarding, that
+ * rule goes and the block goes in first: then both ways start blocked.
  *
  * If the block can't be set, or isn't there when read back, Alibi does NOT reload. It keeps running,
  * puts its rules back as the connection needs them (directly, not through a rebuild, so a failure
@@ -1164,9 +1244,9 @@ chrome.runtime.onStartup.addListener(async () => {
   const early = () => catchEarlyPages().catch((e) => console.warn('early pages', e));
   if (isGuarded(s)) early(); // the block from last time already holds: don't wait for anything
   if (s.seed.rotate === 'startup') await updateSettings(freshIdentity);
-  await detectReal();
-  await rebuild('startup'); // right away: private windows must not start as who they were last time
+  await rebuild('startup'); // first of all: private windows must not start as who they were last time
   if (!isGuarded(s)) early();
+  await detectReal();
   await scheduleAlarm();
   await refreshGeo();
   await rebuild('startup, VPN checked');
@@ -1550,8 +1630,29 @@ async function handle(msg) {
       return home;
     }
     case 'allowWithoutVpn': {
+      const [s, geo] = [await getSettings(), await getLocal('geo')];
+      if (geo && !geo.stale && geo.ip && !proxyProof(await proxyNow())) await rememberBare(geo, s); // they say this isn't the VPN
       await chrome.storage.session.set({ dropOverride: true });
       return rebuild('continue without VPN');
+    }
+    case 'confirmVpn': {
+      // "This is my VPN", for a server Alibi can't recognise by itself. Only for what it sees right now.
+      const [{ geo, error }, also] = await Promise.all([refreshGeo({ force: true }), secondOpinion()]);
+      if (!geo || error || geo.stale || !geo.ip) throw new Error('Alibi can’t see your connection right now. Try again in a moment.');
+      const s = await getSettings();
+      const exits = [geo, geo.other, also].filter(Boolean);
+      if (exits.some((x) => isHome(x, s.home, 'ip'))) throw new Error('This is the home connection you saved.');
+      if (geo.other && !!geo.proof !== !!geo.other.proof) throw new Error('Only part of your traffic goes through the VPN.');
+      const nets = exits.filter((x) => !x.proof).map((x) => networkOf(x.ip));
+      await chrome.storage.local.set({ bare: ((await getLocal('bare')) || []).filter((n) => !nets.includes(n)) });
+      await updateSettings((cur) => ({ ...cur, vpn: { ...cur.vpn, seen: true, known: [...new Set([...nets, ...cur.vpn.known])].slice(0, 50) } }));
+      await chrome.storage.session.remove('dropOverride');
+      await refreshGeo({ force: true });
+      return rebuild('VPN confirmed by you');
+    }
+    case 'forgetVpns': {
+      await updateSettings((cur) => ({ ...cur, vpn: { ...cur.vpn, known: [] } }));
+      return rebuild('confirmed VPNs forgotten');
     }
     case 'tabStale':
       return isStale(msg.tabId).catch(() => false);

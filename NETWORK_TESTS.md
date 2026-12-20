@@ -66,6 +66,9 @@ rule. The name goes to your DNS server. No connection follows. An extension can'
 
 ## What was already running
 
+"Download" here is a response a page is still reading (`fetch`). Files the browser's own download manager
+is already fetching aren't covered, see the [threat model](THREAT_MODEL.md).
+
 Calls, downloads and workers started with the VPN up, used again while the VPN is being checked and after it
 dropped. The two ends of the test call never reach each other on this computer ("not connected").
 What counts is whether their packets reach the STUN server.

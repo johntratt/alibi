@@ -1,0 +1,37 @@
+{
+  "month": "2026-12",
+  "files": {
+    "geoip.bin": {
+      "sha256": "a8b055e5c65fb0d37b3fe654e7fabe477a12c900f8ee8aabd9e917b16b918548",
+      "bytes": 4931800,
+      "ipv4Ranges": 366769,
+      "ipv6Ranges": 344160
+    },
+    "vpn-nets.bin": {
+      "sha256": "4865b4f24ff855c9ee56fe73b2a5bf94009cc002d236e9fa769f5e85bdf24978",
+      "bytes": 470484,
+      "ipv4Ranges": 69824,
+      "ipv6Ranges": 13483
+    }
+  },
+  "sources": {
+    "country": {
+      "name": "DB-IP IP to Country Lite",
+      "license": "CC BY 4.0",
+      "url": "https://download.db-ip.com/free/dbip-country-lite-2026-12.csv.gz",
+      "sha256": "903c1c7f052b5a42683c5b81190b4017a1f6356de6950fe7ef6218960684792d"
+    },
+    "asn": {
+      "name": "DB-IP IP to ASN Lite",
+      "license": "CC BY 4.0",
+      "url": "https://download.db-ip.com/free/dbip-asn-lite-2026-12.csv.gz",
+      "sha256": "a376057e9bccfdce28dc9e64e9912a5a12d0bc56ef1989eddcbcb9056b940be1"
+    },
+    "networks": {
+      "name": "ipverse as-metadata",
+      "license": "CC0 1.0",
+      "url": "https://raw.githubusercontent.com/ipverse/as-metadata/bc1e640ece45eeced63d735af05d896a1759b5bf/as.json",
+      "sha256": "295234a3e385df8ef4c38dc41a991d48c9ff72bf04224a913584c2c07b87c2b0"
+    }
+  }
+}

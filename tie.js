@@ -22,7 +22,12 @@
     } catch {
       return; // this version of Alibi was replaced: the new one ties the page itself
     }
-    line.onMessage.addListener((m) => { guarding = m === true; });
+    line.onMessage.addListener((m) => {
+      guarding = m === true;
+      if (guarding || port !== line) return;
+      port = null;
+      line.disconnect(); // nothing to hold it for. The background comes back when it starts guarding (tiePages)
+    });
     line.onDisconnect.addListener(() => {
       void chrome.runtime?.lastError;
       if (port !== line) return; // an old line

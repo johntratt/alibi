@@ -65,7 +65,8 @@ test('a site that forbids Alibi\'s workers: they run, and Alibi says "Partly pro
 test('VPN drop: a page without Alibi can\'t be told to stop its calls, so it is taken away', async ({ alibi, context }) => {
   await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' }, excludedSites: ['localhost'] });
   const geo = (ip, countryCode) => alibi.worker.evaluate(async (g) => {
-    globalThis.fetch = async () => new Response(`ip=${g.ip}\nloc=${g.countryCode}\n`);
+    globalThis.realFetch = globalThis.realFetch || globalThis.fetch;
+    globalThis.fetch = async (u, o) => (String(u).startsWith('chrome-extension:') ? globalThis.realFetch(u, o) : new Response(`ip=${g.ip}\nloc=${g.countryCode}\n`));
     await globalThis.alibi.refreshGeo({ force: true });
   }, { ip, countryCode });
   await geo('185.94.192.217', 'BG');
@@ -94,7 +95,9 @@ test('an exit check that answers late can\'t undo a newer one', async ({ alibi }
   // the older check still saw the VPN, slowly; the newer one sees home: the VPN dropped in between
   const answers = await alibi.worker.evaluate(async () => {
     let slow = true;
-    globalThis.fetch = async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async (u, o) => {
+      if (String(u).startsWith('chrome-extension:')) return real(u, o);
       if (slow) { await new Promise((r) => { setTimeout(r, 1500); }); return new Response('ip=185.94.192.217\nloc=BG\n'); }
       return new Response('ip=198.51.100.9\nloc=GR\n');
     };
@@ -193,14 +196,16 @@ test('icon: shows that something failed, and above all that blocking failed', as
   await alibi.worker.evaluate(() => { chrome.declarativeNetRequest.updateDynamicRules = globalThis.real; });
   await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } });
   await alibi.worker.evaluate(async () => { // the VPN first, or the block is in already
-    globalThis.fetch = async () => new Response('ip=185.94.192.217\nloc=BG\n');
+    globalThis.realFetch = globalThis.realFetch || globalThis.fetch;
+    globalThis.fetch = async (u, o) => (String(u).startsWith('chrome-extension:') ? globalThis.realFetch(u, o) : new Response('ip=185.94.192.217\nloc=BG\n'));
     await globalThis.alibi.refreshGeo({ force: true });
   });
   expect((await alibi.state()).status.connection).toMatchObject({ state: 'vpn', block: false });
   expect(await icon()).toBe('BG');
   await alibi.worker.evaluate(async () => {
     chrome.declarativeNetRequest.updateSessionRules = async () => { throw new Error('refused'); };
-    globalThis.fetch = async () => new Response('ip=198.51.100.9\nloc=GR\n');
+    globalThis.realFetch = globalThis.realFetch || globalThis.fetch;
+    globalThis.fetch = async (u, o) => (String(u).startsWith('chrome-extension:') ? globalThis.realFetch(u, o) : new Response('ip=198.51.100.9\nloc=GR\n'));
     await globalThis.alibi.refreshGeo({ force: true });
   });
   const { status } = await alibi.state();

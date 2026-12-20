@@ -10,6 +10,7 @@ depending on what testing turns up.
 | 1.4.x | Dec 2026 (out) | Site checks, VPN-drop protection, site rules, font hiding, automated browser tests, instant VPN server switching |
 | 1.5.0 | Dec 2026 (out) | First-run setup, private windows, all kinds of workers, more consistency checks |
 | 2.0.0 | Dec 2026 (out) | Major security update: private link to pages, faster and wider blocking when the VPN drops, honest status, threat model and network tests |
+| 2.1.0 | Dec 2026 (out) | Recognises the VPN by itself, notices a dropped VPN app in seconds, no moment without cover in frames, findings of a security audit |
 | Next | 2027 | Firefox version |
 | Later | 2027 | Edge / Firefox listings, translations |
 

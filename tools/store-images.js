@@ -22,6 +22,7 @@ export const SHOTS = [
   { shot: '2', file: 'screenshot-2.png', width: 1280, height: 800 },
   { shot: '3', file: 'screenshot-3.png', width: 1280, height: 800 },
   { shot: '4', file: 'screenshot-4.png', width: 1280, height: 800 },
+  { shot: '5', file: 'screenshot-5.png', width: 1280, height: 800 },
   { shot: 'promo-small', file: 'promo-small.png', width: 440, height: 280 },
   { shot: 'promo-marquee', file: 'promo-marquee.png', width: 1400, height: 560 },
 ];
@@ -59,7 +60,7 @@ async function popups() {
     const until = async (want) => { for (let i = 0; i < 100; i++) { const s = (await call({ type: 'getState' })).status; if (s && want(s)) return; await new Promise((r) => { setTimeout(r, 200); }); } throw new Error(`Alibi did not get there: ${JSON.stringify((await call({ type: 'getState' })).status)}`); };
     await exit(EXIT);
     await worker.evaluate(async (c) => { const { real } = await chrome.storage.local.get('real'); await chrome.storage.local.set({ real: { ...real, ...c } }); }, COMPUTER);
-    await call({ type: 'saveSettings', patch: { deferToBrave: false, home: { ip: HOME.ip, countryCode: HOME.loc }, vpn: { type: 'extension', provider: 'offline' }, connection: { onDrop: 'block' } } });
+    await call({ type: 'saveSettings', patch: { deferToBrave: false, vpn: { type: 'extension', provider: 'offline', seen: true, known: ['203.0.113.0/24'] }, connection: { onDrop: 'block' } } });
     await call({ type: 'refreshGeo' });
     await until((s) => s.mode === 'userScripts' && s.connection.state === 'vpn' && !s.connection.block);
 
@@ -71,9 +72,10 @@ async function popups() {
     const popup = await context.newPage();
     const cdp = await context.newCDPSession(popup);
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 540, deviceScaleFactor: 2, mobile: false });
-    // opened as a page, the popup would look at itself
-    await popup.addInitScript((t) => { const { query } = chrome.tabs; chrome.tabs.query = async (q) => (q && q.active ? [await chrome.tabs.get(t)] : query.call(chrome.tabs, q)); }, tab);
-    const shoot = async (name) => {
+    // opened as a page, the popup would look at itself. And as for somebody who allowed Alibi in private windows
+    await popup.addInitScript((t) => { chrome.extension.isAllowedIncognitoAccess = async () => true; const { query } = chrome.tabs; chrome.tabs.query = async (q) => (q && q.active ? [await chrome.tabs.get(t)] : query.call(chrome.tabs, q)); }, tab);
+    const shoot = async (name, height = 540) => {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height, deviceScaleFactor: 2, mobile: false });
       await popup.mouse.move(0, 0);
       await popup.evaluate(() => document.activeElement?.blur());
       await popup.waitForTimeout(700);
@@ -98,10 +100,11 @@ async function popups() {
     await shoot('tracking');
 
     await exit(HOME);
+    await worker.evaluate(() => chrome.storage.local.set({ bare: ['198.51.100.0/24'] })); // seen before the VPN was on
     await call({ type: 'refreshGeo' });
     await until((s) => s.connection.dropped && s.connection.block);
     await show('VPN dropped');
-    await shoot('dropped');
+    await shoot('dropped', 600); // the popup grows while a warning shows
   } finally {
     await context.close();
   }

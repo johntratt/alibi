@@ -65,7 +65,7 @@ test('a page where bridge.js runs after the core is still connected to Alibi', a
   const url = `http://127.0.0.1:${server.address().port}/`;
   try {
     await alibi.worker.evaluate(async () => {
-      const bridge = (await chrome.scripting.getRegisteredContentScripts()).find((s) => s.js[0] === 'bridge.js');
+      const bridge = (await chrome.scripting.getRegisteredContentScripts()).find((s) => s.js.includes('bridge.js'));
       await chrome.scripting.unregisterContentScripts({ ids: [bridge.id] });
     });
     const page = await context.newPage();
@@ -92,7 +92,7 @@ test('a page where bridge.js runs after the core is still connected to Alibi', a
 test('without bridge.js the page still never sees the real device', async ({ alibi, context }) => {
   await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
   await alibi.worker.evaluate(async () => {
-    const bridge = (await chrome.scripting.getRegisteredContentScripts()).find((s) => s.js[0] === 'bridge.js');
+    const bridge = (await chrome.scripting.getRegisteredContentScripts()).find((s) => s.js.includes('bridge.js'));
     await chrome.scripting.unregisterContentScripts({ ids: [bridge.id] });
   });
   const server = createServer((q, a) => a.writeHead(200, { 'content-type': 'text/html' })

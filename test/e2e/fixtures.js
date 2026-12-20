@@ -17,14 +17,14 @@ const EXT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..
 }
 export const ORIGIN = 'http://localhost:8765';
 
-/** ALIBI_BROWSER=path/to/brave.exe runs the suite in another Chromium build. '' = temporary profile. */
-export async function launch(profile, more = [], without = []) {
+/** `ext`: another folder with the extension, or several, with commas. ALIBI_BROWSER=path/to/brave.exe runs the suite in another Chromium build. '' = temporary profile. */
+export async function launch(profile, more = [], without = [], ext = EXT) {
   const exe = process.env.ALIBI_BROWSER;
   const context = await chromium.launchPersistentContext(profile, {
     ...(exe ? { executablePath: exe } : { channel: 'chromium' }),
     headless: !process.env.HEADED,
     ignoreDefaultArgs: without,
-    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`,
       '--disable-features=DisableLoadExtensionCommandLineSwitch', // Edge
       '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', ...more],
   });
