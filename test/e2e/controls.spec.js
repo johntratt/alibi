@@ -52,7 +52,8 @@ test('popup: every control saves its setting and still shows it when the popup i
   popup.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   const open = async (tab) => {
     await popup.goto(`chrome-extension://${extensionId}/popup.html`);
-    await expect(popup.locator('#hero-title')).not.toHaveText('Starting');
+    // drawn ("…" before that), and Alibi set up: right after it is turned on again that takes a few seconds on a slow computer
+    await expect(popup.locator('#hero-title'), `after ${step}`).not.toHaveText(/^(…|Starting)$/, { timeout: 20_000 });
     if (!tab) return;
     await popup.click('#open-prefs');
     await popup.click(`.tabs [data-tab=${tab}]`);
@@ -60,8 +61,10 @@ test('popup: every control saves its setting and still shows it when the popup i
     while (await closed.count()) await closed.first().click(); // "Advanced"
   };
   const tried = new Set();
+  let step = 'opening';
   for (const [tab, control, pick, path, value] of CONTROLS) {
     const what = `${control} -> ${pick}`;
+    step = what;
     await open(tab);
     if (pick === 'click') await popup.click(control);
     else if (typeof pick === 'boolean') {
