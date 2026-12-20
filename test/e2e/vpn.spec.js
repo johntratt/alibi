@@ -126,8 +126,11 @@ test('a background the browser stopped anyway blocks on the first thing it reads
   await expect.poll(() => ext.evaluate(() => chrome.storage.session.get('guarded').then((r) => r.guarded))).toBe(true);
   const cdp = await context.newCDPSession(ext);
   await cdp.send('ServiceWorker.enable');
+  // Its 30-second alarm may not wake it before the proxy changes: awake, it blocks the fast way instead
+  // ("block rule in (fast)"), and this test is about the other one.
+  await ext.evaluate(() => chrome.alarms.clearAll());
   await cdp.send('ServiceWorker.stopAllWorkers');
-  await new Promise((r) => { setTimeout(r, 1000); });
+  await expect.poll(() => ext.evaluate(() => chrome.runtime.getContexts({ contextTypes: ['BACKGROUND'] }).then((l) => l.length)), { intervals: [25] }).toBe(0);
   // Nothing answers at this proxy. The faked exit lookup went with the stopped background, and the real
   // network would confirm a "VPN" wherever this runs outside the made-up home country, and lift the block.
   await ext.evaluate(() => chrome.proxy.settings.set({ value: { mode: 'fixed_servers', rules: { singleProxy: { host: '127.0.0.1', port: 9 } } }, scope: 'regular' }));
