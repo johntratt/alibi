@@ -126,10 +126,38 @@ test('a page that loaded before Alibi is loaded again behind the protection', as
   expect((await alibi.session('early')).hosts).toEqual(['localhost']);
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${extensionId}/popup.html`);
-  await expect(popup.locator('#persona-label')).toContainText('before Alibi had started');
+  await expect(popup.locator('#early-text')).toBeVisible();
+  await expect(popup.locator('#early-text')).toContainText('localhost');
 });
 
-/** The popup for the tab at `url`, writing down every title it showed and whether it was green. */
+test('popup: opened while the background is halfway, it shows the result by itself', async ({ alibi, context, extensionId }) => {
+  await alibi.set({ deferToBrave: false });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  const popup = await context.newPage();
+  // the background answers that nothing changed: it was done before the popup asked
+  await popup.addInitScript(() => {
+    const ask = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async (m) => (m.type === 'getState' ? ask(m) : { ok: true, result: {} });
+  });
+  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  await expect(popup.locator('#hero-title')).toHaveText('Disguised');
+  const errors = [];
+  popup.on('pageerror', (e) => errors.push(e.message));
+  // the status as it is between two steps of a rebuild, and the finished one
+  const done = await alibi.worker.evaluate(async () => {
+    const { status } = await chrome.storage.local.get('status');
+    await chrome.storage.local.set({ status: { ...status, mode: 'dropped' } });
+    return status;
+  });
+  await popup.reload();
+  await expect(popup.locator('#hero-title')).toHaveText('Starting');
+  await alibi.worker.evaluate((status) => chrome.storage.local.set({ status }), done);
+  await expect(popup.locator('#hero-title')).toHaveText('Disguised');
+  expect(errors).toEqual([]);
+});
+
+/** The popup for the tab at `url`, writing down every title it showed and whether it looked fine (green, or blue without a VPN). */
 async function popupFor(context, worker, extensionId, url) {
   const id = await worker.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => (t.url || '').startsWith(u)).id, url);
   const popup = await context.newPage();
@@ -139,13 +167,13 @@ async function popupFor(context, worker, extensionId, url) {
     window.shown = [];
     new MutationObserver(() => {
       const t = document.querySelector('#hero-title');
-      if (t) window.shown.push([t.textContent, document.querySelector('#hero').classList.contains('ok')]);
+      if (t) window.shown.push([t.textContent, ['ok', 'info'].some((c) => document.querySelector('#hero').classList.contains(c))]);
     }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   }, id);
   await popup.goto(`chrome-extension://${extensionId}/popup.html`);
   return popup;
 }
-const wasGreen = (popup) => popup.evaluate(() => window.shown.some(([, ok]) => ok));
+const lookedFine = (popup) => popup.evaluate(() => window.shown.some(([, fine]) => fine));
 
 test('popup: a tab that doesn\'t answer is never called "Protected"', async ({ alibi, context, extensionId }) => {
   const page = await context.newPage();
@@ -154,11 +182,11 @@ test('popup: a tab that doesn\'t answer is never called "Protected"', async ({ a
   await page.evaluate(() => { setTimeout(() => { for (const end = Date.now() + 6000; Date.now() < end;); }, 0); });
   const popup = await popupFor(context, alibi.worker, extensionId, PAGE);
   await expect(popup.locator('#hero-title')).toHaveText('Can’t check this tab', { timeout: 5000 });
-  expect(await wasGreen(popup)).toBe(false);
+  expect(await lookedFine(popup)).toBe(false);
   await expect(popup.locator('#site-note')).not.toContainText('Protected on this site');
   // it asks again by itself, and says so once the tab has answered
-  await expect(popup.locator('#hero-title')).toHaveText('Protected', { timeout: 12_000 });
-  await expect(popup.locator('#hero')).toHaveClass(/\bok\b/);
+  await expect(popup.locator('#hero-title')).toHaveText('Disguised', { timeout: 12_000 }); // no VPN here, so not "Protected"
+  await expect(popup.locator('#hero')).toHaveClass(/\binfo\b/);
 });
 
 test('popup: a site Alibi is turned off for is not called "Protected"', async ({ alibi, context, extensionId }) => {
@@ -167,7 +195,7 @@ test('popup: a site Alibi is turned off for is not called "Protected"', async ({
   await page.goto(PAGE);
   const popup = await popupFor(context, alibi.worker, extensionId, PAGE);
   await expect(popup.locator('#hero-title')).toHaveText('Off for this site');
-  expect(await wasGreen(popup)).toBe(false);
+  expect(await lookedFine(popup)).toBe(false);
 });
 
 test('popup: the site check doesn\'t say "Everything matches" next to a warning', async ({ alibi, context, extensionId }) => {
@@ -175,7 +203,7 @@ test('popup: the site check doesn\'t say "Everything matches" next to a warning'
   const page = await context.newPage();
   await page.goto(PAGE);
   const popup = await popupFor(context, alibi.worker, extensionId, PAGE);
-  await expect(popup.locator('#hero-title')).toHaveText('Protected'); // before that the popup may not know its tab yet
+  await expect(popup.locator('#hero-title')).toHaveText('Disguised'); // before that the popup may not know its tab yet
   await popup.evaluate(() => document.querySelector('#audit-run').click());
   await expect(popup.locator('#audit-list li.warn')).not.toHaveCount(0, { timeout: 15_000 });
   await expect(popup.locator('#audit-list li.bad')).toHaveCount(0);

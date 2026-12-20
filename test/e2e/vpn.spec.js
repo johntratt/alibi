@@ -223,6 +223,46 @@ test('nothing to set up: green once Alibi recognises the VPN, and from then on a
   expect(await reach(page)).toBe('blocked');
 });
 
+test('VPN guard off: browse without a VPN, disguised; the VPN is matched when it comes and when it goes', async ({ alibi, context, extensionId }) => {
+  test.setTimeout(90_000);
+  await onVpn(alibi);
+  const { page } = await load(context);
+  await exit(alibi.worker, HOME);
+  await recheck(alibi);
+  expect(await reach(page)).toBe('blocked');
+  // one switch in the popup
+  let h = await hero(context, extensionId);
+  await h.popup.locator('#guard + span').click();
+  await expect(h.popup.locator('#hero-title')).toHaveText('Disguised');
+  await expect(h.popup.locator('#hero')).toHaveClass(/\binfo\b/); // fine, and not green: that is for the VPN
+  await expect(h.popup.locator('#alert')).toBeHidden();
+  // the popup shows the new connection a moment before the last step is written
+  await expect.poll(async () => (await alibi.state()).status).toMatchObject({ mode: 'userScripts', keptAwake: false, connection: { state: 'novpn', spoof: true, block: false, dropped: false } });
+  expect(await badge(alibi)).not.toEqual(GREEN);
+  expect(await reach(page)).toBe('through');
+  const rules = await alibi.worker.evaluate(async () => [...await chrome.declarativeNetRequest.getDynamicRules(), ...await chrome.declarativeNetRequest.getSessionRules()].map((r) => r.id));
+  for (const id of [3001, 3002]) expect(rules).not.toContain(id);
+  // the disguise is on: what a page sees is the persona
+  const fresh = await context.newPage();
+  await fresh.goto(PAGE);
+  const { persona } = await alibi.state();
+  expect(await fresh.evaluate(() => navigator.hardwareConcurrency)).toBe(persona.nav.hardwareConcurrency);
+  // the VPN comes on, and nobody tells Alibi: matched within 20 seconds, then gone again
+  await exit(alibi.worker, VPN);
+  await expect.poll(async () => { const s = await alibi.state(); return [s.status.connection.state, s.geo.ip]; }, { timeout: 25_000 }).toEqual(['vpn', VPN.ip]);
+  expect(await badge(alibi)).toEqual(GREEN);
+  h = await hero(context, extensionId);
+  expect([h.title, h.green]).toEqual(['Protected', true]);
+  await exit(alibi.worker, HOME);
+  await expect.poll(async () => { const s = await alibi.state(); return [s.status.connection.state, s.geo.ip]; }, { timeout: 25_000 }).toEqual(['novpn', HOME.ip]);
+  expect(await reach(page)).toBe('through');
+  // back on: blocked at once
+  await h.popup.reload();
+  await h.popup.locator('#guard + span').click();
+  await expect.poll(() => reach(page)).toBe('blocked');
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'home', dropped: true, block: true });
+});
+
 test('"This is my VPN": one click for a server Alibi doesn\'t know, and only for that network', async ({ alibi, context, extensionId }) => {
   await onVpn(alibi);
   await exit(alibi.worker, HOTEL);
@@ -858,12 +898,12 @@ test('popup: timezone and location are only green while the VPN is confirmed', a
       return { tz: tone('#fact-tz'), tzText: document.querySelector('#fact-tz').textContent, geo: tone('#fact-geo'), geoText: document.querySelector('#fact-geo').textContent };
     });
   };
-  expect(await facts()).toMatchObject({ tz: 'ok', geo: 'ok', geoText: 'Near VPN exit' });
+  expect(await facts()).toMatchObject({ tz: 'ok', geo: 'ok', geoText: 'Near your VPN' });
 
   await exit(alibi.worker, null);
   await recheck(alibi);
   expect((await alibi.state()).status.connection.state).toBe('stale');
-  expect(await facts()).toMatchObject({ tz: 'warn', geo: 'warn', geoText: 'Near last exit' });
+  expect(await facts()).toMatchObject({ tz: 'warn', geo: 'warn', geoText: 'Near your last VPN' });
 
   await exit(alibi.worker, HOME);
   await recheck(alibi);
@@ -879,7 +919,7 @@ test('popup: timezone and location are only green while the VPN is confirmed', a
 
   await exit(alibi.worker, VPN);
   await recheck(alibi);
-  expect(await facts()).toMatchObject({ tz: 'ok', geo: 'ok', geoText: 'Near VPN exit' });
+  expect(await facts()).toMatchObject({ tz: 'ok', geo: 'ok', geoText: 'Near your VPN' });
 });
 
 /**

@@ -17,7 +17,7 @@ import { auditProbe, scoreAudit, auditContext, effectiveAcceptLanguage, summariz
 import { siteOf, hostOf } from './lib/site.js';
 import { askFrames, pageStart, tabProtection } from './lib/ask.js';
 import { configFor, pageScript } from './lib/sitecfg.js';
-import { connectionState, isGuarded, isVpn, isHome, networkOf, proxyProof, fallsBack, proofOf, DOUBT_ERRORS, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS, WATCH_EXIT_MS } from './lib/connection.js';
+import { connectionState, isGuarded, browsesFreely, expectsVpn, isVpn, isHome, networkOf, proxyProof, fallsBack, proofOf, DOUBT_ERRORS, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS, WATCH_EXIT_MS } from './lib/connection.js';
 import { mergeCounters, classifyTracking } from './lib/tracking.js';
 import { setRule } from './lib/siterules.js';
 import { addedFonts, fontConfig } from './lib/fonts.js';
@@ -110,7 +110,7 @@ export const DEFAULT_SETTINGS = {
   connection: {
     homeMatch: 'country', // 'country' | 'ip' (use ip if your VPN server is in your home country)
     auto: false, // true: only protect while the exit is not home (VPN on), fully native at home
-    onDrop: 'block', // VPN expected but exit is home: 'block' sites | 'pause' Alibi | 'alert' only
+    onDrop: 'block', // without the VPN: 'block' sites | 'browse' on, disguised | 'pause' Alibi | 'alert' only
     onExitChange: 'mark', // open tabs after the exit changed: 'mark' (badge) | 'reload' (background tabs) | 'all'
   },
 };
@@ -509,7 +509,9 @@ async function rebuildNow(reason) {
   await holdPages(conn.block).catch((e) => status.errors.push(`hold: ${e.message}`));
   guardedNow = isGuarded(settings);
   // a VPN extension with a fixed server can't drop without changing the setting; all others can
-  watchExit(guardedNow && !!geo && (settings.vpn.type === 'system' || geo.proof !== 'proxy' || !!geo.direct));
+  // Browsing without one is fine too: then only to match the VPN soon after it comes or goes, and not
+  // worth keeping the background running for.
+  watchExit((guardedNow || browsesFreely(settings)) && !!geo && (settings.vpn.type === 'system' || geo.proof !== 'proxy' || !!geo.direct));
   // for a background that the browser stopped anyway: the first thing it reads after waking
   if ((await chrome.storage.session.get('guarded')).guarded !== guardedNow) await chrome.storage.session.set({ guarded: guardedNow });
   tiePages(guardedNow, settings.excludedSites);
@@ -598,7 +600,8 @@ async function updateBadge(settings, geo, status) {
     color = '#ef4444';
   } else if (settings.vpn.type !== 'none' && geo && geo.countryCode) {
     text = geo.countryCode;
-    color = conn.state === 'vpn' && !conn.leak && !geo.stale ? '#16a34a' : '#f59e0b'; // green only for a VPN Alibi recognised
+    // green only for a VPN Alibi recognised; blue without one, when the user is fine with that
+    color = conn.state === 'vpn' && !conn.leak && !geo.stale ? '#16a34a' : conn.state === 'novpn' ? '#3b82f6' : '#f59e0b';
   }
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color });
@@ -883,7 +886,7 @@ async function rememberBare(geo, settings) {
   if (JSON.stringify(next) !== JSON.stringify(bare)) await chrome.storage.local.set({ bare: next });
 }
 
-/** While guarding a VPN that can drop without a sign: ask for the address every few seconds. */
+/** While a VPN can come or go without a sign: ask for the address every few seconds. */
 let exitWatch = null;
 function watchExit(on) {
   if (on && !exitWatch) exitWatch = setInterval(() => glance().catch((e) => console.warn('exit watch', e)), WATCH_EXIT_MS);
@@ -892,7 +895,9 @@ function watchExit(on) {
 /** One small request. Only when it says something else than before, the full check follows. */
 async function glance() {
   const [settings, geo] = [await getSettings(), await getLocal('geo')];
-  if (!isGuarded(settings) || !geo || (await currentConnection(settings, geo)).state !== 'vpn') return; // the other timers look
+  if (!geo || !(isGuarded(settings) || browsesFreely(settings))) return;
+  const { state } = await currentConnection(settings, geo);
+  if (state !== 'vpn' && state !== 'novpn') return; // the other timers look
   const started = doubts;
   const seq = ++lookups;
   const now = await echoIp(5000).catch(() => null);
@@ -948,7 +953,7 @@ async function refreshGeo({ force = false } = {}) {
       if (also && connectionState(settings, geo).state === 'vpn' && connectionState(settings, await findProof(also, proxied)).state !== 'vpn') {
         throw new Error('two services see different addresses, and one is no VPN');
       }
-      if (!proxied && !outdated(seq, started) && connectionState(settings, geo).state === 'unguarded') await rememberBare(geo, settings);
+      if (!proxied && !outdated(seq, started) && !expectsVpn(settings) && ['unguarded', 'novpn'].includes(connectionState(settings, geo).state)) await rememberBare(geo, settings);
     }
     if (outdated(seq, started)) {
       mark('exit lookup answered too late: ignored');

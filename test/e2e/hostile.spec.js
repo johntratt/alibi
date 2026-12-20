@@ -205,8 +205,9 @@ test('frames and workers: object, range, shadow root, sandboxed, data:', async (
 });
 
 /** What one realm sees, read in the first script of a frame: no waiting. */
-const LOOK = `(() => { const c = document.createElement('canvas'); c.width = 240; c.height = 60; const x = c.getContext('2d');
-  x.font = '20px Arial'; x.fillStyle = '#069'; x.fillText('Alibi \\u{1F600} test', 4, 30);
+// Large letters: only solid pixels are changed, about 1 in 100, and a few small letters can have none (1.4% of the seeds).
+const LOOK = `(() => { const c = document.createElement('canvas'); c.width = 480; c.height = 120; const x = c.getContext('2d');
+  x.font = '60px Arial'; x.fillStyle = '#069'; x.fillText('Alibi \\u{1F600} test', 4, 80);
   const g = document.createElement('canvas').getContext('webgl'); const e = g && g.getExtension('WEBGL_debug_renderer_info');
   return { hc: navigator.hardwareConcurrency, dm: navigator.deviceMemory, tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     off: new Date(2026, 0, 5).getTimezoneOffset(), gpu: e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : null, px: c.toDataURL() }; })()`;
@@ -245,8 +246,8 @@ test('a frame of the same site has the page\'s values from its first script, and
     for (let i = 0; i < 60 && Object.keys(window.got).length < 8; i++) await new Promise((done) => { setTimeout(done, 100); });
     // a function taken from each frame, used on the page's own things
     const mine = (0, eval)(look);
-    const c = document.createElement('canvas'); c.width = 240; c.height = 60; const x = c.getContext('2d');
-    x.font = '20px Arial'; x.fillStyle = '#069'; x.fillText('Alibi \u{1F600} test', 4, 30);
+    const c = document.createElement('canvas'); c.width = 480; c.height = 120; const x = c.getContext('2d'); // as in LOOK
+    x.font = '60px Arial'; x.fillStyle = '#069'; x.fillText('Alibi \u{1F600} test', 4, 80);
     const g = document.createElement('canvas').getContext('webgl'); g && g.getExtension('WEBGL_debug_renderer_info');
     const used = {};
     for (const [k, v] of Object.entries(window.kept)) used[k] = { hc: v.hc.call(navigator), px: v.px.call(c) === mine.px, gpu: g ? v.gl.call(g, 0x9246) : null };
@@ -269,7 +270,7 @@ test('a frame cut off from the page never sees the real device, and then has the
     const html = (k) => `<!doctype html><script>const first = ${look};
       const kept = { hc: Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get, D: Date, px: HTMLCanvasElement.prototype.toDataURL, F: Intl.DateTimeFormat };
       const own = navigator.constructor.prototype.toString = function () { return 'the page was here'; };
-      const c = document.createElement('canvas'); c.width = 240; c.height = 60; const x = c.getContext('2d'); x.font = '20px Arial'; x.fillStyle = '#069'; x.fillText('Alibi \\u{1F600} test', 4, 30);
+      const c = document.createElement('canvas'); c.width = 480; c.height = 120; const x = c.getContext('2d'); x.font = '60px Arial'; x.fillStyle = '#069'; x.fillText('Alibi \\u{1F600} test', 4, 80);
       setTimeout(() => top.postMessage({ k: ${JSON.stringify(k)}, v: { first, later: ${look}, keptHc: kept.hc.call(navigator), keptTz: kept.F().resolvedOptions().timeZone, keptOff: new kept.D(2026, 0, 5).getTimezoneOffset(),
         keptPx: kept.px.call(c) === c.toDataURL(), same: [kept.hc === Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get, kept.D === Date, kept.px === HTMLCanvasElement.prototype.toDataURL].join(),
         native: [kept.hc, kept.D, kept.px, kept.F].every((f) => /\\[native code\\]/.test(Function.prototype.toString.call(f))), theirs: navigator.constructor.prototype.toString === own } }, '*'), 1200);<\/script>`;
@@ -281,9 +282,13 @@ test('a frame cut off from the page never sees the real device, and then has the
     return { got, mine: (0, eval)(look) };
   }, LOOK);
   expect(Object.keys(r.got).sort()).toEqual(['blob:', 'data:', 'srcdoc']);
-  expect(r.mine.hc).not.toBe(real.hc);
+  // Brave makes up another number of cores in each session, sometimes the same as Alibi: so look for Alibi's own
+  expect(r.mine.hc).toBe((await alibi.state()).persona.nav.hardwareConcurrency);
+  const brave = /brave/i.test(process.env.ALIBI_BROWSER || '');
+  if (!brave) expect(r.mine.hc).not.toBe(real.hc);
   for (const [k, v] of Object.entries(r.got)) {
-    expect(v.first.hc, k).not.toBe(real.hc);
+    expect(v.first.hc, k).toBe(8); // the stand-in
+    if (!brave) expect(v.first.hc, k).not.toBe(real.hc);
     expect(v.first.tz, k).toBe('UTC');
     expect(v.first.off, k).toBe(0);
     if (real.gpu) expect(v.first.gpu, k).not.toBe(real.gpu);
@@ -362,7 +367,8 @@ test('paused: no exit lookups; turned back on: the regular checks return', async
     globalThis.fetch = real;
     return n;
   });
-  expect(await lookups()).toBe(0);
+  // one that was under way when it was paused may still send its last request, so ask more than once
+  await expect.poll(lookups).toBe(0);
   await alibi.set({ enabled: true });
   await expect.poll(alarm).toBe(true);
   expect(await lookups()).toBeGreaterThan(0);

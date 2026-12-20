@@ -35,9 +35,15 @@ function render() {
     const where = `Sites see you in ${[geo.city, country].filter(Boolean).join(', ')}.`;
     // green only for a VPN Alibi recognised
     if (conn.state === 'vpn') say('vpn-status', `VPN recognised. ${where}`, 'ok');
+    else if (conn.state === 'novpn') say('vpn-status', `No VPN right now. ${where} Alibi matches your VPN once it’s on.`);
     else if (conn.leak) say('vpn-status', `${where} But your VPN doesn’t carry ${conn.leak === 'ipv6' ? 'IPv6' : 'IPv4'}: turn on leak protection in it.`, 'err');
     else say('vpn-status', `${where} Alibi doesn’t recognise this as a VPN. Connect yours, Alibi notices by itself. If it’s on already, open Alibi’s popup and press “This is my VPN”.`);
   } else say('vpn-status', 'Looking for your VPN…');
+
+  $('off-box').hidden = !picked || type === 'none';
+  const drop = settings.connection.auto ? '' : settings.connection.onDrop;
+  for (const b of $('off').children) b.classList.toggle('on', b.dataset.v === drop);
+  say('off-status', drop === 'browse' ? 'Your fingerprint stays disguised. Sites see your own address then.' : drop === 'block' ? 'Starts once Alibi has seen your VPN. You can switch it in the popup: “Block sites without VPN”.' : '');
 
   mark('step-scripts', userScriptsAvailable);
   $('open-details').hidden = userScriptsAvailable;
@@ -101,6 +107,12 @@ for (const b of $('vpn').children) {
     // the persona copies the kind of computer you really have
     realScreen().then((screen) => send('reportReal', { gpu: realGpu(), screen })).catch(() => {});
     await send('saveSettings', { patch: { vpn: { type: b.dataset.v } } });
+    await refresh();
+  });
+}
+for (const b of $('off').children) {
+  b.addEventListener('click', async () => {
+    await send('saveSettings', { patch: { connection: { auto: false, onDrop: b.dataset.v } } });
     await refresh();
   });
 }

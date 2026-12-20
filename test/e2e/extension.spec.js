@@ -501,7 +501,7 @@ test('the real graphics card is known without opening the popup', async ({ conte
 });
 
 test('popup: the Check tab is highlighted when the site screen opens', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 540 });
+  await page.setViewportSize({ width: 360, height: 600 });
   await page.goto(`${ORIGIN}/test/popup-preview.html`);
   await page.click('#open-site');
   await expect(page.locator('[data-stab="audit"]')).toHaveClass(/\bon\b/);
@@ -519,7 +519,7 @@ test('popup: a warning never cuts off the rest, however long it is', async ({ pa
     return {
       height: document.body.offsetHeight,
       button: box('#reload-tab').bottom <= document.body.offsetHeight && box('#reload-tab').height === 40,
-      inOrder: box('.hero').bottom <= box('#alert').top && box('#alert').bottom <= box('.rows').top && box('.rows').bottom <= box('#reload-tab').top,
+      inOrder: box('.where').bottom <= box('#alert').top && box('#alert').bottom <= box('.hero').bottom && box('.hero').bottom <= box('.rows').top && box('.rows').bottom <= box('#reload-tab').top,
       wide: document.querySelector('#alert').scrollWidth <= document.querySelector('#alert').clientWidth,
       rowsFit: rows.scrollHeight <= rows.clientHeight,
       textFits: text.scrollHeight <= text.clientHeight + 1,
@@ -529,11 +529,13 @@ test('popup: a warning never cuts off the rest, however long it is', async ({ pa
   await page.goto(preview);
   await expect(page.locator('#hero-title')).toHaveText('Protected');
   await expect(page.locator('#alert')).toBeHidden();
-  expect(await page.evaluate(() => [document.body.offsetHeight, document.querySelector('#reload-tab').getBoundingClientRect().bottom <= 540, document.querySelector('.rows').scrollHeight <= document.querySelector('.rows').clientHeight])).toEqual([540, true, true]);
+  const plain = () => page.evaluate(() => [document.body.offsetHeight, document.querySelector('.rows').scrollHeight <= document.querySelector('.rows').clientHeight, document.querySelector('#reload-tab').getBoundingClientRect().bottom <= 600]);
+  expect(await plain()).toEqual([600, true, true]);
 
   await page.goto(`${preview}&drop=1`);
   await expect(page.locator('#alert')).toBeVisible();
-  const say = (text) => page.evaluate((t) => { document.querySelector('#persona-label').textContent = t; }, text);
+  // like render() does it: a long text takes the place of the details above it
+  const say = (text) => page.evaluate((t) => { document.querySelector('#persona-label').textContent = t; document.querySelector('#alert').classList.toggle('long', t.length > 110); }, text);
   const fits = { height: 600, button: true, inOrder: true, wide: true, rowsFit: true, textFits: true };
   expect(await look()).toEqual(fits);
   for (const text of [
@@ -546,13 +548,26 @@ test('popup: a warning never cuts off the rest, however long it is', async ({ pa
   await page.goto(`${preview}&state=vpn&noprivate=1&vpn=system`); // all green, and that line
   await expect(page.locator('#private-open')).toBeVisible();
   await expect(page.locator('#alert')).toBeHidden();
-  expect(await page.evaluate(() => [document.body.offsetHeight, document.querySelector('.rows').scrollHeight <= document.querySelector('.rows').clientHeight, document.querySelector('#reload-tab').getBoundingClientRect().bottom <= 600])).toEqual([600, true, true]);
+  expect(await plain()).toEqual([600, true, true]);
   await page.goto(`${preview}&state=unproven&noprivate=1`);
   await expect(page.locator('#confirm-vpn')).toBeVisible();
-  await expect(page.locator('#open-details')).toHaveText('Allow');
+  await expect(page.locator('#open-details')).toHaveText('Allow for now');
   await expect(page.locator('#private-open')).toBeVisible();
   expect(await look()).toEqual(fits);
-  expect(await page.evaluate(() => document.querySelector('#private-open').getBoundingClientRect().bottom <= document.querySelector('.rows').getBoundingClientRect().top)).toBe(true);
+  expect(await page.evaluate(() => document.querySelector('.rows').getBoundingClientRect().bottom <= document.querySelector('#private-open').getBoundingClientRect().top && document.querySelector('#private-open').getBoundingClientRect().bottom <= document.querySelector('#reload-tab').getBoundingClientRect().top)).toBe(true);
+  // every note at once, next to a message
+  await page.goto(`${preview}&state=unproven&noprivate=1&early=exposed`);
+  await expect(page.locator('#private-open')).toBeVisible();
+  await expect(page.locator('#early-note')).toBeVisible();
+  expect(await look()).toEqual(fits);
+  // a message takes the place of the details: the rows don't move
+  const top = () => page.evaluate(() => Math.round(document.querySelector('.rows').getBoundingClientRect().top));
+  await page.goto(`${preview}&state=vpn`);
+  await expect(page.locator('#hero-title')).toHaveText('Protected');
+  const calm = await top();
+  await page.goto(`${preview}&drop=1`);
+  await expect(page.locator('#alert')).toBeVisible();
+  expect(Math.abs(await top() - calm)).toBeLessThanOrEqual(6);
   await page.goto(`${preview}&drop=1`);
   await expect(page.locator('#alert')).toBeVisible();
   await say(`Error · ${'averylongname'.repeat(40)}`); // not even this: the rows and the text scroll, the button stays
@@ -560,10 +575,10 @@ test('popup: a warning never cuts off the rest, however long it is', async ({ pa
 });
 
 test('popup: moving to something on a hidden screen never slides the popup sideways', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 540 });
+  await page.setViewportSize({ width: 360, height: 600 });
   await page.goto(`${ORIGIN}/test/popup-preview.html`);
   const left = () => page.evaluate(() => [scrollX, document.documentElement.scrollLeft, document.body.scrollLeft, document.querySelector('#view-main').getBoundingClientRect().left]);
-  for (const to of ['#audit-run', '[data-tab="safety"]', '#on-drop']) {
+  for (const to of ['#audit-run', '[data-tab="safety"]', '#on-exit']) {
     await page.evaluate((q) => { const e = document.querySelector(q); e.focus(); e.scrollIntoView(); }, to);
     expect(await left(), to).toEqual([0, 0, 0, 0]);
   }
@@ -578,7 +593,7 @@ test('many changes at once: the protection is set up once, without errors', asyn
 test('the popup shows the installed version', async ({ context, alibi, extensionId }) => {
   const version = await alibi.worker.evaluate(() => chrome.runtime.getManifest().version);
   const page = await context.newPage();
-  await page.setViewportSize({ width: 360, height: 540 });
+  await page.setViewportSize({ width: 360, height: 600 });
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
   await expect(page.locator('#version')).toHaveText('v' + version);
 });
@@ -590,7 +605,7 @@ test('Tracking tab: says in plain words what a site was told', async ({ context,
   await site.waitForTimeout(1000);
   const tab = await worker.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url && t.url.startsWith(u)), `${ORIGIN}/test/e2e/fingerprinter.html`);
   const popup = await context.newPage();
-  await popup.setViewportSize({ width: 360, height: 540 });
+  await popup.setViewportSize({ width: 360, height: 600 });
   await popup.addInitScript((t) => {
     chrome.tabs.query = async () => [t]; // the popup is a tab here, so say which tab it is for
     chrome.system.display.getInfo = async () => []; // crashes headless Chromium

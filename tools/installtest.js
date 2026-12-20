@@ -105,7 +105,7 @@ try {
   await page.reload();
   check('with it, the page sees the made-up timezone', await zone(page) === 'Asia/Tokyo', await zone(page));
   t = await popupTitle(b);
-  check('and the popup says "Protected"', t.title === 'Protected' && t.green && t.version === `v${version}`, `${t.title}, ${t.version}`);
+  check('and the popup says "Disguised" (no VPN here)', t.title === 'Disguised' && !t.green && t.version === `v${version}`, `${t.title}, ${t.version}`);
   const seed = (await stored(b)).masterSeed;
   check('an identity of its own', /^[0-9a-f]{32}$/.test(seed));
   check('no "clear cookies" permission at install', !(await ask(b, () => chrome.permissions.contains({ permissions: ['browsingData'] }))));
@@ -164,7 +164,7 @@ try {
   await page.goto(PAGE);
   check('pages are protected by the new version', await zone(page) === 'Asia/Tokyo', `${await zone(page)}, ${await cores(page)} threads`);
   t = await popupTitle(b);
-  check('the popup says so', t.title === 'Protected' && t.green && t.version === `v${version}`, `${t.title}, ${t.version}`);
+  check('the popup says so', t.title === 'Disguised' && !t.green && t.version === `v${version}`, `${t.title}, ${t.version}`);
   check('no errors at the extension after the upgrade', !(await errorsOf(b)).length, (await errorsOf(b)).join(' | '));
 } catch (e) {
   check('the test ran to its end', false, e.stack);

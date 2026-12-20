@@ -5,15 +5,16 @@
   (function () {
     const q = new URLSearchParams(location.search);
     const store = {
+      early: q.get('early') != null ? { at: Date.now(), exposed: q.get('early') === 'exposed', hosts: q.get('early') === 'two' ? ['www.example.org', 'accounts.example.com'] : ['www.example.org'] } : undefined,
       settings: {
         enabled: q.get('off') == null, masterSeed: 'x', token: 'y', seed: { rotate: q.get('rotate') || 'never' },
         persona: { os: 'auto', tier: 'auto', salt: '', languages: '', timezone: '' },
         modules: { navigator: true, canvas: true, webgl: true, audio: true, rects: true, screen: false, timezone: true,
           intl: true, webrtc: true, media: true, geolocation: true, workers: true, sharedWorkers: true, serviceWorkers: true, fonts: true, detect: true },
-        vpn: { type: q.get('vpn') || 'extension', syncTimezone: true, syncLanguage: false, geolocation: 'vpn', checkMinutes: 5, provider: q.get('manual') != null ? 'manual' : 'offline', manualCountry: q.get('manual') != null ? 'US' : '', onlineFallback: false, zoneChoice: {} },
+        vpn: { type: q.get('vpn') || 'extension', syncTimezone: true, syncLanguage: false, geolocation: 'vpn', checkMinutes: 5, provider: q.get('manual') != null ? 'manual' : 'offline', manualCountry: q.get('manual') != null ? 'US' : '', seen: q.get('seen') != null, onlineFallback: false, zoneChoice: {} },
         webrtc: { policy: 'auto', jsMode: 'filter' }, deferToBrave: q.get('engine') !== 'alibi', excludedSites: [], autoCheck: { mode: 'problems' },
         home: q.get('home') != null ? { ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 } : { ip: '', countryCode: '', savedAt: 0 },
-        connection: { homeMatch: 'country', auto: q.get('auto') != null, onDrop: 'block', onExitChange: 'mark' },
+        connection: { homeMatch: 'country', auto: q.get('auto') != null, onDrop: q.get('ondrop') || 'block', onExitChange: 'mark' },
       },
       real: { os: 'windows', browser: 'brave', timezone: 'Europe/Berlin', languages: ['en-US', 'en'], hardwareConcurrency: 16, deviceMemory: 16,
         gpu: { vendor: 'Google Inc. (AMD)', renderer: 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001636) Direct3D11 vs_5_0 ps_5_0, D3D11)' } },
@@ -48,7 +49,7 @@
           return { ok: true, result: { changed: false } };
         },
       },
-      storage: { local: { get: async () => ({ ...store }) }, session: { get: async () => ({}) } },
+      storage: { local: { onChanged: { addListener() {} }, get: async () => ({ ...store }) }, session: { get: async () => ({}) } },
       tabs: { query: async () => [{ id: 1, url: 'https://www.example.com/' }], reload() {}, create() {} },
       windows: { getLastFocused: async () => ({ left: 0, top: 0, width: 1500, height: 900 }) },
       system: { display: { getInfo: async () => [] } },

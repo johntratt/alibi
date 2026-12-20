@@ -75,7 +75,7 @@ rules (the reasons are in [RESEARCH.md](RESEARCH.md)):
 - Run the harness (all checks pass) and mention which browsers you tested.
 - Add a harness test for new behaviour when you can.
 - Update `CHANGELOG.md` under an *Unreleased* heading.
-- Keep the popup fitting without scrolling (360×540).
+- Keep the popup main screen fitting without scrolling (360×600, the most Chrome allows).
 
 ## Releasing (maintainers)
 

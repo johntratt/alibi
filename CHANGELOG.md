@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.2.0
+
+**Use Alibi with or without your VPN, and a new look.**
+
+### Browse without a VPN
+- **One switch in the popup: *Block sites without VPN*.** On, as before: once Alibi has recognised your VPN, sites are blocked when it's gone. Off:
+  you browse without a VPN too. Your fingerprint stays disguised, and sites see your own address.
+- **Alibi still picks up the VPN.** When you connect it, clock and location follow and the popup turns green. A VPN extension is
+  noticed at once, a VPN app while you browse usually within 20 seconds, at the latest at the next regular check.
+- Green still means one thing: your VPN is on. Without one the popup is blue and says *Disguised, no VPN*.
+- An address that goes around a VPN that's on is still a leak, and you are still warned.
+- The setup page asks what you want when the VPN is off. The choice is also under *Preferences → Connection*. There, *Only protect when the
+  VPN is on* is now called *Alibi off*. *Only warn* is now *Warn me when the VPN is off*, under *Safety*.
+
+### New look
+- Same screens as before, with new graphics and the important choices as big buttons.
+- Plain names instead of technical ones (*Graphics card*, *Video calls*), and the technical name in small print. Rare settings wait under *Advanced*.
+- The open popup follows your VPN by itself, and no longer gets stuck on *Starting*.
+- No more yellow box: what needs you is said at the top, the rest is one quiet line at the bottom. The reload button turns blue when there is something to reload for.
+
 ## 2.1.0
 
 **Alibi now recognises your VPN by itself.** You don't have to save your home connection any more, and green

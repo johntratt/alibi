@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectionState, isGuarded, isHome, isVpn, networkOf, proxyProof, fallsBack, proofOf, exitCheckDue, proxyKey } from '../../lib/connection.js';
+import { connectionState, isGuarded, browsesFreely, isHome, isVpn, networkOf, proxyProof, fallsBack, proofOf, exitCheckDue, proxyKey } from '../../lib/connection.js';
 
 const home = { ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 };
 const settings = (over = {}) => ({
@@ -40,6 +40,26 @@ test('VPN dropped: block, pause or only warn', () => {
   assert.deepEqual(connectionState(settings(), homeExit), { state: 'home', spoof: true, dropped: true, block: true });
   assert.deepEqual(connectionState(settings({ connection: { onDrop: 'pause' } }), homeExit), { state: 'home', spoof: false, dropped: true, block: false });
   assert.deepEqual(connectionState(settings({ connection: { onDrop: 'alert' } }), homeExit), { state: 'home', spoof: true, dropped: true, block: false });
+});
+
+test('VPN guard off: browse without a VPN, disguised, and still see the VPN', () => {
+  const s = settings({ connection: { onDrop: 'browse' } });
+  const free = { state: 'novpn', spoof: true, dropped: false, block: false };
+  assert.deepEqual(connectionState(s, homeExit), free, 'at home');
+  assert.deepEqual(connectionState(s, { ip: '203.0.113.9', countryCode: 'GR' }), free, 'somewhere else');
+  assert.deepEqual(connectionState({ ...s, home: null }, homeExit), free, 'nothing saved');
+  assert.deepEqual(connectionState({ ...s, vpn: { type: 'system', seen: true } }, { ...homeExit, bare: true, other: { ip: '2001:db8::9', countryCode: 'GR' } }), free, 'two addresses, no VPN');
+  assert.equal(connectionState(s, vpnExit).state, 'vpn');
+  // the VPN is on and one address goes around it: that is a leak, not a choice
+  for (const other of [{ ip: '2001:db8::9', countryCode: 'GR' }, { ip: '2001:db8::9', countryCode: 'US' }]) {
+    assert.deepEqual(connectionState(s, { ...vpnExit, other }), { state: 'unproven', spoof: true, dropped: false, block: false, leak: 'ipv6' });
+  }
+  // not known: never shown as fine, but nothing is blocked
+  assert.deepEqual([connectionState(s, null).state, connectionState(s, null).block], ['unknown', false]);
+  assert.deepEqual([connectionState(s, { ...vpnExit, stale: true }).state, connectionState(s, { ...vpnExit, stale: true }).block], ['stale', false]);
+  assert.equal(isGuarded(s), false);
+  assert.equal(browsesFreely(s), true);
+  for (const o of [{ enabled: false }, { vpn: { type: 'none' } }, { vpn: { type: 'system', provider: 'manual' } }, { connection: { auto: true, onDrop: 'browse' } }, {}]) assert.equal(browsesFreely(settings(o)), false, JSON.stringify(o));
 });
 
 test('"Allow" lifts the block but keeps the warning', () => {

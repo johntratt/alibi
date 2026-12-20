@@ -71,10 +71,10 @@ async function popups() {
     const tab = await worker.evaluate(async () => (await chrome.tabs.query({})).find((t) => /example\.com/.test(t.url || '')).id);
     const popup = await context.newPage();
     const cdp = await context.newCDPSession(popup);
-    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 540, deviceScaleFactor: 2, mobile: false });
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 600, deviceScaleFactor: 2, mobile: false });
     // opened as a page, the popup would look at itself. And as for somebody who allowed Alibi in private windows
     await popup.addInitScript((t) => { chrome.extension.isAllowedIncognitoAccess = async () => true; const { query } = chrome.tabs; chrome.tabs.query = async (q) => (q && q.active ? [await chrome.tabs.get(t)] : query.call(chrome.tabs, q)); }, tab);
-    const shoot = async (name, height = 540) => {
+    const shoot = async (name, height = 600) => {
       await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height, deviceScaleFactor: 2, mobile: false });
       await popup.mouse.move(0, 0);
       await popup.evaluate(() => document.activeElement?.blur());
@@ -104,7 +104,7 @@ async function popups() {
     await call({ type: 'refreshGeo' });
     await until((s) => s.connection.dropped && s.connection.block);
     await show('VPN dropped');
-    await shoot('dropped', 600); // the popup grows while a warning shows
+    await shoot('dropped');
   } finally {
     await context.close();
   }

@@ -123,6 +123,11 @@ one: every 30 seconds, for as long as sites are blocked.
 
 If the address service is slow to answer, it takes longer. **Use your VPN's kill switch.**
 
+**With *Block sites without VPN* off** nothing is blocked, not at browser start and not when the VPN drops: sites see your own address whenever the VPN
+isn't on. That is what the switch is for. The disguise stays, but an address that stays the same links your visits whatever the device looks like.
+Alibi doesn't keep its background running just for this, so a VPN app that comes or goes can stay unnoticed until the next regular check
+(5 minutes, if you didn't change it). In that time the clock and location don't fit the address.
+
 ## If a page's process is compromised
 
 An attacker with a browser exploit can read the memory of the process that runs the page. The page script has to start

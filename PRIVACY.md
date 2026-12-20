@@ -11,9 +11,9 @@ your device. The setup page also opens one test page, when you press its check b
 
 | When | Where | What is sent | What comes back |
 |---|---|---|---|
-| A VPN type is selected (*VPN app* or *VPN extension*): at browser start, every 1/5/15/60 minutes (your choice), **every 15 seconds while Alibi guards a VPN that can drop without telling the browser** (VPN apps, and some extensions), every 30 seconds while sites are blocked, when you press re-check, 1.5 and 6 seconds after a VPN extension changes the proxy, and soon after a network error | [Cloudflare](https://www.cloudflare.com/cdn-cgi/trace) (`cdn-cgi/trace`) | A plain HTTPS request. The service sees the IP address the request comes from, which is your **VPN exit IP** when the VPN is working | Your IP and Cloudflare's guess of its country |
+| A VPN type is selected (*VPN app* or *VPN extension*): at browser start, every 1/5/15/60 minutes (your choice), **every 15 seconds while Alibi guards a VPN that can drop without telling the browser** (VPN apps, and some extensions), also every 15 seconds with *Block sites without VPN* off, but only while Alibi's background is awake, every 30 seconds while sites are blocked, when you press re-check, 1.5 and 6 seconds after a VPN extension changes the proxy, and soon after a network error | [Cloudflare](https://www.cloudflare.com/cdn-cgi/trace) (`cdn-cgi/trace`) | A plain HTTPS request. The service sees the IP address the request comes from, which is your **VPN exit IP** when the VPN is working | Your IP and Cloudflare's guess of its country |
 | If Cloudflare fails, when sites are blocked and may be let through again (a second opinion), and when you press *This is my VPN* | [ipify](https://www.ipify.org) | Same as above | Your IP |
-| Only if you choose *Online* under *Find exit location*, or *Device, online if unsure* and the country has several timezones | [ipwho.is](https://ipwho.is), then [ipapi.co](https://ipapi.co) if it fails | Same as above | IP, country, city, approximate coordinates, timezone, ISP name |
+| Only if you choose *Online* under *Find VPN location*, or *Device, online if unsure* and the country has several timezones | [ipwho.is](https://ipwho.is), then [ipapi.co](https://ipapi.co) if it fails | Same as above | IP, country, city, approximate coordinates, timezone, ISP name |
 | Alibi guards your VPN, or hasn't recognised one yet | Cloudflare again, at `1.1.1.1` or `2606:4700:4700::1111` | Same as above, forced to the other kind of address (IPv6 or IPv4) | That address, to notice a VPN that only carries one kind |
 | You press *Run the check* on the setup page | `https://example.com`, opened in a tab of its own and closed again | What your browser sends any site you visit. Alibi adds nothing | The page, which Alibi then checks on your device |
 
@@ -24,7 +24,7 @@ network where VPN servers stand comes from a second table that ships with Alibi.
 - The lookups are sent **without cookies, credentials or a referrer** (`credentials: 'omit'`,
   `referrerPolicy: 'no-referrer'`).
 - With **No VPN** selected, no lookups run automatically.
-- If your VPN is not routing browser traffic, these services see your **real** IP. While sites are blocked because the VPN is down, that is every 30 seconds. The popup shows
+- If your VPN is not routing browser traffic, these services see your **real** IP. While sites are blocked because the VPN is down, that is every 30 seconds. With *Block sites without VPN* off and no VPN, it is every 15 seconds while Alibi's background is awake. The popup shows
   the detected IP so you can compare it with your VPN client.
 - These are third-party services with their own privacy policies. Alibi does not control what they
   log.

@@ -25,9 +25,14 @@ const CONTROLS = [
   ...['relay', 'off', 'filter'].map((v) => ['protection', '#webrtc-js', v, 'webrtc.jsMode', v]),
   ...['leave', 'auto'].map((v) => ['protection', '#webrtc-policy', v, 'webrtc.policy', v]),
   ...['ip', 'country'].map((v) => ['safety', '#home-match', v, 'connection.homeMatch', v]),
-  ['safety', '#conn-auto', true, 'connection.auto', true],
-  ['safety', '#conn-auto', false, 'connection.auto', false],
-  ...['pause', 'alert', 'block'].map((v) => ['safety', '#on-drop', v, 'connection.onDrop', v]),
+  ['vpn', '#off-mode [data-v=rest]', 'click', 'connection.auto', true],
+  ['vpn', '#off-mode [data-v=browse]', 'click', 'connection.onDrop', 'browse'],
+  ['vpn', '#off-mode [data-v=browse]', 'click', 'connection.auto', false],
+  ['safety', '#warn-off', true, 'connection.onDrop', 'alert'],
+  ['safety', '#warn-off', false, 'connection.onDrop', 'browse'],
+  ['vpn', '#off-mode [data-v=block]', 'click', 'connection.onDrop', 'block'],
+  [null, '#guard', false, 'connection.onDrop', 'browse'],
+  [null, '#guard', true, 'connection.onDrop', 'block'],
   ...['reload', 'all', 'mark'].map((v) => ['safety', '#on-exit', v, 'connection.onExitChange', v]),
   ...['windows', 'macos', 'linux', 'auto'].map((v) => ['persona', '#persona-os', v, 'persona.os', v]),
   ...['low', 'mid', 'high', 'auto'].map((v) => ['persona', '#persona-tier', v, 'persona.tier', v]),
@@ -51,6 +56,8 @@ test('popup: every control saves its setting and still shows it when the popup i
     if (!tab) return;
     await popup.click('#open-prefs');
     await popup.click(`.tabs [data-tab=${tab}]`);
+    const closed = popup.locator('.panel.on details:not([open]) > summary:visible');
+    while (await closed.count()) await closed.first().click(); // "Advanced"
   };
   const tried = new Set();
   for (const [tab, control, pick, path, value] of CONTROLS) {
@@ -86,17 +93,17 @@ test('popup: every control saves its setting and still shows it when the popup i
   // the shields, one by one, off or on and back
   await alibi.set({ deferToBrave: false }); // Brave's own are locked otherwise
   await open('protection');
-  const count = await popup.locator('#toggles input').count();
+  const count = await popup.locator('[data-module]').count();
   expect(count).toBe(16);
   for (let i = 0; i < count; i++) {
     const shields = async () => Object.values((await alibi.state()).settings.modules).filter(Boolean).length;
     const was = await shields();
-    const on = await popup.locator('#toggles input').nth(i).isChecked();
-    await popup.locator('#toggles label').nth(i).click();
+    const on = await popup.locator('[data-module]').nth(i).isChecked();
+    await popup.locator('.tog').nth(i).click();
     await expect.poll(shields, { message: `shield ${i}` }).toBe(on ? was - 1 : was + 1);
     await open('protection');
-    expect(await popup.locator('#toggles input').nth(i).isChecked(), `shield ${i}`).toBe(!on);
-    await popup.locator('#toggles label').nth(i).click();
+    expect(await popup.locator('[data-module]').nth(i).isChecked(), `shield ${i}`).toBe(!on);
+    await popup.locator('.tog').nth(i).click();
     await expect.poll(shields).toBe(was);
   }
   // nothing the popup offers was forgotten here

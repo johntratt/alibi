@@ -91,8 +91,8 @@ Alibi works next to your VPN. It isn't a VPN or a kill switch, and it can't stop
   iframes and workers, but a site can see its canvas change when you reload, so use it knowingly.
 - Shows what each site sees. A built-in check compares the page, its iframes and workers with your
   VPN exit, and a tracker counter shows which fingerprinting APIs the site has read.
-- Watches your connection. If the VPN drops, the badge turns red (**DROP**) and sites can be
-  blocked until it's back. When a VPN extension switches servers, Alibi follows right away.
+- Works with or without a VPN. With **Block sites without VPN** on, sites are blocked until a dropped VPN is back, and the badge turns red (**DROP**).
+  With it off, you browse without a VPN too, still disguised. When a VPN extension switches servers, Alibi follows right away.
 - Fixes broken sites in one click: per-site rules turn off only the shield that breaks a site.
 - Plays along with Brave: let Brave handle hardware randomization, or switch to Alibi's.
 
@@ -167,10 +167,11 @@ A few things worth knowing:
 ## What the popup tells you
 
 Green *Protected* only appears when the open tab answered that Alibi runs there and Alibi recognises
-your VPN (or you chose *No VPN*). Everything else:
+your VPN. Everything else:
 
 | The popup says | What it means | What to do |
 |---|---|---|
+| **Disguised** (blue) | Your fingerprint is disguised and there is no VPN: you chose *No VPN*, or *Block sites without VPN* is off. Sites see your own address | Nothing. Alibi matches your VPN once it's on |
 | **Not protected** | *Allow User Scripts* is off. Alibi changes nothing | Turn it on: `chrome://extensions` → Alibi → Details |
 | **Not protected here** | Alibi doesn't run in this tab | Reload the tab |
 | **Partly protected here** | A frame or background worker on this page runs without Alibi | Reload. If it stays, the site's own rules forbid it |
@@ -180,8 +181,8 @@ your VPN (or you chose *No VPN*). Everything else:
 | **No VPN recognised** | This connection isn't one Alibi recognises as a VPN. Once it has seen your VPN, sites wait here | Connect the VPN. If it's on already, press **This is my VPN**, once |
 | **VPN leaks** | Your VPN carries only IPv4 or only IPv6 | Turn on leak protection in your VPN app |
 | **VPN not confirmed** | The check fails. With *Block sites*, sites wait | Connect the VPN. Alibi tries again every 30 seconds |
-| **VPN not checked** | You picked the country yourself, so there are no lookups | Nothing, or pick another way under *Find exit location* |
-| **VPN dropped** | You're on your home connection, or the one from before the VPN | Connect the VPN, or press **Allow** |
+| **VPN not checked** | You picked the country yourself, so there are no lookups | Nothing, or pick another way under *Find VPN location* |
+| **VPN dropped** | You're on your home connection, or the one from before the VPN | Connect the VPN, or press **Allow for now**. To always browse without it too, turn off **Block sites without VPN** |
 | **Brave in the way** | Brave also changes what Alibi changes | See [Brave](#brave) |
 | **Error** | Something failed, for example setting the block. The popup says what | Reload Alibi on the extensions page. If it comes back, [report it](../../issues) |
 
@@ -218,7 +219,7 @@ Brave. If a design tool can't find your fonts, turn *Fonts* off for that site (B
 
 ## Picking the country yourself
 
-**Preferences → Connection → Find exit location → I'll pick the country** skips exit detection
+**Preferences → Connection → Advanced → Find VPN location → I'll pick the country** skips exit detection
 entirely: no IP echo, no lookups. Choose the country (and the city, for countries with several
 timezones) and Alibi matches timezone, language and location to it. Without an IP, two things
 can't work in this mode: VPN-drop detection, and WebRTC's "only show the exit IP" filter, which then
@@ -265,15 +266,18 @@ Once it has recognised your VPN for the first time, it guards it. It tells these
 
 - **On the VPN**: green. Everything is matched to the exit, as usual.
 - **No VPN recognised**, or your own connection (it dropped): the icon turns red or amber and, depending on
-  *If the VPN drops*, Alibi blocks all sites, pauses itself, or only warns. Blocked pages show
-  Chrome's "blocked by an extension" error. Press **Allow** in the popup to carry on without the VPN
+  *When my VPN is off* under **Preferences → Connection**, Alibi blocks all sites, lets you keep browsing, or turns itself off too. Blocked pages show
+  Chrome's "blocked by an extension" error. Press **Allow for now** in the popup to carry on without the VPN
   until the exit changes. WebSockets a page already had open are closed, and the popup says to which
   servers. Connections opened inside its workers are closed too, and so are calls and streams a page is still reading.
   A page with a worker Alibi can't reach is loaded again instead, so unsent text there is lost. Files the browser itself is
   downloading go on.
 - **Not confirmed** (the browser just started, the network changed, or the check failed): with *Block
   sites*, sites wait until Alibi has confirmed the VPN, then load by themselves.
-- **Home, on purpose**: with *Only protect when the VPN is on*, Alibi stays completely off on your own
+- **No VPN, on purpose**: turn off **Block sites without VPN** in the popup. Nothing is blocked then, your fingerprint stays disguised, and sites see
+  your own address. The popup is blue, not green. Alibi keeps looking for the VPN and matches it once it's on. A VPN app tells nobody when it connects:
+  while you browse Alibi usually notices within 20 seconds, at the latest at the next regular check. Until then your clock still says where you were before.
+- **Home, as yourself**: with *Alibi off*, Alibi stays completely off on your own
   connection, so sites see one consistent real you, and switches back on as soon as the VPN is back.
 
 **How late it can be.** A VPN extension that disconnects is noticed at once. A VPN app tells nobody that it dropped, so Alibi asks for
@@ -381,12 +385,12 @@ There's also a local test page (over 80 checks) and a few others. See
 ### Latest results
 
 <!-- results -->
-Alibi 2.1.0 on Windows:
+Alibi 2.2.0 on Windows:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 124/124 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 148/148 pass |
+| Unit tests (`npm test`) | 125/125 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 150/150 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |

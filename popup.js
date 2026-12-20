@@ -9,30 +9,39 @@ import { siteOf } from './lib/site.js';
 import { askFrames, tabProtection } from './lib/ask.js';
 import { mergeCounters, classifyTracking, explainTracking } from './lib/tracking.js';
 import { SUSPECTS, candidates, effectiveModules } from './lib/siterules.js';
-import { exitCheckDue, isHome, isGuarded, WATCH_EXIT_MS } from './lib/connection.js';
+import { exitCheckDue, isHome, isGuarded, browsesFreely, WATCH_EXIT_MS } from './lib/connection.js';
 import { sameTz } from './lib/tzname.js';
 import { PRESETS, presetRule, matchPreset } from './lib/presets.js';
 
 const $ = (id) => document.getElementById(id);
 
-const MODULES = [
-  ['navigator', 'Navigator'],
-  ['timezone', 'Timezone'],
-  ['intl', 'Locale (Intl)'],
-  ['webrtc', 'WebRTC'],
-  ['geolocation', 'Geolocation'],
-  ['media', 'Media devices'],
-  ['canvas', 'Canvas'],
-  ['webgl', 'WebGL'],
-  ['audio', 'Audio'],
-  ['rects', 'Client rects'],
-  ['fonts', 'Fonts'],
-  ['workers', 'Workers'],
-  ['sharedWorkers', 'Shared workers'],
-  ['screen', 'Screen'],
-  ['serviceWorkers', 'Service workers'],
-  ['detect', 'Tracker counter'],
+// what is hidden: plain words, and the technical name
+const SHIELDS = [
+  ['My computer', [
+    ['webgl', 'Graphics card', 'WebGL'],
+    ['navigator', 'Processor, RAM', 'Navigator'],
+    ['canvas', 'Drawing', 'Canvas'],
+    ['audio', 'Sound', 'Audio'],
+    ['fonts', 'Fonts', 'Fonts'],
+    ['media', 'Cameras, mics', 'Media devices'],
+  ]],
+  ['My location', [
+    ['timezone', 'Clock', 'Timezone'],
+    ['geolocation', 'Map position', 'Geolocation'],
+    ['webrtc', 'Video calls', 'WebRTC'],
+    ['intl', 'Date format', 'Locale (Intl)'],
+  ]],
+  ['In the background', [
+    ['workers', 'Helpers', 'Workers'],
+    ['sharedWorkers', 'Shared helpers', 'Shared workers'],
+    ['serviceWorkers', 'Installed ones', 'Service workers'],
+    ['detect', 'Show trackers', 'Tracker counter'],
+  ]],
 ];
+const RISKY = [['Can make you stand out', [
+  ['screen', 'Screen size', 'Screen'],
+  ['rects', 'Text size', 'Client rects'],
+]]];
 
 const MODULE_TIPS = {
   serviceWorkers: 'Stops sites from installing a service worker, which would see your real device. Offline mode and notifications of web apps need one: turn this off for such a site under “Broken?”.',
@@ -48,9 +57,14 @@ const MODULE_TIPS = {
 const SHIELDS_URL = 'chrome://settings/shields';
 
 const VPN_HINTS = {
-  none: 'Timezone, language and location stay as they really are.',
-  system: 'WireGuard, OpenVPN, Mullvad, NordVPN apps… WebRTC stays on the tunnel.',
-  extension: 'Windscribe, Proton and similar. WebRTC UDP stays in the proxy.',
+  none: 'Clock and location stay your own.',
+  system: 'Mullvad, NordVPN, WireGuard…',
+  extension: 'Windscribe, Proton…',
+};
+const OFF_HINTS = {
+  block: 'Nothing loads until the VPN is back.',
+  browse: 'Still disguised, but sites see your real IP.',
+  rest: 'Sites see the real you until the VPN is on.',
 };
 
 async function send(type, extra = {}) {
@@ -119,14 +133,12 @@ const EARLY_NOTE_MS = 10 * 60_000;
 
 /** What the guard does right now, and how late it can be. */
 function guardText(s, conn) {
-  if (s.vpn.type === 'none') return 'You chose “No VPN”, so there is nothing to guard.';
-  if (!isGuarded(s)) return conn.state === 'unguarded' ? 'Alibi starts guarding by itself once it has recognised your VPN.' : 'Sites aren’t blocked when your VPN drops.';
-  const lag = `about ${WATCH_EXIT_MS / 1000 + 5} seconds`;
-  const late = s.vpn.type === 'system'
-    ? `A VPN app doesn’t tell Alibi when it drops, so sites can see your real address for ${lag}.`
-    : state.geo && state.geo.direct ? `Your VPN extension lets sites through directly when its server can’t be reached. Alibi can notice that ${lag} late.`
-    : 'Alibi blocks sites when your VPN extension disconnects.';
-  return `${late} Turn on the kill switch of your VPN too: only that stops everything.`;
+  if (s.vpn.type === 'none') return 'No VPN chosen, so nothing is blocked.';
+  if (browsesFreely(s)) return 'You can browse without a VPN. Sites see your real IP then.';
+  if (!isGuarded(s)) return conn.state === 'unguarded' ? 'Starts by itself once Alibi sees your VPN.' : 'Sites aren’t blocked when the VPN is off.';
+  const late = s.vpn.type === 'system' || (state.geo && state.geo.direct)
+    ? `If your VPN drops, sites are blocked after up to ${WATCH_EXIT_MS / 1000 + 5} seconds.` : 'If your VPN disconnects, sites are blocked at once.';
+  return `${late} Use your VPN’s kill switch too: only that stops everything.`;
 }
 
 /** True when the tab itself answered that no Alibi is running there, though it should be. */
@@ -150,10 +162,11 @@ function braveConflict() {
   return farbling === true && s.deferToBrave === false && !!site && !s.excludedSites.includes(site);
 }
 
+let reloadDue = false; // a setting changed since this popup opened: the tab still has the old ones
 let privateAllowed = null; // may Alibi run in private windows? null: not asked yet
 
 function setTone(el, tone) {
-  el.classList.remove('ok', 'warn', 'err', 'off');
+  el.classList.remove('ok', 'info', 'warn', 'err', 'off');
   if (tone) el.classList.add(tone);
 }
 
@@ -168,62 +181,71 @@ function render() {
 
   // header + hero
   $('enabled').checked = s.enabled;
-  const pill = $('mode-pill');
   const hero = $('hero');
-  let tone, title, pillText, mark;
-  if (!s.enabled) [tone, title, pillText, mark] = ['off', 'Paused', '', 'i-pause'];
-  else if (mode === 'error' || errs.length) [tone, title, pillText, mark] = ['err', 'Error', '', 'i-alert'];
-  else if (conn.dropped) [tone, title, pillText, mark] = ['err', 'VPN dropped', '', 'i-alert'];
-  else if (conn.block && conn.state === 'stale') [tone, title, pillText, mark] = ['warn', 'VPN not confirmed', '', 'i-alert'];
-  else if (conn.block && conn.state === 'unproven') [tone, title, pillText, mark] = ['warn', conn.leak ? 'VPN leaks' : 'No VPN recognised', '', 'i-alert'];
-  else if (conn.block) [tone, title, pillText, mark] = ['warn', 'Checking your VPN', '', 'i-pause'];
-  else if (mode === 'home') [tone, title, pillText, mark] = ['off', 'Home: not needed', '', 'i-pause'];
-  else if (mode === 'needsUserScripts') [tone, title, pillText, mark] = ['err', 'Not protected', '', 'i-alert'];
-  else if (mode === 'userScripts' && uncovered()) [tone, title, pillText, mark] = ['err', 'Not protected here', '', 'i-alert'];
-  else if (mode === 'userScripts' && gaps()) [tone, title, pillText, mark] = ['warn', 'Partly protected here', '', 'i-alert'];
-  else if (mode === 'userScripts' && braveConflict()) [tone, title, pillText, mark] = ['warn', 'Brave in the way', '', 'i-alert'];
-  else if (mode === 'userScripts' && ['stale', 'unknown'].includes(conn.state)) [tone, title, pillText, mark] = ['warn', 'VPN not confirmed', '', 'i-alert'];
-  else if (mode === 'userScripts' && ['unguarded', 'unproven'].includes(conn.state)) [tone, title, pillText, mark] = ['warn', conn.leak ? 'VPN leaks' : 'No VPN recognised', '', 'i-alert'];
-  else if (mode === 'userScripts' && conn.state === 'manual') [tone, title, pillText, mark] = ['warn', 'VPN not checked', '', 'i-alert'];
-  else if (mode === 'userScripts' && offHere()) [tone, title, pillText, mark] = ['off', 'Off for this site', '', 'i-pause'];
-  else if (mode === 'userScripts' && unconfirmed()) [tone, title, pillText, mark] = covered === null ? ['warn', 'Can’t check this tab', '', 'i-alert'] : ['off', 'Checking this tab', '', 'i-pause'];
-  else if (mode === 'userScripts') [tone, title, pillText, mark] = ['ok', 'Protected', '', 'i-check'];
-  else [tone, title, pillText, mark] = ['off', 'Starting', '', 'i-pause'];
+  let tone, title, mark;
+  if (!s.enabled) [tone, title, mark] = ['off', 'Paused', 'i-pause'];
+  else if (mode === 'error' || errs.length) [tone, title, mark] = ['err', 'Error', 'i-alert'];
+  else if (conn.dropped) [tone, title, mark] = ['err', 'VPN dropped', 'i-alert'];
+  else if (conn.block && conn.state === 'stale') [tone, title, mark] = ['warn', 'VPN not confirmed', 'i-alert'];
+  else if (conn.block && conn.state === 'unproven') [tone, title, mark] = ['warn', conn.leak ? 'VPN leaks' : 'No VPN recognised', 'i-alert'];
+  else if (conn.block) [tone, title, mark] = ['warn', 'Checking your VPN', 'i-pause'];
+  else if (mode === 'home') [tone, title, mark] = ['off', 'Home: not needed', 'i-pause'];
+  else if (mode === 'needsUserScripts') [tone, title, mark] = ['err', 'Not protected', 'i-alert'];
+  else if (mode === 'userScripts' && uncovered()) [tone, title, mark] = ['err', 'Not protected here', 'i-alert'];
+  else if (mode === 'userScripts' && gaps()) [tone, title, mark] = ['warn', 'Partly protected here', 'i-alert'];
+  else if (mode === 'userScripts' && braveConflict()) [tone, title, mark] = ['warn', 'Brave in the way', 'i-alert'];
+  else if (mode === 'userScripts' && ['stale', 'unknown'].includes(conn.state)) [tone, title, mark] = ['warn', 'VPN not confirmed', 'i-alert'];
+  else if (mode === 'userScripts' && ['unguarded', 'unproven'].includes(conn.state)) [tone, title, mark] = ['warn', conn.leak ? 'VPN leaks' : 'No VPN recognised', 'i-alert'];
+  else if (mode === 'userScripts' && conn.state === 'manual') [tone, title, mark] = ['warn', 'VPN not checked', 'i-alert'];
+  else if (mode === 'userScripts' && offHere()) [tone, title, mark] = ['off', 'Off for this site', 'i-pause'];
+  else if (mode === 'userScripts' && unconfirmed()) [tone, title, mark] = covered === null ? ['warn', 'Can’t check this tab', 'i-alert'] : ['off', 'Checking this tab', 'i-pause'];
+  else if (mode === 'userScripts' && conn.state !== 'vpn') [tone, title, mark] = ['info', 'Disguised', 'i-check']; // green is for the VPN
+  else if (mode === 'userScripts') [tone, title, mark] = ['ok', 'Protected', 'i-check'];
+  else [tone, title, mark] = ['off', 'Starting', 'i-pause'];
   setTone(hero, tone);
-  pill.textContent = pillText;
   $('hero-title').textContent = title;
   $('hero-mark').setAttribute('href', '#' + mark);
+  // green is for the VPN. Without one the colour is blue, and it says so
+  $('mode-pill').textContent = tone === 'ok' ? 'VPN on' : tone === 'info' ? 'No VPN' : '';
   let alertText = '';
   const dropAction = s.connection && s.connection.onDrop;
   if (s.enabled && errs.length) alertText = errs.join(' · ');
   else if (s.enabled && conn.leak) alertText = `Your VPN doesn’t carry ${conn.leak === 'ipv6' ? 'IPv6' : 'IPv4'}: sites can see ${conn.dropped ? 'your home address' : 'the address of the network you’re on'}${conn.block ? ', so they are blocked' : ''}. Turn on leak protection in your VPN app.`;
-  else if (s.enabled && conn.block && conn.state === 'unproven') alertText = 'This connection isn’t one Alibi recognises as a VPN, so sites are blocked. Connect your VPN. If it’s on already, tell Alibi.';
-  else if (s.enabled && conn.block && !conn.dropped) alertText = conn.state === 'stale' ? 'Alibi can’t confirm that your VPN is on, so sites are blocked. It keeps trying.' : 'Sites wait until Alibi has confirmed your VPN.';
-  else if (s.enabled && conn.dropped && conn.block) alertText = 'You’re on your home connection: sites are blocked until the VPN is back.'
+  else if (s.enabled && conn.block && conn.state === 'unproven') alertText = 'Alibi doesn’t see your VPN, so sites are blocked.';
+  else if (s.enabled && conn.block && !conn.dropped) alertText = conn.state === 'stale' ? 'Sites are blocked: Alibi can’t check your VPN. It keeps trying.' : 'Sites wait until your VPN is checked.';
+  else if (s.enabled && conn.dropped && conn.block) alertText = 'Your VPN is off, so sites are blocked.'
     + (status.closed && status.closed.length ? ` Closed ${status.closed.length} open connection${status.closed.length === 1 ? '' : 's'}: ${[...new Set(status.closed)].slice(0, 3).join(', ')}.` : '');
-  else if (s.enabled && conn.dropped) alertText = dropAction === 'pause' ? 'You’re on your home connection: Alibi is paused.' : 'You’re on your home connection, not the VPN.';
+  else if (s.enabled && conn.dropped) alertText = dropAction === 'pause' ? 'Your VPN is off, so Alibi is off too.' : 'Your VPN is off: sites see your real IP.';
   else if (s.enabled && mode === 'needsUserScripts') alertText = `Turn on ${userScriptsSwitch()}. Without it Alibi can’t start before a page does, so it does nothing.`;
   else if (s.enabled && mode === 'userScripts' && uncovered()) alertText = 'Alibi isn’t running in this tab. Reload it.';
   else if (s.enabled && mode === 'userScripts' && gaps()) alertText = `${gaps()} on this page can see your real device.`;
   else if (s.enabled && mode === 'userScripts' && covered && covered.dead) alertText = `Part of this page may not work: the browser refused to start ${covered.dead} background worker${covered.dead === 1 ? '' : 's'} with Alibi in ${covered.dead === 1 ? 'it' : 'them'}. Reload it, or turn off Workers under “Site broken?”.`;
   else if (s.enabled && braveConflict()) alertText = 'Brave’s fingerprint blocking is on for this site.';
-  else if (s.enabled && mode === 'userScripts' && ['stale', 'unknown'].includes(conn.state)) alertText = 'Your device is disguised, but Alibi can’t confirm that your VPN is on. Sites aren’t blocked.';
-  else if (s.enabled && mode === 'userScripts' && ['unguarded', 'unproven'].includes(conn.state)) alertText = 'Your device is disguised, but this connection isn’t one Alibi recognises as a VPN. Connect your VPN. If it’s on already, tell Alibi.';
-  else if (s.enabled && mode === 'userScripts' && conn.state === 'manual') alertText = 'Your device is disguised. You picked the country by hand, so Alibi doesn’t check whether your VPN is on.';
-  else if (s.enabled && mode === 'userScripts' && covered === null && unconfirmed()) alertText = 'This tab doesn’t answer, so Alibi can’t tell whether it runs there. It may be busy, or a page extensions can’t look into.';
-  else if (s.enabled && staleTab) alertText = 'This tab is from before your VPN changed. Reload it to match.';
+  else if (s.enabled && mode === 'userScripts' && ['stale', 'unknown'].includes(conn.state)) alertText = 'You’re disguised, but Alibi can’t check your VPN.';
+  else if (s.enabled && mode === 'userScripts' && ['unguarded', 'unproven'].includes(conn.state)) alertText = 'You’re disguised, but Alibi doesn’t see your VPN.';
+  else if (s.enabled && mode === 'userScripts' && covered === null && unconfirmed()) alertText = 'This tab doesn’t answer. It may be busy.';
+  // good to know, but nothing to do: a quiet line above the button
   const { early } = state;
-  if (s.enabled && early && Date.now() - early.at < EARLY_NOTE_MS && (!alertText || conn.block)) {
-    alertText += `${alertText ? ' ' : ''}The browser opened ${early.hosts.slice(0, 2).join(', ')} before Alibi had started, so Alibi loaded it again.${early.exposed ? ' If your VPN was off, the site saw your home address.' : ''}`;
+  const showEarly = !!(s.enabled && early && Date.now() - early.at < EARLY_NOTE_MS);
+  $('early-note').hidden = !showEarly;
+  if (showEarly) {
+    const { hosts } = early;
+    const which = hosts.length === 1 ? hosts[0] : `${hosts.length} sites`;
+    $('early-text').textContent = early.exposed
+      ? `${which} opened before Alibi. If your VPN was off, ${hosts.length === 1 ? 'it' : 'they'} saw your home address.`
+      : `Reloaded ${which} to protect ${hosts.length === 1 ? 'it' : 'them'}.`;
+    $('early-note').title = `Opened before Alibi had started: ${hosts.join(', ')}`;
+    $('early-note').classList.toggle('warn', !!early.exposed);
   }
+  $('manual-note').hidden = !(s.enabled && mode === 'userScripts' && conn.state === 'manual' && !alertText);
   $('alert').hidden = !alertText;
+  $('alert').classList.toggle('long', alertText.length > 110);
   $('persona-label').textContent = alertText;
   let fix = !s.enabled ? null : mode === 'needsUserScripts' ? 'details' : mode === 'userScripts' && uncovered() ? 'reload' : mode === 'userScripts' && braveConflict() ? 'shields' : null;
   if (s.enabled && conn.block) fix = 'allow';
-  if (s.enabled && !fix && staleTab && mode === 'userScripts') fix = 'reload';
   $('confirm-vpn').hidden = !(s.enabled && !errs.length && ['unproven', 'unguarded'].includes(conn.state) && !conn.leak && mode !== 'needsUserScripts' && geo && geo.ip && !geo.stale);
   $('open-details').hidden = !fix;
-  $('open-details').textContent = fix === 'allow' ? 'Allow' : fix === 'reload' ? 'Reload' : 'Fix';
+  $('open-details').textContent = fix === 'allow' ? 'Allow for now' : fix === 'reload' ? 'Reload' : 'Fix';
   $('open-details').dataset.fix = fix || '';
 
   // VPN exit card
@@ -232,14 +254,14 @@ function render() {
   if (!vpnOn) {
     $('exit-city').textContent = 'No VPN';
     cc.textContent = '';
-    $('exit-ip').textContent = 'Direct connection';
-    $('exit-meta').textContent = 'Choose your VPN in Preferences';
+    $('exit-ip').textContent = 'Your own connection';
+    $('exit-meta').textContent = 'Sites see your real IP';
   } else if (geo) {
     $('exit-city').textContent = geo.city || countryName(geo.countryCode) || geo.ip;
     $('exit-city').title = [geo.city, countryName(geo.countryCode)].filter(Boolean).join(', ');
     cc.textContent = geo.countryCode || '';
     $('exit-ip').textContent = geo.provider === 'manual' ? 'Picked by you' : geo.ip + (geo.stale ? ' · offline' : '');
-    $('exit-meta').textContent = geo.timezoneGuess ? `${geo.timezone}? Pick your exit city in Preferences`
+    $('exit-meta').textContent = geo.timezoneGuess ? 'Pick your city in Preferences'
       : geo.org || geo.timezone || '';
     $('exit-meta').title = [geo.org, geo.timezone].filter(Boolean).join(' · ');
   } else {
@@ -249,33 +271,43 @@ function render() {
     $('exit-meta').textContent = '';
   }
   $('refresh-geo').hidden = !vpnOn;
+  $('guard-row').hidden = !vpnOn;
+  $('choose-vpn').hidden = vpnOn;
+  const manualExit = s.vpn.provider === 'manual';
+  const off = offMode(s);
+  $('guard').checked = off === 'block' && !manualExit;
+  $('guard').disabled = manualExit;
+  $('guard-note').textContent = manualExit ? 'Not with a country picked by hand' : off === 'block' ? (isGuarded(s) ? 'On' : 'Starts once Alibi sees your VPN') : off === 'rest' ? 'Off: Alibi rests without VPN' : 'Off: you can browse without VPN';
 
   // quick facts: green only for what holds right now. Without a confirmed VPN, what Alibi matches is
   // your home connection or the last exit seen; and where it doesn't run, sites get the real values.
   const running = s.enabled && mode === 'userScripts' && conn.spoof !== false;
   const atHome = conn.state === 'home' && isHome(geo, s.home, s.connection && s.connection.homeMatch);
-  const good = ['vpn', 'off'].includes(conn.state) ? 'ok' : 'warn';
+  const good = conn.state === 'vpn' ? 'ok' : ['novpn', 'off'].includes(conn.state) ? 'info' : 'warn';
   const tzVal = $('fact-tz');
   if (running && persona && persona.timezone) { tzVal.textContent = persona.timezone; setTone(tzVal, good); }
-  else if (running && !atHome && vpnOn && geo && real && sameTz(geo.timezone, real.timezone)) { tzVal.textContent = good === 'ok' ? 'Matches VPN' : 'Matches last exit'; setTone(tzVal, good); }
+  else if (running && !atHome && vpnOn && conn.state !== 'novpn' && geo && real && sameTz(geo.timezone, real.timezone)) { tzVal.textContent = good === 'ok' ? 'Matches VPN' : 'Matches last VPN'; setTone(tzVal, good); }
   else { tzVal.textContent = real && real.timezone ? real.timezone + ' (real)' : 'Real'; setTone(tzVal, null); }
   const langs = running && persona && persona.nav && persona.nav.languages;
   $('fact-lang').textContent = langs && langs.length ? langs[0] : (real && real.languages && real.languages[0]) || 'Real';
   const w = status && status.webrtc;
   const rtc = $('fact-rtc');
   if (!s.modules.webrtc) { rtc.textContent = 'Off'; setTone(rtc, 'warn'); }
-  else if (w && /disable_non_proxied|default_public_interface/.test(w.value || '')) { rtc.textContent = 'Sealed'; setTone(rtc, 'ok'); }
+  else if (w && /disable_non_proxied|default_public_interface/.test(w.value || '')) { rtc.textContent = 'No leaks'; setTone(rtc, 'ok'); }
   else if (!running) { rtc.textContent = 'Real'; setTone(rtc, null); }
-  else { rtc.textContent = s.webrtc.jsMode === 'relay' ? 'Relay only' : 'Filtered'; setTone(rtc, 'ok'); }
+  else { rtc.textContent = s.webrtc.jsMode === 'relay' ? 'Relay only' : 'No leaks'; setTone(rtc, 'ok'); }
   const g = $('fact-geo');
   const gm = !running || !s.modules.geolocation ? 'real' : vpnOn ? s.vpn.geolocation : s.vpn.geolocation === 'block' ? 'block' : 'real';
-  g.textContent = { vpn: atHome ? 'Near your home' : good === 'ok' ? 'Near VPN exit' : 'Near last exit', block: 'Blocked', real: 'Real' }[gm];
+  g.textContent = { vpn: atHome ? 'Near your home' : conn.state === 'novpn' ? 'Near you' : good === 'ok' ? 'Near your VPN' : 'Near your last VPN', block: 'Blocked', real: 'Real' }[gm];
   setTone(g, gm === 'real' ? null : gm === 'vpn' ? good : 'ok');
 
   // this site
   const host = tab && tab.url ? (() => { try { return /^https?:/.test(tab.url) ? new URL(tab.url).hostname : ''; } catch { return ''; } })() : '';
   const site = siteOf(host);
   $('site').textContent = site || 'Not a website';
+  const due = !!site && (reloadDue || staleTab);
+  $('reload-tab').classList.toggle('due', due);
+  $('reload-text').textContent = staleTab ? 'VPN changed: reload tab' : due ? 'Reload tab to apply' : 'Reload tab';
   $('site-note').textContent = !site ? 'Alibi only runs on web pages' : !s.enabled ? 'Alibi is paused'
     : s.excludedSites.includes(site) ? 'Off for this site'
     : (() => {
@@ -306,16 +338,16 @@ function render() {
   $('private-open-2').hidden = !openPrivate;
   const c = s.connection || {};
   $('home-match').value = c.homeMatch || 'country';
-  $('conn-auto').checked = !!c.auto;
-  $('on-drop').value = c.onDrop || 'block';
-  $('drop-row').classList.toggle('locked', !!c.auto);
-  $('on-drop').disabled = !!c.auto;
   $('on-exit').value = c.onExitChange || 'mark';
 
   // VPN tab
-  for (const b of $('vpn-type').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === s.vpn.type);
+  for (const b of $('vpn-type').querySelectorAll('button')) { b.classList.toggle('on', b.dataset.v === s.vpn.type); b.setAttribute('aria-checked', String(b.dataset.v === s.vpn.type)); }
   $('vpn-hint').textContent = VPN_HINTS[s.vpn.type] || '';
   $('vpn-box').hidden = !vpnOn;
+  for (const b of $('off-mode').querySelectorAll('button')) { b.classList.toggle('on', b.dataset.v === off); b.setAttribute('aria-checked', String(b.dataset.v === off)); }
+  $('off-hint').textContent = OFF_HINTS[off];
+  $('warn-row').hidden = off !== 'browse';
+  $('warn-off').checked = c.onDrop === 'alert';
   $('sync-tz').checked = s.vpn.syncTimezone;
   $('sync-lang').checked = s.vpn.syncLanguage;
   $('geo-mode').value = s.vpn.geolocation;
@@ -348,14 +380,14 @@ function render() {
     sel.value = geo.timezone;
   }
   const ws = $('webrtc-status');
-  ws.className = 'hint';
+  ws.className = 'note';
   if (w && w.control === 'controlled_by_other_extensions') {
-    ws.textContent = `WebRTC network policy is set by your VPN extension (${w.value}).`;
+    ws.textContent = `Calls are routed by your VPN extension (${w.value}).`;
     ws.classList.add('ok');
   } else if (w && w.control === 'not_controllable') {
-    ws.textContent = `WebRTC network policy is locked by browser policy (${w.value}).`;
+    ws.textContent = `Calls are routed by your browser’s policy (${w.value}).`;
   } else if (w && vpnOn) {
-    ws.textContent = `WebRTC network policy: ${w.value}`;
+    ws.textContent = `Calls: ${w.value}`;
   } else ws.textContent = '';
 
   // Protection tab
@@ -369,27 +401,18 @@ function render() {
   else if (farbling === false) { fs.textContent = 'Brave off here'; fs.classList.add(engine === 'alibi' ? 'ok' : 'warn'); }
   else fs.textContent = '';
   const braveOwned = isBrave && s.deferToBrave !== false ? ['canvas', 'audio', 'webgl', 'screen', 'fonts'] : [];
-  const box = $('toggles');
-  box.textContent = '';
-  for (const [key, label] of MODULES) {
-    const l = document.createElement('label');
-    l.className = 'tog';
-    const name = document.createElement('span');
-    name.textContent = label;
-    const sw = document.createElement('span');
-    sw.className = 'switch';
-    const i = document.createElement('input');
-    i.type = 'checkbox';
+  if (!$('toggles').children.length) {
+    buildShields($('toggles'), SHIELDS);
+    buildShields($('toggles-more'), RISKY);
+  }
+  for (const i of document.querySelectorAll('[data-module]')) {
+    const key = i.dataset.module;
+    const brave = braveOwned.includes(key);
     i.checked = !!s.modules[key];
-    if (braveOwned.includes(key)) {
-      i.disabled = true;
-      l.classList.add('locked');
-      l.title = 'Handled by Brave';
-    } else if (MODULE_TIPS[key]) l.title = MODULE_TIPS[key];
-    i.addEventListener('change', () => save({ modules: { [key]: i.checked } }));
-    sw.append(i, document.createElement('span'));
-    l.append(name, sw);
-    box.append(l);
+    i.disabled = brave;
+    const l = i.closest('label');
+    l.classList.toggle('locked', brave);
+    l.title = brave ? 'Done by Brave' : MODULE_TIPS[key] || '';
   }
   $('counter-off').hidden = !!s.modules.detect;
   $('webrtc-js').value = s.webrtc.jsMode;
@@ -404,6 +427,34 @@ function render() {
   if (document.activeElement !== $('manual-tz')) $('manual-tz').value = s.persona.timezone || '';
   if (document.activeElement !== $('manual-lang')) $('manual-lang').value = s.persona.languages || '';
   renderDevice(s, persona, real);
+}
+
+/** What happens without the VPN, as the three choices under Connection. */
+function offMode(s) {
+  const c = s.connection || {};
+  if (c.auto || c.onDrop === 'pause') return 'rest';
+  return ['browse', 'alert'].includes(c.onDrop) ? 'browse' : 'block';
+}
+const OFF_MODES = { block: { auto: false, onDrop: 'block' }, browse: { auto: false, onDrop: 'browse' }, rest: { auto: true, onDrop: 'block' } };
+
+function buildShields(box, groups) {
+  const el = (tag, cls, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+  for (const [name, shields] of groups) {
+    const grid = el('div', 'toggles');
+    for (const [key, label, tech] of shields) {
+      const row = el('label', 'tog');
+      const text = el('span', '', label);
+      if (tech !== label) text.append(el('small', '', tech));
+      const sw = el('span', 'switch');
+      const i = Object.assign(document.createElement('input'), { type: 'checkbox' });
+      i.dataset.module = key;
+      i.addEventListener('change', () => save({ modules: { [key]: i.checked } }));
+      sw.append(i, document.createElement('span'));
+      row.append(text, sw);
+      grid.append(row);
+    }
+    box.append(el('h3', '', name), grid);
+  }
 }
 
 const OS_NAMES = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
@@ -518,7 +569,7 @@ function renderAudit(result, err) {
     }
     list.append(li);
   }
-  $('site-summary').textContent = score === null ? 'Check, tracking and fixes' : `Consistency ${score}/100`;
+  $('site-summary').textContent = score === null ? 'Test it, or fix a broken site' : `Disguise ${score}/100`;
 }
 
 async function runAudit() {
@@ -756,6 +807,7 @@ function mergeLocal(base, patch) {
 async function save(patch) {
   // Optimistic: show the change immediately, then sync with the service worker.
   state = { ...state, settings: mergeLocal(state.settings, patch) };
+  if (!patch.autoCheck && !patch.tracking) reloadDue = true;
   render();
   try {
     await send('saveSettings', { patch });
@@ -917,13 +969,17 @@ function bind() {
       await refresh();
       flash(btn, 'Saved ✓');
     } catch (err) {
-      btn.textContent = 'Save current';
+      btn.textContent = 'Save';
       $('home-info').textContent = err.message;
     }
   });
   $('home-match').addEventListener('change', (e) => save({ connection: { homeMatch: e.target.value } }));
-  $('conn-auto').addEventListener('change', (e) => save({ connection: { auto: e.target.checked } }));
-  $('on-drop').addEventListener('change', (e) => save({ connection: { onDrop: e.target.value } }));
+  for (const b of $('off-mode').querySelectorAll('button')) {
+    b.addEventListener('click', () => { if (offMode(state.settings) !== b.dataset.v) save({ connection: OFF_MODES[b.dataset.v] }); });
+  }
+  $('warn-off').addEventListener('change', (e) => save({ connection: { onDrop: e.target.checked ? 'alert' : 'browse' } }));
+  $('guard').addEventListener('change', (e) => save({ connection: OFF_MODES[e.target.checked ? 'block' : 'browse'] }));
+  $('choose-vpn').addEventListener('click', () => openPrefs('vpn'));
   $('on-exit').addEventListener('change', (e) => save({ connection: { onExitChange: e.target.value } }));
 }
 
@@ -937,8 +993,29 @@ async function askTab() {
   }
 }
 
+/** Was the tab opened before the last VPN change? */
+function askStale() {
+  if (tab && tabHost()) send('tabStale', { tabId: tab.id }).then((v) => { if (staleTab !== (v === true)) { staleTab = v === true; render(); } }).catch(() => {});
+}
+
+/**
+ * Follow the background while the popup is open. It writes its status in steps, so what was read when
+ * the popup opened may have been half done; and the VPN can come or go while somebody looks.
+ * Settings are left alone: the popup changes those itself and shows them before they are saved.
+ */
+function follow() {
+  chrome.storage.local.onChanged.addListener((changes) => {
+    const news = ['status', 'geo', 'persona', 'real'].filter((k) => changes[k]);
+    if (!state || !news.length) return;
+    state = { ...state, ...Object.fromEntries(news.map((k) => [k, changes[k].newValue])) };
+    render();
+    if (changes.status) askStale();
+  });
+}
+
 (async () => {
   bind();
+  follow();
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const shown = await renderFromStorage();
   privateAllowed = await chrome.extension.isAllowedIncognitoAccess();
@@ -955,7 +1032,7 @@ async function askTab() {
       .finally(() => $('refresh-geo').classList.remove('spin'));
   }
   askTab();
-  if (tab && tabHost()) send('tabStale', { tabId: tab.id }).then((v) => { staleTab = v === true; if (staleTab) render(); }).catch(() => {});
+  askStale();
   detectFarbling();
   // Report real GPU/screen only when they're missing or changed (WebGL init is slow).
   setTimeout(async () => {
