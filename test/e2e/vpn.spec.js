@@ -270,7 +270,7 @@ test('nothing to set up: green once Alibi recognises the VPN, and from then on a
   await exit(alibi.worker, VPN);
   await recheck(alibi);
   await expect.poll(async () => { const s = await alibi.state(); return [s.status.connection.state, s.settings.vpn.seen, s.status.keptAwake]; }).toEqual(['vpn', true, true]);
-  expect(await badge(alibi)).toEqual(GREEN);
+  await expect.poll(() => badge(alibi)).toEqual(GREEN);
   const { page } = await load(context);
   expect(await reach(page)).toBe('through');
   await exit(alibi.worker, { ip: '203.0.113.9', loc: 'GR' });
@@ -307,7 +307,7 @@ test('VPN guard off: browse without a VPN, disguised; the VPN is matched when it
   // the VPN comes on, and nobody tells Alibi: matched within 20 seconds, then gone again
   await exit(alibi.worker, VPN);
   await expect.poll(async () => { const s = await alibi.state(); return [s.status.connection.state, s.geo.ip]; }, { timeout: 25_000 }).toEqual(['vpn', VPN.ip]);
-  expect(await badge(alibi)).toEqual(GREEN);
+  await expect.poll(() => badge(alibi)).toEqual(GREEN); // coloured right after the status is written
   h = await hero(context, extensionId);
   expect([h.title, h.green]).toEqual(['Protected', true]);
   await exit(alibi.worker, HOME);
