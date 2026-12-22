@@ -296,6 +296,8 @@ test('presets, backup page: export, import into a changed setup, reset', async (
   expect(s.masterSeed).toBe(before.masterSeed); // identity survives a reset
 
   await page.setInputFiles('#file', file);
+  await expect(page.locator('#weaker li')).toHaveText(['Alibi is off on: off.example', 'Fewer shields on: maps.example']); // your own file, but it does lower them
+  await page.click('#weaker-yes');
   await expect(page.locator('#msg')).toContainText('Imported');
   s = (await alibi.state()).settings;
   expect(s.siteRules).toEqual({ 'maps.example': { webgl: false, canvas: false } });
@@ -306,6 +308,56 @@ test('presets, backup page: export, import into a changed setup, reset', async (
   const web = await context.newPage();
   await web.goto(PAGE);
   expect(await web.evaluate(() => typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage)).toBe(true);
+});
+
+test('a settings file made to harm: what means nothing stays out, and what lowers the protection asks first', async ({ alibi, context, extensionId }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/backup.html`);
+  const give = async (settings) => {
+    await page.evaluate(() => { document.getElementById('msg').textContent = ''; });
+    await page.setInputFiles('#file', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ kind: 'alibi-settings', settings: { settingsVersion: 6, ...settings } })) });
+    await expect(page.locator('#msg')).not.toHaveText('');
+  };
+  const stored = async () => (await alibi.state()).settings;
+  const before = await stored();
+
+  // each of these got in before, and each switched something off without a word
+  await give({ siteSalts: { localhost: { a: 1 } }, connection: { onDrop: 'xyz' }, vpn: { checkMinutes: -5, type: 'zzz', known: ['everything'] }, siteRules: { localhost: 'abc' } });
+  await expect(page.locator('#msg')).toContainText('Ignored: siteSalts.localhost, connection.onDrop, vpn.checkMinutes, vpn.type, vpn.known, siteRules.localhost');
+  expect(await stored()).toEqual(before);
+  const web = await context.newPage();
+  await web.goto(PAGE);
+  expect(await web.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe('Asia/Tokyo');
+
+  // possible values, but less protection: nothing changes until the user has seen what would
+  const harm = { enabled: false, connection: { onDrop: 'browse' }, vpn: { known: ['203.0.113.0/24'] }, excludedSites: ['bank.example'] };
+  await give(harm);
+  await expect(page.locator('#weaker li')).toHaveText(['Alibi is turned off', 'Sites are no longer blocked without the VPN', 'Networks that count as your VPN: 203.0.113.0/24', 'Alibi is off on: bank.example']);
+  expect(await stored()).toEqual(before);
+  await page.click('#weaker-no');
+  await expect(page.locator('#weaker')).toBeHidden();
+  expect(await stored()).toEqual(before);
+  // the background asks, not the page: a page that says nothing, or yes to something else, changes nothing
+  const text = JSON.stringify({ kind: 'alibi-settings', settings: harm });
+  for (const accept of [undefined, true, ['Alibi is turned off']]) expect((await alibi.call({ type: 'restoreSettings', text, accept })).ask).toBe(true);
+  await expect(alibi.call({ type: 'restoreSettings', settings: harm })).rejects.toThrow(/not an Alibi settings file/);
+  await expect(alibi.set({ connection: { onDrop: 'xyz' } })).rejects.toThrow(/connection\.onDrop/);
+  await expect(alibi.call({ type: 'setSiteRules', site: 'localhost', rule: { nope: false } })).rejects.toThrow(/siteRules\.localhost\.nope/);
+  expect(await stored()).toEqual(before);
+  await give(harm);
+  await page.click('#weaker-yes');
+  await expect(page.locator('#msg')).toContainText('Imported');
+  expect(await stored()).toMatchObject(harm);
+});
+
+test('settings an older version let in are put right at the next start', async ({ alibi }) => {
+  const s = (await alibi.state()).settings;
+  await alibi.worker.evaluate(async (settings) => { await chrome.storage.local.set({ settings }); },
+    { ...s, siteSalts: { localhost: { a: 1 }, 'ok.example': 'abc' }, connection: { ...s.connection, onDrop: 'xyz' }, vpn: { ...s.vpn, type: 'system' } });
+  await alibi.worker.evaluate(() => globalThis.alibi.startOver());
+  const now = (await alibi.state()).settings;
+  expect([now.connection.onDrop, now.siteSalts, now.vpn.type, now.masterSeed]).toEqual(['block', { 'ok.example': 'abc' }, 'system', s.masterSeed]);
 });
 
 test('new identity for one site: new canvas there, its cookies and storage gone, other sites untouched', async ({ alibi, context, extensionId }) => {
@@ -613,7 +665,7 @@ test('Tracking tab: says in plain words what a site was told', async ({ context,
   await popup.goto(`chrome-extension://${extensionId}/popup.html`);
   await popup.click('#open-site');
   await popup.click('[data-stab="tracking"]');
-  await expect(popup.locator('#track-title')).toContainText('checked your device in');
+  await expect(popup.locator('#track-title')).toContainText('checked your device in', { timeout: 12_000 });
   const canvas = popup.locator('#track-list li', { hasText: 'Hidden drawing test' });
   await expect(canvas.locator('.track-head .verdict')).toHaveText('Disguised');
 });

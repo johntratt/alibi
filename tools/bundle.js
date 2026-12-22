@@ -9,10 +9,12 @@
  * The sources stay as they are; this only puts them together, in import order. It refuses to guess:
  * any import or export it doesn't know, or one name in two modules, stops it.
  *
- *   node tools/bundle.js           write background.bundle.js
- *   node tools/bundle.js --check   exit 1 if the file on disk isn't what the sources give
+ * It also makes inject.js, the core that runs in every page, from the parts in core/ (see there).
+ *
+ *   node tools/bundle.js           write both
+ *   node tools/bundle.js --check   exit 1 if a file on disk isn't what the sources give
  */
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname, normalize, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,6 +31,14 @@ const DECLARED = /^(?:export\s+)?(?:async\s+)?(?:function\*?|const|let|class|var
  * starts a regular expression where a value is expected: after an operator, a bracket or "return".
  */
 export function onlyCode(src) {
+  return blank(src, false);
+}
+/** The source without its comments, and nothing else changed: what a page has to load. */
+export function withoutComments(src) {
+  return blank(src, true).split('\n').map((l) => l.trimEnd()).filter(Boolean).join('\n');
+}
+function blank(src, keepText) {
+  const gone = (from, to) => (keepText ? src.slice(from, to) : ' '.repeat(to - from));
   let out = '';
   const stack = []; // open template strings, with the brace depth inside their current ${...}
   let i = 0;
@@ -36,15 +46,16 @@ export function onlyCode(src) {
     const c = src[i];
     const top = stack.at(-1);
     if (top && top.depth === -1) { // inside template text
-      if (c === '\\') { out += '  '; i += 2; continue; }
-      if (c === '`') { stack.pop(); out += ' '; i++; continue; }
-      if (c === '$' && src[i + 1] === '{') { top.depth = 0; out += '  '; i += 2; continue; }
-      out += c === '\n' ? '\n' : ' '; i++; continue;
+      if (c === '\\') { out += gone(i, i + 2); i += 2; continue; }
+      if (c === '`') { stack.pop(); out += gone(i, i + 1); i++; continue; }
+      if (c === '$' && src[i + 1] === '{') { top.depth = 0; out += gone(i, i + 2); i += 2; continue; }
+      if (keepText && c === '\n') throw new Error('a text over several lines: taking comments out could change it');
+      out += c === '\n' ? '\n' : gone(i, i + 1); i++; continue;
     }
     if (c === '/' && src[i + 1] === '/') { while (i < src.length && src[i] !== '\n') { out += ' '; i++; } continue; }
     if (c === '/' && src[i + 1] === '*') { const end = src.indexOf('*/', i + 2); const stop = end < 0 ? src.length : end + 2; out += src.slice(i, stop).replace(/[^\n]/g, ' '); i = stop; continue; }
-    if (c === "'" || c === '"') { let j = i + 1; while (j < src.length && src[j] !== c && src[j] !== '\n') j += src[j] === '\\' ? 2 : 1; out += ' '.repeat(j + 1 - i); i = j + 1; continue; }
-    if (c === '`') { stack.push({ depth: -1 }); out += ' '; i++; continue; }
+    if (c === "'" || c === '"') { let j = i + 1; while (j < src.length && src[j] !== c && src[j] !== '\n') j += src[j] === '\\' ? 2 : 1; out += gone(i, j + 1); i = j + 1; continue; }
+    if (c === '`') { stack.push({ depth: -1 }); out += gone(i, i + 1); i++; continue; }
     if (c === '/' && /(^|[(,=:[!&|?{};+\-*%<>~^]|\breturn|\btypeof)\s*$/.test(out.slice(-12))) {
       let j = i + 1;
       let inClass = false;
@@ -55,12 +66,12 @@ export function onlyCode(src) {
         else if (src[j] === '/' && !inClass) break;
         j++;
       }
-      out += ' '.repeat(j + 1 - i);
+      out += gone(i, j + 1);
       i = j + 1;
       continue;
     }
     if (top && c === '{') top.depth++;
-    if (top && c === '}') { if (top.depth === 0) { top.depth = -1; out += ' '; i++; continue; } top.depth--; }
+    if (top && c === '}') { if (top.depth === 0) { top.depth = -1; out += gone(i, i + 1); i++; continue; } top.depth--; }
     out += c; i++;
   }
   return out;
@@ -122,14 +133,52 @@ export function bundle(root = ROOT) {
   return { code: out, files: order };
 }
 
+/** The parts of the page core, in order: each may use what the ones before it declare when they start. */
+export const CORE_OUT = 'inject.js';
+export const CORE = ['builtins', 'hash', 'stack', 'tostring', 'navigator', 'pixels', 'canvas', 'webgl', 'blank', 'audio', 'rects', 'screen', 'clock', 'geolocation', 'webrtc', 'media',
+  'fonts', 'frames', 'workers', 'detector', 'core', 'api', 'boot'].map((f) => `core/${f}.js`);
+
+/**
+ * inject.js. It has to be one function: the core puts its own source in front of every worker of the
+ * page. So the parts share one scope, and a name two of them declare stops this. Comments stay in
+ * core/: every page and every frame loads this file.
+ */
+export function pageCore(root = ROOT, files = CORE) {
+  const there = readdirSync(join(root, 'core')).filter((f) => f.endsWith('.js')).map((f) => `core/${f}`);
+  const odd = [...there.filter((f) => !files.includes(f)), ...files.filter((f) => !there.includes(f))];
+  if (odd.length) throw new Error(`core/ and the list in tools/bundle.js don't agree: ${odd.join(', ')}`);
+  const owner = new Map();
+  const parts = files.map((f) => {
+    const src = readFileSync(join(root, f), 'utf8').replace(/\r\n/g, '\n');
+    for (const [, name] of onlyCode(src).matchAll(DECLARED)) {
+      if (owner.has(name)) throw new Error(`"${name}" is declared in both ${owner.get(name)} and ${f}`);
+      owner.set(name, f);
+    }
+    return `// ${f}\n${withoutComments(src)}`;
+  });
+  return `// Alibi's page core. Generated by tools/bundle.js from the files in core/, where the comments are. Don't edit it here.
+(function alibiBoot(BOOT_CFG) {
+'use strict';
+${parts.join('\n')}
+boot();
+})(typeof __ALIBI_CFG__ === 'undefined' ? null : __ALIBI_CFG__);
+//# sourceURL=alibi-core.js
+`;
+}
+
 if (process.argv[1] && relative(process.argv[1], fileURLToPath(import.meta.url)) === '') {
+  let stale = false;
   const { code, files } = bundle();
-  const path = join(ROOT, OUT);
-  if (process.argv.includes('--check')) {
-    const same = existsSync(path) && readFileSync(path, 'utf8') === code;
-    console.log(same ? `${OUT} is up to date (${files.length} files)` : `${OUT} is out of date: run node tools/bundle.js`);
-    process.exit(same ? 0 : 1);
+  for (const [out, text, from] of [[OUT, code, files], [CORE_OUT, pageCore(), CORE]]) {
+    const path = join(ROOT, out);
+    if (process.argv.includes('--check')) {
+      const same = existsSync(path) && readFileSync(path, 'utf8') === text;
+      stale ||= !same;
+      console.log(same ? `${out} is up to date (${from.length} files)` : `${out} is out of date: run node tools/bundle.js`);
+    } else {
+      writeFileSync(path, text);
+      console.log(`${out}: ${from.length} files, ${text.length} bytes`);
+    }
   }
-  writeFileSync(path, code);
-  console.log(`${OUT}: ${files.length} files, ${code.length} bytes`);
+  process.exit(stale ? 1 : 0);
 }

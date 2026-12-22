@@ -452,9 +452,10 @@ test('browser start: pages wait until Alibi confirmed the VPN', async () => {
     const state = await sw.evaluate(() => chrome.declarativeNetRequest.getDynamicRules().then((r) => r.some((x) => x.id === 3002)));
     expect(state).toBe(true);
     if (first === 'loaded') {
-      // A page can be requested before the browser has loaded any extension (tools/netlab.js starts).
-      // Then Alibi can't have been running, and the next request must be held back.
-      expect(await page.evaluate(() => performance.timeOrigin)).toBeLessThan(await sw.evaluate(() => performance.timeOrigin));
+      // The browser can request a page before it applies the rules it has saved (tools/netlab.js starts),
+      // in Edge even up to 0.2 seconds after it started Alibi's background. Alibi has to take that page
+      // away by itself, and the next request must be held back.
+      await expect.poll(() => page.evaluate(() => location.href).catch(() => 'on its way'), { timeout: 10_000 }).toMatch(/^chrome-error:/);
       expect(await page.goto(PAGE).then(() => 'loaded', (x) => x.message)).toMatch(/ERR_BLOCKED_BY_CLIENT/);
     } else expect(first).toMatch(/ERR_BLOCKED_BY_CLIENT/);
   } finally {

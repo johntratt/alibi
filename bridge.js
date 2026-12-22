@@ -106,6 +106,7 @@
     // what has to be hidden from the first script on (the files in veil/)
     if (Object.hasOwn(self, 'alibiVeilDevice')) line.dispatchEvent(new Event('device'));
     if (Object.hasOwn(self, 'alibiVeilClock')) line.dispatchEvent(new Event('clock'));
+    if (Object.hasOwn(self, 'alibiVeilBlank')) line.dispatchEvent(new Event('blank'));
   };
   const watcher = new MutationObserver(() => close()); // the page's first script is next
   const close = () => {

@@ -4,6 +4,7 @@
 // grouped by that last label: { uk: '|co|gov|...|' }. '*' and '!' keep their meaning.
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { recordList } from './lists.js';
 import { domainToASCII, fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,4 +45,5 @@ export const PSL = {
 ${body.join('\n')}
 };
 `);
+recordList('lib/psl.js', URL_, text);
 console.log(`lib/psl.js: ${count} rules, ${groups.size} top-level domains, version ${version}`);

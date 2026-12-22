@@ -1,0 +1,12 @@
+{
+  "lib/psl.js": {
+    "source": "https://publicsuffix.org/list/public_suffix_list.dat",
+    "sourceSha256": "6b5c49ce1c462b04ebeab445561f046fba96546de629df84c0b10765015d278c",
+    "sha256": "049636f5f6599893459dd3626ee68d509b45b8b3886e17a463d5a84822633696"
+  },
+  "lib/zones-data.js": {
+    "source": "https://data.iana.org/time-zones/tzdb/zone.tab",
+    "sourceSha256": "e2e8e31c4e10f44576c79345e76060591dbb3eef6ce14e006afc8a373caa9593",
+    "sha256": "608dcaf70ae0d1d18c6d8baf61d799cb4e2af2728be5cb5b4a5d42aff5b5d538"
+  }
+}

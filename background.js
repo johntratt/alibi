@@ -19,7 +19,10 @@ import { askFrames, pageStart, tabProtection } from './lib/ask.js';
 import { configFor, pageScript } from './lib/sitecfg.js';
 import { connectionState, isGuarded, browsesFreely, expectsVpn, isVpn, isHome, networkOf, proxyProof, fallsBack, proofOf, DOUBT_ERRORS, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS, WATCH_EXIT_MS } from './lib/connection.js';
 import { mergeCounters, classifyTracking } from './lib/tracking.js';
+import { readGpu } from './lib/gpu.js';
 import { setRule } from './lib/siterules.js';
+import { DEFAULT_SETTINGS, takeSettings, weakerThan } from './lib/settings.js';
+import { readBackup } from './lib/backup.js';
 import { addedFonts, fontConfig } from './lib/fonts.js';
 import { echoIp, echoOtherFamily, secondOpinion, isServerNetwork, loadGeoDb, locateOffline } from './lib/geo.js';
 import { buildHeaderRules, applyHeaderRules } from './lib/headers.js';
@@ -53,67 +56,6 @@ const LEGACY_SCRIPT_IDS = ['fps-core', 'fps-bridge'];
 const LEGACY_ALARM = 'fps-geo-check';
 const SOURCE_URL = 'alibi-core.js';
 
-export const DEFAULT_SETTINGS = {
-  settingsVersion: 6,
-  enabled: true,
-  masterSeed: '',
-  // New identity: 'never' | 'startup' | 'hour' | 'day' | 'load' (per-site parts only, every page load)
-  seed: { rotate: 'never' },
-  siteSalts: {}, // { site: salt } per-site "new identity" (P10)
-  siteRules: {}, // { site: { module: false } } shields turned off on one site ("Site broken?")
-  persona: { os: 'auto', tier: 'auto', salt: '', languages: '', timezone: '' },
-  modules: {
-    navigator: true,
-    canvas: true,
-    webgl: true,
-    audio: true, // only in synthesized sound (the fingerprint); known sound stays exact
-    rects: false, // DOMRect noise is detectable by CreepJS; real geometry already matches the real OS
-    screen: false, // CSS @media can't be patched -> off by default (see RESEARCH.md §3.6)
-    timezone: true,
-    intl: true, // only acts when a language override is active
-    webrtc: true,
-    media: true,
-    geolocation: true,
-    workers: true,
-    // These two only act while Alibi changes something they would contradict (see fakesDevice).
-    sharedWorkers: true, // each tab gets its own instead of sharing one
-    serviceWorkers: true, // BLOCK new registrations: they can't be patched and show the real device
-    fonts: true, // hide fonts a stock install of the persona's OS wouldn't have (canvas, FontFace, queryLocalFonts)
-    detect: true, // count fingerprinting attempts per site (pass-through hooks, nothing leaves the page)
-  },
-  tracking: { badge: true }, // show the number of fingerprinting techniques on the toolbar icon
-  vpn: {
-    type: 'none', // 'none' | 'system' (VPN app) | 'extension' (VPN browser extension / proxy)
-    syncTimezone: true,
-    syncLanguage: false,
-    geolocation: 'vpn', // 'vpn' | 'block' | 'real'
-    checkMinutes: 5,
-    // 'offline': IP echo + bundled DB-IP table (default). 'ipwhois' | 'ipapico': online geo-IP.
-    provider: 'offline', // or 'manual': the user picks the country, no lookups at all
-    manualCountry: '', // ISO code for provider 'manual'
-    onlineFallback: false, // offline mode: ask ipwho.is when the table can't pin the timezone
-    seen: false, // Alibi has recognised a VPN here: from then on it expects one
-    known: [], // networks the user said are their VPN, for servers Alibi can't recognise (networkOf)
-    zoneChoice: {}, // { CC: 'Area/City' } the user's pick for countries with several timezones
-  },
-  webrtc: { policy: 'auto', jsMode: 'filter' }, // policy: 'auto' | 'leave'; jsMode: 'filter' | 'relay' | 'off'
-  // Brave already farbles hardware, GPU, screen, canvas and audio in EVERY scope (incl. service
-  // workers, which extensions can't reach). Overriding them only on the page creates
-  // page-vs-worker mismatches that CreepJS flags as "stealth". Defer to Brave by default.
-  deferToBrave: true,
-  excludedSites: [],
-  // Run the consistency check on every page that finishes loading and show the result on the
-  // toolbar icon: 'off' | 'problems' (badge only when something doesn't match) | 'always'
-  autoCheck: { mode: 'off' },
-  // Optional, saved with the VPN off (Preferences → Safety). Alibi recognises a VPN without it.
-  home: { ip: '', ip2: '', countryCode: '', savedAt: 0 }, // ip2: the other address family
-  connection: {
-    homeMatch: 'country', // 'country' | 'ip' (use ip if your VPN server is in your home country)
-    auto: false, // true: only protect while the exit is not home (VPN on), fully native at home
-    onDrop: 'block', // without the VPN: 'block' sites | 'browse' on, disguised | 'pause' Alibi | 'alert' only
-    onExitChange: 'mark', // open tabs after the exit changed: 'mark' (badge) | 'reload' (background tabs) | 'all'
-  },
-};
 const BLOCK_RULE = 3001; // session rule while the VPN is down or not confirmed
 // Session rules are gone when the browser starts. So a permanent rule holds back pages until
 // Alibi has confirmed the VPN, and this session's rule lets them through.
@@ -150,6 +92,13 @@ async function getSettings() {
   return deepMerge(DEFAULT_SETTINGS, settings);
 }
 
+/** `s` with everything that may not be in the settings put back to normal. */
+function settingsOnly(s) {
+  const { settingsVersion, ...rest } = s;
+  const { settings, refused } = takeSettings(DEFAULT_SETTINGS, rest);
+  return { settings: { ...settings, settingsVersion }, refused: refused.filter((p) => p !== 'masterSeed' || rest.masterSeed) };
+}
+
 async function prepareSettings() {
   const { settings } = await chrome.storage.local.get('settings');
   let s = deepMerge(DEFAULT_SETTINGS, settings || {});
@@ -181,6 +130,13 @@ async function prepareSettings() {
     const { token, ...rest } = s;
     s = { ...rest, settingsVersion: 6, masterSeed: '' };
     await chrome.storage.local.remove('injectCfg');
+  }
+  // What an import before 2.3.0 let in, or a damaged profile: values that mean nothing protect nothing.
+  const checked = settingsOnly(s);
+  if (settings && checked.refused.length) {
+    console.warn('settings that had no meaning are back to normal:', checked.refused.join(', '));
+    s = checked.settings;
+    await chrome.storage.local.set({ settings: s });
   }
   if (!s.masterSeed) {
     s = { ...s, masterSeed: randomHex(16) };
@@ -219,11 +175,7 @@ async function getSession(key) {
  */
 function realGpu() {
   try {
-    const gl = new OffscreenCanvas(1, 1).getContext('webgl');
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const gpu = { vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) };
-    const lose = gl.getExtension('WEBGL_lose_context');
-    if (lose) lose.loseContext();
+    const gpu = readGpu(new OffscreenCanvas(1, 1).getContext('webgl'));
     return gpuArchOf(gpu) ? gpu : null; // unknown or software renderer: don't guess
   } catch {
     return null;
@@ -341,6 +293,7 @@ async function registerInjection(cfg, settings) {
   const veils = [];
   if (cfg.modules.navigator && cfg.modules.canvas && cfg.modules.webgl) veils.push('veil/device.js');
   if (cfg.modules.timezone) veils.push('veil/clock.js');
+  if (cfg.blank) veils.push('veil/blank.js');
   await putContentScripts([
     { ...common, id: BRIDGE_ID, js: [...veils, 'bridge.js', 'tie.js'], world: 'ISOLATED' },
     { ...common, id: SCRIPT_ID, js: ['inject.js'], world: 'MAIN' },
@@ -416,11 +369,12 @@ async function installedExtras(os) {
 
 function makeInjectConfig(settings, persona, geo, real, added = []) {
   let m = settings.modules;
+  const blank = m.canvas && settings.canvasMode === 'blank'; // also in Brave: its own patterns can be read past as well
   const vpnOn = settings.vpn.type !== 'none';
   if (!fakesDevice(persona)) m = { ...m, sharedWorkers: false, serviceWorkers: false }; // nothing to contradict
   if (braveDeferral(settings, real)) {
     // Brave also limits fonts to the OS defaults itself
-    m = { ...m, canvas: false, audio: false, webgl: false, screen: false, fonts: false };
+    m = { ...m, canvas: blank, audio: false, webgl: false, screen: false, fonts: false };
     persona = {
       ...persona,
       gpu: null,
@@ -435,6 +389,7 @@ function makeInjectConfig(settings, persona, geo, real, added = []) {
     siteSalts: settings.siteSalts || {},
     siteRules: settings.siteRules || {},
     modules: { ...m, timezone: m.timezone && !!persona.timezone, intl: m.intl && !!persona.locale },
+    blank,
     nav: persona.nav,
     gpu: persona.gpu,
     screen: persona.screen,
@@ -1535,6 +1490,15 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 });
 
 // ---------------- popup API ----------------
+/** The settings as they are, or an error: for changes that name a site or a shield. */
+function sound(s) {
+  const { refused } = settingsOnly(s);
+  if (refused.length) throw new Error(`Not a possible value: ${refused.join(', ')}`);
+  return s;
+}
+/** A patch with the lists and maps it changes in part filled up from `cur`. */
+const merged = (cur, patch) => Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, deepMerge(cur[k], v)]));
+
 async function handle(msg) {
   switch (msg && msg.type) {
     case 'getState': {
@@ -1548,7 +1512,9 @@ async function handle(msg) {
       let prev;
       const s = await updateSettings((cur) => {
         prev = cur;
-        return deepMerge(cur, msg.patch || {});
+        const { settings, refused } = takeSettings(cur, merged(cur, msg.patch || {}));
+        if (refused.length) throw new Error(`Not a possible value: ${refused.join(', ')}`);
+        return settings;
       });
       // Picked a city for a multi-timezone country: re-locate from the table, no lookup needed.
       const zc = msg.patch && msg.patch.vpn && msg.patch.vpn.zoneChoice;
@@ -1610,7 +1576,7 @@ async function handle(msg) {
       return { changed };
     }
     case 'setSiteRule': {
-      await updateSettings((s) => ({ ...s, siteRules: setRule(s.siteRules, msg.site, msg.module, !!msg.on) }));
+      await updateSettings((s) => sound({ ...s, siteRules: setRule(s.siteRules, msg.site, msg.module, !!msg.on) }));
       return rebuild('site rule');
     }
     case 'newSiteIdentity':
@@ -1621,17 +1587,27 @@ async function handle(msg) {
         const siteRules = { ...(s.siteRules || {}) };
         if (msg.rule && Object.keys(msg.rule).length) siteRules[msg.site] = msg.rule;
         else delete siteRules[msg.site];
-        return { ...s, siteRules };
+        return sound({ ...s, siteRules });
       });
       return rebuild('site preset');
     }
     case 'restoreSettings': {
-      // already checked against the current settings by lib/backup.js (readBackup)
-      const s = await updateSettings((prev) => ({ ...msg.settings, settingsVersion: prev.settingsVersion }));
+      // The file's text, not settings: what it may contain is decided here, whoever sends it.
+      let answer;
+      const s = await updateSettings((cur) => {
+        const { settings, skipped, identity } = readBackup(msg.text, cur);
+        const weaker = weakerThan(cur, settings);
+        // The user says yes to what they were shown. If that isn't this list, they are asked again.
+        const ask = weaker.length > 0 && JSON.stringify(weaker) !== JSON.stringify(msg.accept);
+        answer = { skipped, identity, weaker, ask };
+        return ask ? cur : settings;
+      });
+      if (answer.ask) return answer;
       await scheduleAlarm().catch(() => {});
       await scheduleRotation().catch(() => {});
       refreshGeo({ force: s.enabled }).catch(() => {});
-      return rebuild('settings imported');
+      await rebuild('settings imported');
+      return answer;
     }
     case 'resetSettings': {
       await updateSettings((prev) => ({ ...structuredClone(DEFAULT_SETTINGS), masterSeed: prev.masterSeed,
@@ -1653,7 +1629,7 @@ async function handle(msg) {
         const set = new Set(s.excludedSites);
         if (set.has(msg.site)) set.delete(msg.site);
         else set.add(msg.site);
-        return { ...s, excludedSites: [...set] };
+        return sound({ ...s, excludedSites: [...set] });
       });
       return rebuild('site toggled');
     }
@@ -1723,7 +1699,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 // For the service-worker console and the end-to-end tests (test/e2e). Pages can't reach it.
-globalThis.alibi = { handle, rebuild, refreshGeo, getSettings, resyncTabs, askFrames, tabProtection, catchEarlyPages, onUpdateAvailable, doubtNow };
+globalThis.alibi = { startOver: () => { settingsReady = null; return getSettings(); }, handle, rebuild, refreshGeo, getSettings, resyncTabs, askFrames, tabProtection, catchEarlyPages, onUpdateAvailable, doubtNow };
 
 // Content scripts could read local storage by default, and with it the seed: a broken-into page
 // process can do whatever a content script can.

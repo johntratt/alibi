@@ -2,11 +2,12 @@
 import { shortGpu } from './lib/personas.js';
 import { checkTab } from './lib/sitecheck.js';
 import { auditVerdict } from './lib/audit.js';
+import { send } from './lib/send.js';
 import { realGpu, realScreen, userScriptsSwitch } from './lib/realfacts.js';
 import { zonesFor } from './lib/geoip.js';
 import { ZONES } from './lib/zones-data.js';
 import { siteOf } from './lib/site.js';
-import { askFrames, tabProtection } from './lib/ask.js';
+import { askFrames, tabProtection, SILENT } from './lib/ask.js';
 import { mergeCounters, classifyTracking, explainTracking } from './lib/tracking.js';
 import { SUSPECTS, candidates, effectiveModules } from './lib/siterules.js';
 import { exitCheckDue, isHome, isGuarded, browsesFreely, WATCH_EXIT_MS } from './lib/connection.js';
@@ -61,17 +62,16 @@ const VPN_HINTS = {
   system: 'Mullvad, NordVPN, WireGuard…',
   extension: 'Windscribe, Proton…',
 };
+const CANVAS_HINTS = {
+  pattern: 'Stops common trackers. One made to look past the pattern still gets the real drawing.',
+  blank: 'Sites only get a white picture. Image editors and some captchas stop working: turn Drawing off for those sites.',
+  off: 'Drawing is turned off above: sites get the real picture.',
+};
 const OFF_HINTS = {
   block: 'Nothing loads until the VPN is back.',
   browse: 'Still disguised, but sites see your real IP.',
   rest: 'Sites see the real you until the VPN is on.',
 };
-
-async function send(type, extra = {}) {
-  const r = await chrome.runtime.sendMessage({ type, ...extra });
-  if (!r || !r.ok) throw new Error(r ? r.error : 'no response');
-  return r.result;
-}
 
 const sameScreen = (a, b) => !!a && !!b && a.width === b.width && a.height === b.height &&
   a.availWidth === b.availWidth && a.availHeight === b.availHeight && a.dpr === b.dpr;
@@ -415,6 +415,8 @@ function render() {
     l.title = brave ? 'Done by Brave' : MODULE_TIPS[key] || '';
   }
   $('counter-off').hidden = !!s.modules.detect;
+  $('canvas-mode').value = s.canvasMode;
+  $('canvas-hint').textContent = CANVAS_HINTS[s.modules.canvas ? s.canvasMode : 'off'];
   $('webrtc-js').value = s.webrtc.jsMode;
   $('webrtc-policy').value = s.webrtc.policy;
 
@@ -649,7 +651,10 @@ async function runTracking() {
     return renderTracking(null, 'Alibi is off for this site.');
   }
   try {
-    const frames = await askFrames(tab.id, 'counters');
+    let frames = null;
+    for (let i = 0; !frames; i++) { // a busy page may need more than one try
+      frames = await askFrames(tab.id, 'counters').catch((e) => { if (e.message !== SILENT || i === 5) throw e; return null; });
+    }
     const merged = mergeCounters(frames);
     if (!frames.some(Boolean)) return renderTracking(null, 'Reload the tab: it was opened before Alibi was running.');
     renderTracking(classifyTracking(merged));
@@ -782,16 +787,35 @@ function openSite() {
   if (host && !$('audit-list').children.length) runAudit();
 }
 
+/**
+ * What `read` finds, with everything on top that changed while it was reading. Without that the popup
+ * would show a status that is already over, and go on showing it: nothing would tell it again.
+ */
+const heard = new Set();
+async function current(read) {
+  const since = {};
+  heard.add(since);
+  try {
+    const found = await read();
+    return found && { ...found, ...since };
+  } finally {
+    heard.delete(since);
+  }
+}
+
 async function refresh() {
-  [state, privateAllowed] = await Promise.all([send('getState'), chrome.extension.isAllowedIncognitoAccess()]);
+  [state, privateAllowed] = await Promise.all([current(() => send('getState')), chrome.extension.isAllowedIncognitoAccess()]);
   render();
 }
 
 // Fast path: read straight from storage (no need to wake the service worker).
 async function renderFromStorage() {
-  const local = await chrome.storage.local.get(['settings', 'real', 'geo', 'persona', 'status']);
-  if (!local.settings) return false;
-  state = { ...local, ...await chrome.storage.session.get('early') };
+  const found = await current(async () => {
+    const local = await chrome.storage.local.get(['settings', 'real', 'geo', 'persona', 'status']);
+    return local.settings ? { ...local, ...await chrome.storage.session.get('early') } : null;
+  });
+  if (!found) return false;
+  state = found;
   render();
   return true;
 }
@@ -812,9 +836,12 @@ async function save(patch) {
   try {
     await send('saveSettings', { patch });
   } catch (e) {
-    $('persona-label').textContent = e.message;
+    console.warn('not saved:', e.message);
+    await refresh(); // back to what is really set
+    return false;
   }
   await refresh();
+  return true;
 }
 
 function bind() {
@@ -912,11 +939,17 @@ function bind() {
   $('zone-choice').addEventListener('change', (e) => {
     if (state.geo && state.geo.countryCode) save({ vpn: { zoneChoice: { [state.geo.countryCode]: e.target.value } } });
   });
+  $('canvas-mode').addEventListener('change', (e) => save({ canvasMode: e.target.value }));
   $('webrtc-js').addEventListener('change', (e) => save({ webrtc: { jsMode: e.target.value } }));
   $('webrtc-policy').addEventListener('change', (e) => save({ webrtc: { policy: e.target.value } }));
-  const saveManual = () => save({ persona: { timezone: $('manual-tz').value.trim(), languages: $('manual-lang').value.trim() } });
-  $('manual-tz').addEventListener('change', saveManual);
-  $('manual-lang').addEventListener('change', saveManual);
+  for (const [id, key, help] of [['manual-tz', 'timezone', 'A timezone looks like Europe/Berlin'], ['manual-lang', 'languages', 'Languages look like de-DE, de']]) {
+    $(id).addEventListener('input', () => $(id).setCustomValidity(''));
+    $(id).addEventListener('change', async () => {
+      if (await save({ persona: { [key]: $(id).value.trim() } })) return;
+      $(id).setCustomValidity(help);
+      $(id).reportValidity();
+    });
+  }
   $('refresh-geo').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.classList.add('spin');
@@ -1006,8 +1039,11 @@ function askStale() {
 function follow() {
   chrome.storage.local.onChanged.addListener((changes) => {
     const news = ['status', 'geo', 'persona', 'real'].filter((k) => changes[k]);
-    if (!state || !news.length) return;
-    state = { ...state, ...Object.fromEntries(news.map((k) => [k, changes[k].newValue])) };
+    if (!news.length) return;
+    const now = Object.fromEntries(news.map((k) => [k, changes[k].newValue]));
+    for (const since of heard) Object.assign(since, now);
+    if (!state) return;
+    state = { ...state, ...now };
     render();
     if (changes.status) askStale();
   });

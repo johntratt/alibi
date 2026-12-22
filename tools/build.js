@@ -8,12 +8,12 @@ import { join, relative, dirname, posix } from 'node:path';
 import { createHash } from 'node:crypto';
 import { deflateRawSync, inflateRawSync, crc32 } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { bundle, OUT } from './bundle.js';
+import { bundle, pageCore, OUT, CORE_OUT } from './bundle.js';
 import { checkData } from './update-geoip.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const FILES = [
-  'manifest.json', 'background.bundle.js', 'tie.js', 'bridge.js', 'inject.js', 'veil/device.js', 'veil/clock.js', 'popup.html', 'popup.css', 'popup.js',
+  'manifest.json', 'background.bundle.js', 'tie.js', 'bridge.js', 'inject.js', 'veil/device.js', 'veil/clock.js', 'veil/blank.js', 'popup.html', 'popup.css', 'popup.js',
   'backup.html', 'backup.js', 'welcome.html', 'welcome.js', 'LICENSE',
 ];
 const DATA = ['data/geoip.bin', 'data/vpn-nets.bin', 'data/geoip-meta.json']; // named: a stray file in there must not ship
@@ -111,6 +111,7 @@ export function withoutHandle(code) {
 /** The files of the package, as they ship. */
 export async function pack() {
   if (bundle().code !== readFileSync(join(ROOT, OUT), 'utf8')) throw new Error(`${OUT} is out of date: run node tools/bundle.js`);
+  if (pageCore() !== readFileSync(join(ROOT, CORE_OUT), 'utf8')) throw new Error(`${CORE_OUT} is out of date: run node tools/bundle.js`);
   const paths = [...[...FILES, ...DATA, ...pageModules()].map((f) => join(ROOT, f)), ...DIRS.flatMap((d) => walk(join(ROOT, d)))];
   const wrong = await checkData();
   if (wrong) throw new Error(wrong);

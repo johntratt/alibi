@@ -78,7 +78,9 @@ Alibi works next to your VPN. It isn't a VPN or a kill switch, and it can't stop
 - Swaps your GPU only for another model from the same family (another Ryzen iGPU, another RTX 30
   card…), so WebGL and WebGPU still add up. CPU threads and memory never go above what you
   really have.
-- Gives each site its own canvas fingerprint, with noise that survives CreepJS's pixel tests.
+- Gives each site its own canvas fingerprint, with a pattern that survives CreepJS's pixel tests. It stops
+  scripts that hash a picture, not one made to look past it. For that there is *Never share*
+  (**Protection → Advanced**): sites then only get white pictures, and image editors stop working.
   The hidden sound test gets the same treatment; sound a site already knows comes back exactly.
   DOMRect is left alone, since noise there gets caught.
 - Keeps patched functions looking native (`toString`, descriptors, stack traces), in iframes,
@@ -385,12 +387,12 @@ There's also a local test page (over 80 checks) and a few others. See
 ### Latest results
 
 <!-- results -->
-Alibi 2.2.0 on Windows:
+Alibi 2.3.0 on Windows:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 125/125 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 154/154 pass |
+| Unit tests (`npm test`) | 136/136 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 164/164 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |
@@ -429,6 +431,8 @@ Some things just aren't reachable from an extension:
   works next to your VPN, not instead of it: the VPN app's firewall or kill switch closes that moment.
 - **A page that looks very early.** A page can look into its own frame before the browser starts any
   extension, and sees your real timezone there. That takes a script written for it.
+- **Pictures and sound, from a script made for it.** The pattern Alibi puts into them can be looked past. For pictures
+  you can choose *Never share*. [What each is worth](THREAT_MODEL.md#pictures-and-sound-what-the-pattern-is-worth)
 - **Audio** differs on every site, like the canvas. A site with a list of all genuine results could
   tell that yours isn't on it.
 - **`navigator.brave`**: sites can always tell it's Brave.

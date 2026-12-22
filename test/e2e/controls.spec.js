@@ -22,6 +22,7 @@ const CONTROLS = [
   ['vpn', '#manual-country', 'US', 'vpn.manualCountry', 'US'],
   ['vpn', '#zone-choice', 'America/Denver', 'vpn.zoneChoice.US', 'America/Denver'],
   ['vpn', '#geo-source', 'offline', 'vpn.provider', 'offline'],
+  ...['blank', 'pattern'].map((v) => ['protection', '#canvas-mode', v, 'canvasMode', v]),
   ...['relay', 'off', 'filter'].map((v) => ['protection', '#webrtc-js', v, 'webrtc.jsMode', v]),
   ...['leave', 'auto'].map((v) => ['protection', '#webrtc-policy', v, 'webrtc.policy', v]),
   ...['ip', 'country'].map((v) => ['safety', '#home-match', v, 'connection.homeMatch', v]),

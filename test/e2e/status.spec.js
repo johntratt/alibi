@@ -241,3 +241,32 @@ test('icon: shows that something failed, and above all that blocking failed', as
   expect(status.errors.join()).toContain('block: refused');
   expect(await icon()).toBe('err');
 });
+
+test('popup: a status that changes while the popup is still reading it is shown, not lost', async ({ alibi, context, extensionId }) => {
+  await alibi.set({ enabled: true });
+  const good = await alibi.worker.evaluate(() => chrome.storage.local.get('status').then((r) => r.status));
+  expect(good.mode).toBe('userScripts');
+  for (const slow of ['storage', 'message']) {
+    await alibi.worker.evaluate((s) => chrome.storage.local.set({ status: { ...s, mode: 'disabled' } }), good); // as right after turning Alibi on
+    const popup = await context.newPage();
+    await popup.addInitScript((which) => {
+      chrome.system.display.getInfo = async () => []; // crashes headless Chromium
+      const later = (v) => new Promise((r) => { setTimeout(() => r(v), 1500); });
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      const get = chrome.storage.session.get.bind(chrome.storage.session);
+      const local = chrome.storage.local.get.bind(chrome.storage.local);
+      if (which === 'storage') chrome.storage.session.get = (...a) => get(...a).then(later);
+      else chrome.storage.local.get = async (k) => (Array.isArray(k) ? {} : local(k)); // nothing there yet: ask the background
+      chrome.runtime.sendMessage = async (m) => {
+        const r = m.type === 'sync' ? { ok: true, result: { rebuilt: false } } : await send(m);
+        return which === 'message' && m.type === 'getState' ? later(r) : r;
+      };
+    }, slow);
+    await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+    await popup.waitForTimeout(500);
+    await alibi.worker.evaluate((s) => chrome.storage.local.set({ status: s }), good); // done, while the popup waits
+    await popup.waitForTimeout(1500);
+    await expect(popup.locator('#hero-title'), slow).not.toHaveText(/^(…|Starting)$/, { timeout: 3000 });
+    await popup.close();
+  }
+});

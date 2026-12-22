@@ -5,21 +5,30 @@ Thanks for helping! The most useful thing right now is **testing on setups we ha
 
 ## Setup
 
-No dependencies, and the repository *is* the extension. One file is generated: `background.bundle.js`,
-the background as the browser loads it, made from `background.js` and `lib/` by `npm run bundle`. One
-file starts several times faster right after an update, while the VPN may be dropping. `npm run check`
-fails if it is out of date, and the end-to-end tests make it themselves.
+No dependencies, and the repository *is* the extension. `npm run bundle` generates two files. Never edit
+them by hand:
+
+- `background.bundle.js`, the background as the browser loads it, from `background.js` and `lib/`. One
+  file starts several times faster right after an update, while the VPN may be dropping.
+- `inject.js`, the script that runs in every page, from the parts in `core/`. `core/core.js` calls them
+  in order and hands each what it needs.
+
+`npm run check` fails if one of them is out of date, and the end-to-end tests make them themselves.
+
+What a made-up device can be (screens, graphics cards, languages) is plain data in `lib/devices-data.js`.
+Lists other people make are generated too (`tools/update-psl.js`, `tools/update-geoip.js`), and their
+SHA-256 is in `data/lists-meta.json`.
 
 1. Clone the repo.
 2. Open `chrome://extensions` (or `brave://extensions`), turn on **Developer mode**, click **Load
    unpacked** and pick the repo folder.
 3. On Alibi's **Details** page, turn on **Allow User Scripts**.
-4. After editing, run `npm run bundle` if you changed `background.js` or `lib/`, then click **↻** on the
+4. After editing, run `npm run bundle` if you changed `background.js`, `lib/` or `core/`, then click **↻** on the
    extension card and reload the test page.
 
 ## Testing
 
-Unit tests for the pure modules in `lib/` run in Node (22+), with no dependencies:
+Unit tests for the pure modules in `lib/` run in Node (22 or newer; CI uses the exact version in `.node-version`), with no dependencies:
 
 ```
 npm test
@@ -51,7 +60,7 @@ For changes to the persona, VPN detection or popup, also test the installed exte
 
 ## The stealth rules
 
-Alibi only works if pages can't tell it's there. Every change to `inject.js` must keep these
+Alibi only works if pages can't tell it's there. Every change to `core/` must keep these
 rules (the reasons are in [RESEARCH.md](RESEARCH.md)):
 
 1. **Hooks look native.** Use `hookMethod`, `hookAccessor` or `hookCtor`: they handle `toString`,

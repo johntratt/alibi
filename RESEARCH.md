@@ -138,7 +138,7 @@ From CreepJS `src/lies/index.ts`, each hooked function or getter is probed with:
 | failed illegal error | `Proto[getterName]` throws | Getter calls the original getter first |
 | failed undefined properties | value not shadowed on the `navigator`/`screen` instance | We only ever replace **prototype** accessors |
 
-Further stealth rules followed in `inject.js`:
+Further stealth rules followed in the page script (`core/`, one part per area; `inject.js` is generated from it):
 
 * **No Proxies on prototype methods or getters.** Proxies only wrap constructors
   that need argument rewriting (`Date`, `Intl.*`, `RTCPeerConnection`, `Worker`),
@@ -174,11 +174,13 @@ never produces, and lie detectors look for them:
 * `Accept-Language: de-DE` while `navigator.languages` is `["en-US"]`
   (CreepJS `liedLanguages`)
 
-**Persona engine (`lib/personas.js`).**
+**Persona engine (`lib/personas.js`, its data in `lib/devices-data.js`).**
 
 1. **Seed.** `masterSeed` is 128-bit random and can rotate on every browser start.
-   The per-site seed is `SHA-256(masterSeed | eTLD+1 of the top-level site)`, so it's
-   stable within a site and its iframes but unlinkable across sites.
+   The per-site key is the first 64 bits of `SHA-256(masterSeed | eTLD+1 of the top-level site)`:
+   stable within a site and its iframes, and one site's key says nothing about another's. Patterns
+   come from it through HalfSipHash-2-4. That protects the key, not the picture under the
+   pattern (see THREAT_MODEL.md).
 2. **Keep what can't be faked convincingly.** The browser brand and full version
    (Chrome/Edge/Brave, `fullVersionList`) are always the real ones, because feature
    detection exposes version lies.

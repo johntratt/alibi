@@ -14,6 +14,6 @@
     "verify": "npm run check && npm run e2e && node tools/results.js --write"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0"
+    "@playwright/test": "1.66.0"
   }
 }

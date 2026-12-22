@@ -16,6 +16,7 @@
   button.danger { background: transparent; color: var(--red); border: 1px solid var(--red); }
   button:disabled { opacity: .5; cursor: default; }
   label.check { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; color: var(--text); }
+  #weaker { margin-top: 14px; } #weaker ul { margin: 0 0 14px; padding-left: 20px; }
   #msg { min-height: 1.5em; }
   .ok { color: var(--green); } .err { color: var(--red); } .warn { color: var(--amber); }
 </style>
@@ -36,6 +37,11 @@
     <h2>Import</h2>
     <p>Replaces your current settings with the ones in the file. Your current identity stays unless the file has one.</p>
     <input type="file" id="file" accept=".json,application/json" />
+    <div id="weaker" hidden>
+      <p class="warn">Import it only if you made this file yourself. It would change:</p>
+      <ul id="weaker-list"></ul>
+      <button id="weaker-no">Keep my settings</button> <button class="danger" id="weaker-yes">Import anyway</button>
+    </div>
   </section>
   <section>
     <h2>Reset</h2>

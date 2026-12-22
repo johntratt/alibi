@@ -241,7 +241,7 @@
     const [, textX] = mk(); textX.fillStyle = '#123'; textX.font = '14px Arial'; textX.fillText('x', 190, 45); // tiny glyph far right
     const d = textX.getImageData(0, 0, 150, 50).data; let changed = 0; // area without the glyph
     for (let i = 0; i < d.length; i += 4) if (d[i] !== 100 || d[i + 1] !== 150 || d[i + 2] !== 200) changed++;
-    return plainChanged === 0 && changed > 20 && changed < 400;
+    return plainChanged === 0 && changed > 350 && changed < 600; // 1 pixel in 16 of 7,500
   })());
 
   // ---- rects ----

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildPersona, fakesDevice, gpuArchOf, localeForCountry } from '../../lib/personas.js';
 import { userScriptsSwitch } from '../../lib/realfacts.js';
 import { ZONES } from '../../lib/zones-data.js';
+import { OS_DEFS, GPUS } from '../../lib/devices-data.js';
 
 test('country locales are valid tags Chrome can format with', () => {
   let n = 0;
@@ -57,4 +58,23 @@ test('fakesDevice: only when a worker Alibi can\'t reach would say something els
 test('the name of the user scripts switch follows the Chrome version', () => {
   assert.match(userScriptsSwitch('Chrome/137.0.0.0'), /Developer mode/);
   assert.match(userScriptsSwitch('Chrome/138.0.0.0'), /Allow User Scripts/);
+});
+
+test('device data: every line has the form the code expects', () => {
+  for (const [os, d] of Object.entries(OS_DEFS)) {
+    for (const k of ['platformVersions', 'screens', 'cores', 'memory']) for (const [v, weight] of d[k]) assert.ok(v && weight > 0, `${os}.${k}`);
+    for (const [[w, h, dpr, bar]] of d.screens) assert.ok(w >= 1024 && h >= 700 && dpr >= 1 && bar >= 0 && bar < 100, `${os}: ${w}x${h}`);
+    for (const [n] of d.cores) assert.ok(Number.isInteger(n) && n >= 2 && n <= 64, `${os}: ${n} cores`);
+  }
+  for (const [vendor, systems] of Object.entries(GPUS)) for (const [os, rows] of Object.entries(systems)) {
+    assert.ok(OS_DEFS[os], `${vendor}: ${os}`);
+    assert.equal(new Set(rows.map((r) => r.join())).size, rows.length, `${vendor}.${os} has a line twice`);
+    for (const r of rows) {
+      assert.equal(r.length, os === 'windows' ? 4 : 3, r.join());
+      if (os === 'windows') assert.match(r[2], /^[0-9A-F]{4}$/);
+      assert.match(r.at(-1), /^[a-z]+(-[a-z0-9]+)?$/);
+      const renderer = os === 'windows' ? `ANGLE (${r[0]}, ${r[1]} (0x0000${r[2]}) Direct3D11 vs_5_0 ps_5_0, D3D11)` : r[1];
+      assert.equal(gpuArchOf({ vendor: '', renderer }), r.at(-1), renderer); // a real card like this is recognised as that kind
+    }
+  }
 });

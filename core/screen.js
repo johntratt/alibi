@@ -1,0 +1,75 @@
+// Screen (opt-in) + matchMedia device queries
+function coverScreen(K) {
+  const { cfg, G, M, isWorker, hookMethod, hookAccessor, spoofGetter } = K;
+  const S = cfg.screen;
+  if (M.screen && S && G.Screen && !isWorker) {
+    let fits = true;
+    if (!S.real) try {
+      // A maximized window on Windows overhangs the screen by a few pixels (e.g. 1922 on 1920).
+      fits = G.outerWidth <= S.width + 64 && G.outerHeight <= S.height + 64;
+    } catch (_) { /* ignore */ }
+    // Brave answers screen.* from an internal handler that bypasses Screen.prototype (the
+    // native getter even rejects window.screen as receiver). Hooks can't win there, and
+    // instance-level overrides are flagged by lie detectors, so leave screen to the browser.
+    if (fits) {
+      try {
+        rApply(rGOPD(G.Screen.prototype, 'width').get, G.screen, []);
+      } catch (_) {
+        fits = false;
+      }
+    }
+    if (fits) {
+      const SP = G.Screen.prototype;
+      spoofGetter(SP, 'width', S.width);
+      spoofGetter(SP, 'height', S.height);
+      spoofGetter(SP, 'availWidth', S.availWidth);
+      spoofGetter(SP, 'availHeight', S.availHeight);
+      if (rGOPD(SP, 'availLeft')) spoofGetter(SP, 'availLeft', S.availLeft);
+      if (rGOPD(SP, 'availTop')) spoofGetter(SP, 'availTop', S.availTop);
+      spoofGetter(SP, 'colorDepth', S.colorDepth);
+      spoofGetter(SP, 'pixelDepth', S.colorDepth);
+      spoofGetter(findOwner(G, 'devicePixelRatio'), 'devicePixelRatio', S.dpr);
+
+      const MQL = G.MediaQueryList && G.MediaQueryList.prototype;
+      const originalQuery = new WeakMap();
+      const TRUE_Q = '(min-width: 0px)';
+      const FALSE_Q = '(max-width: 0.001px)';
+      const DEV_RE = /\(\s*(min-|max-)?(-webkit-)?(min-|max-)?(device-width|device-height|device-pixel-ratio|resolution|device-aspect-ratio)\s*:\s*([^)]+)\)/gi;
+      const cmp = (pref, a, b) => (pref === 'min-' ? a >= b - 1e-6 : pref === 'max-' ? a <= b + 1e-6 : MathAbs(a - b) < 1e-6);
+      function evalFeature(pref, feat, raw) {
+        raw = strToLower(raw.trim());
+        if (feat === 'device-width') return cmp(pref, S.width, parseFloat(raw));
+        if (feat === 'device-height') return cmp(pref, S.height, parseFloat(raw));
+        if (feat === 'device-pixel-ratio') return cmp(pref, S.dpr, parseFloat(raw));
+        if (feat === 'resolution') {
+          const v = parseFloat(raw);
+          const dppx = raw.endsWith('dpi') ? v / 96 : raw.endsWith('dpcm') ? v / 37.7952756 : v;
+          return cmp(pref, S.dpr, dppx);
+        }
+        if (feat === 'device-aspect-ratio') {
+          const m = reExec(/^(\d+)\s*\/\s*(\d+)$/, raw);
+          return m ? cmp(pref, S.width / S.height, +m[1] / +m[2]) : false;
+        }
+        return false;
+      }
+      if (MQL) {
+        hookMethod(findOwner(G, 'matchMedia'), 'matchMedia', (self, args, orig) => {
+          const q = '' + args[0];
+          let changed = false;
+          const rewritten = q.replace(DEV_RE, (all, p1, wk, p2, feat, val) => {
+            changed = true;
+            return evalFeature(p1 || p2 || '', strToLower(feat), val) ? TRUE_Q : FALSE_Q;
+          });
+          const mql = rApply(orig, self, changed ? [rewritten] : args);
+          if (changed) wmSet(originalQuery, mql, q);
+          return mql;
+        });
+        hookAccessor(MQL, 'media', (self, og) => {
+          const r = rApply(og, self, []);
+          const q = wmGet(originalQuery, self);
+          return q === undefined ? r : q;
+        });
+      }
+    }
+  }
+}

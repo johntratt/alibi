@@ -44,7 +44,8 @@ synced to your Google/Brave account and never leaves your device:
   size, CPU threads, memory, languages, timezone. This is needed to keep the persona in your
   hardware class.
 - **The last detected VPN exit** (IP, location, timezone, ISP) and the current persona.
-- **Settings backups** are files you save yourself; Alibi never uploads them.
+- **Settings backups** are files you save yourself; Alibi never uploads them. When you load one, Alibi checks every
+  value and asks first if the file would lower your protection.
 - **A timeline of Alibi's last steps**: times and fixed labels such as "block rule in", never sites or
   addresses. In session storage, which lives in memory and is gone when the browser closes. It's there
   to measure how fast Alibi reacts when the VPN drops.

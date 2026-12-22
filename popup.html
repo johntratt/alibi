@@ -225,6 +225,14 @@
           <summary>Advanced</summary>
           <div id="toggles-more"></div>
           <div class="group">
+            <label class="item" title="Canvas: what a site gets when it reads back what it drew">
+              <span>Pictures sites draw</span>
+              <select id="canvas-mode">
+                <option value="pattern">Disguise</option>
+                <option value="blank">Never share</option>
+              </select>
+            </label>
+            <p id="canvas-hint" class="note"></p>
             <label class="item" title="WebRTC: what happens to addresses that calls could give away">
               <span>Addresses in calls</span>
               <select id="webrtc-js">

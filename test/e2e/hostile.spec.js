@@ -377,10 +377,11 @@ test('paused: no exit lookups; turned back on: the regular checks return', async
 test('turning Alibi off for an IP address keeps it on everywhere else', async ({ alibi, context }) => {
   await setup(alibi);
   await alibi.set({ persona: { languages: 'de-DE,de' } });
-  for (const site of ['[::1]', '192.168.1.1', 'my_site.example', 'bad site/']) {
+  for (const site of ['[::1]', '192.168.1.1', 'my_site.example']) {
     const status = await alibi.call({ type: 'toggleSite', site });
     expect([site, status.mode, status.errors.filter((e) => e.startsWith('injection'))]).toEqual([site, 'userScripts', []]);
   }
+  await expect(alibi.call({ type: 'toggleSite', site: 'bad site/' })).rejects.toThrow(/excludedSites/); // no such site
   const page = await open(context);
   expect((await page.evaluate(() => window.__early__)).tz).toBe(TZ);
 });

@@ -1,16 +1,11 @@
 // First-run setup: VPN type, "Allow User Scripts", then one real check.
 import { checkTab } from './lib/sitecheck.js';
 import { auditVerdict } from './lib/audit.js';
+import { send } from './lib/send.js';
 import { realGpu, realScreen, userScriptsSwitch } from './lib/realfacts.js';
 
 const $ = (id) => document.getElementById(id);
 const CHECK_URL = 'https://example.com/';
-
-async function send(type, extra = {}) {
-  const r = await chrome.runtime.sendMessage({ type, ...extra });
-  if (!r || !r.ok) throw new Error(r ? r.error : 'no response');
-  return r.result;
-}
 
 function say(id, text, tone = '') {
   $(id).textContent = text;

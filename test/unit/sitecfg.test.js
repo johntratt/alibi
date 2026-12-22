@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { siteOf } from '../../lib/site.js';
 import { sha256, configFor, pageScript, literal } from '../../lib/sitecfg.js';
@@ -50,18 +51,18 @@ test('the script for pages names no other site and no real timezone', () => {
 });
 
 test('seed: stable per site, new with a site salt, new on every load when asked', () => {
-  assert.equal(cut(ALL, 'a.example').seed, cut(ALL, 'a.example').seed);
-  assert.notEqual(cut(ALL, 'a.example').seed, cut(ALL, 'c.example').seed);
-  assert.notEqual(cut(ALL, 'a.example').seed, cut({ ...ALL, siteSalts: { 'a.example': 'ff' } }, 'a.example').seed);
+  assert.deepEqual(cut(ALL, 'a.example').seed, cut(ALL, 'a.example').seed);
+  assert.notDeepEqual(cut(ALL, 'a.example').seed, cut(ALL, 'c.example').seed);
+  assert.notDeepEqual(cut(ALL, 'a.example').seed, cut({ ...ALL, siteSalts: { 'a.example': 'ff' } }, 'a.example').seed);
   const load = { ...ALL, rotate: 'load' };
-  assert.notEqual(cut(load, 'a.example').seed, cut(load, 'a.example').seed);
+  assert.notDeepEqual(cut(load, 'a.example').seed, cut(load, 'a.example').seed);
 });
 
 test('private windows: another seed and device, same clock and rules, nothing about the normal one', () => {
   const all = { ...ALL, nav: { hardwareConcurrency: 8 }, private: { masterSeed: 'fedcba9876543210', nav: { hardwareConcurrency: 6 }, gpu: null, screen: null } };
   const normal = cut(all, 'a.example');
   const priv = cut(all, 'a.example', true);
-  assert.notEqual(priv.seed, normal.seed);
+  assert.notDeepEqual(priv.seed, normal.seed);
   assert.equal(priv.nav.hardwareConcurrency, 6);
   assert.equal(priv.timezone, normal.timezone);
   assert.deepEqual(priv.modules, normal.modules);
@@ -99,7 +100,7 @@ test('every method replaced before the script runs: same answer, and none of the
   vm.runInContext(`${trap}; var location = { hostname: 'www.a.example' }; var window = { top: { location } };
     for (const k of ['private', 'masterSeed', 'sites', 'seed', 'zz', 'salt', 'off']) Object.defineProperty(Object.prototype, k, { get() { note(this); }, configurable: true });`, ctx);
   const out = vm.runInContext(pageScript(ALL, 'globalThis.out = __ALIBI_CFG__(false);') + '; stringify(out)', ctx);
-  assert.equal(JSON.parse(out).seed, cut(ALL, 'a.example').seed);
+  assert.deepEqual(JSON.parse(out).seed, cut(ALL, 'a.example').seed);
   assert.ok(!vm.runInContext('seen.join === undefined ? "" : stringify(seen)', ctx).includes(SEED));
 });
 
@@ -108,4 +109,27 @@ test('source text keeps values exactly and gives objects no prototype', () => {
   const back = vm.runInNewContext(`(${literal(v)})`);
   assert.deepEqual(plain(back), v);
   assert.equal(Object.getPrototypeOf(back.b), null);
+});
+
+test('white pictures: only when chosen, and not on a site where Drawing is off', () => {
+  assert.equal(cut(ALL, 'c.example').blank, false);
+  assert.equal(cut({ ...ALL, blank: true }, 'c.example').blank, true);
+  assert.equal(cut({ ...ALL, blank: true }, 'a.example').blank, false);
+});
+
+test('the key of a site has 64 bits, and the hash made with it is HalfSipHash-2-4', () => {
+  const { seed } = cut(ALL, 'a.example');
+  assert.equal(seed.length, 2);
+  for (const n of seed) assert.ok(Number.isInteger(n) && n >= 0 && n < 2 ** 32);
+  const src = readFileSync(new URL('../../core/hash.js', import.meta.url), 'utf8');
+  const { keyedHash } = new Function('strCharCodeAt', 'MathImul', 'strPad', `${src}; return { keyedHash };`)();
+  // worked out with the reference algorithm (key 00..07; message 00..0b)
+  const word = (o) => (o | ((o + 1) << 8) | ((o + 2) << 16) | ((o + 3) << 24)) >>> 0;
+  assert.equal(keyedHash([word(0), word(4)])(word(0), word(4), word(8)), 797438039);
+  // one bit of the key changes about half of what comes out
+  const a = keyedHash([1, 2]);
+  const b = keyedHash([1, 3]);
+  let bits = 0;
+  for (let i = 0; i < 1000; i++) for (let x = a(i, 0, 0) ^ b(i, 0, 0); x; x &= x - 1) bits++;
+  assert.ok(bits > 15_500 && bits < 16_500, `${bits} of 32000`);
 });

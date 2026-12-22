@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.3.0
+
+**Stricter with settings files, and honest about what a disguised picture is worth.**
+
+### Security
+- **A settings file can't quietly lower your protection any more.** Alibi checks every value in it and leaves out what
+  can't be right. If the rest would weaken something, it lists that in plain words and changes nothing until you agree. Before, a
+  file made to do harm could switch protections off behind the word *Imported*. Bad values an earlier version let in are
+  put right at the next start.
+- **New: *Never share*** (*Protection → Advanced → Pictures sites draw*). Sites get a white picture instead of what your
+  computer drew, whichever way they ask. Image editors and some captchas stop working with it, so it is off unless you choose it.
+- **The key behind each site's pattern has 64 bits instead of 32**, and a proper keyed hash. The old one could be found from a
+  single picture in seconds.
+
+### Fixed
+- **Small pictures could come back undisguised.** The pattern was so thin that a short text drawn by a site stayed exactly as your
+  computer drew it on about one site in 20. It is five times as dense now.
+- The popup could go on showing an old status, such as *Starting*, when Alibi's status changed in the moment the popup opened.
+- The Tracking tab said *Nothing to show* when a page was busy for more than 1.5 seconds. It asks again now.
+
+### Corrected
+- We said that canvas, sound and WebGL can't link you between sites. A script made to look past the pattern can. The
+  [threat model](THREAT_MODEL.md#pictures-and-sound-what-the-pattern-is-worth) now says what the pattern stops and what it doesn't.
+
+### Good to know
+- Every site sees a new canvas pattern and new device IDs once after this update.
+
+### Under the hood
+- The page script is made from 23 small parts instead of one file of 2,300 lines, and is 15% smaller.
+- What made-up devices are chosen from is data now, apart from the code.
+- Node, the test browser and the lists Alibi ships are pinned to exact versions or hashes, and the build checks them.
+
 ## 2.2.0
 
 **Use Alibi with or without your VPN, and a new look.**

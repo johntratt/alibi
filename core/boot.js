@@ -1,0 +1,110 @@
+// How the core starts: with its config, or waiting for one.
+function boot() {
+  const G = self;
+  const start = (raw, link) => {
+    const cfg = bare(raw);
+    // the test pages pass a plain config
+    if (cfg.site === undefined) cfg.site = G.location.hostname;
+    if (cfg.seed === undefined) cfg.seed = hashStr(cfg.site);
+    if (typeof cfg.seed === 'number') cfg.seed = [cfg.seed, 0];
+    const c = ObjCreate(null);
+    c.link = link;
+    if (typeof document === 'undefined') c.workerUrl = cfg.workerUrl;
+    return alibiCore(cfg, G, c);
+  };
+  /** Ask bridge.js for the private line. If it's already running, its answer is there at once. */
+  const connect = () => {
+    const link = ObjCreate(null);
+    link.line = null;
+    link.kin = null;
+    link.owner = null;
+    link.isPrivate = false;
+    link.device = false;
+    link.clock = false;
+    link.blank = false;
+    if (typeof document === 'undefined' || !FE) return link;
+    const on = (e) => {
+      const node = relatedOf(e);
+      if (!node) return; // our own question
+      evStopNow(e);
+      link.line = node;
+      docAdd(node, 'kin', (x) => { link.kin = relatedOf(x); });
+      docAdd(node, 'owner', (x) => { link.owner = relatedOf(x); });
+      docAdd(node, 'private', () => { link.isPrivate = true; });
+      docAdd(node, 'device', () => { link.device = true; });
+      docAdd(node, 'clock', () => { link.clock = true; });
+      docAdd(node, 'blank', () => { link.blank = true; });
+    };
+    docAdd(document, 'load', on);
+    docDispatch(document, new FE('load')); // no related node: that's the question
+    docRemove(document, 'load', on);
+    return link;
+  };
+  if (typeof BOOT_CFG === 'function') {
+    const begin = (link) => start(BOOT_CFG(link.isPrivate), link);
+    const link = connect();
+    if (link.line || !FE || document.documentElement?.firstChild) return begin(link);
+    // Now and then the browser runs this script before bridge.js. Without the line Alibi couldn't follow
+    // the VPN here, nor know that this is a private window. So wait for it, but no longer than until the
+    // first thing inside <html>, which comes before the page's first script.
+    let begun = false;
+    let watcher = null;
+    const go = () => {
+      if (begun) return;
+      begun = true;
+      docRemove(document, 'load', onReady);
+      watcher.disconnect();
+      begin(connect());
+    };
+    const onReady = (e) => {
+      if (relatedOf(e) !== document) return;
+      evStopNow(e);
+      go();
+    };
+    docAdd(document, 'load', onReady);
+    watcher = new G.MutationObserver(go);
+    watcher.observe(document, { __proto__: null, childList: true, subtree: true });
+    return;
+  }
+  if (BOOT_CFG) {
+    start(BOOT_CFG, typeof document === 'undefined' ? null : connect());
+    return;
+  }
+  // Started by the browser in every frame, but only meant for those user scripts can't reach.
+  const web = /^https?:$/.test(G.location?.protocol);
+  const opaque = G.origin === 'null';
+  if (typeof document === 'undefined' || (!opaque && (web || G.location.href.slice(0, 11) === 'about:blank'))) return;
+  const link = connect();
+  if (link.line) wait(link);
+  else { // bridge.js is late
+    const onReady = (e) => {
+      if (relatedOf(e) !== document) return;
+      const late = connect();
+      if (!late.line) return;
+      docRemove(document, 'load', onReady);
+      evStopNow(e);
+      wait(late);
+    };
+    docAdd(document, 'load', onReady);
+  }
+  function wait(link) {
+    let started = false;
+    let waiting = null; // the stand-ins
+    docAdd(link.line, 'ask', (e) => {
+      const d = getDetail(e);
+      if (started || strSlice(d, 0, 7) !== 'config|') return;
+      started = true;
+      evStopNow(e); // this question is answered; the core listens from now on
+      const raw = JSONparse(strSlice(d, 7));
+      if (waiting) settle(waiting.api, G, waiting.log, bare(raw), link);
+      else if (raw) start(raw, link);
+    });
+    // A frame of the same site has its values from the page above by the time this returns.
+    docDispatch(link.line, new CE('want'));
+    if (started || !opaque || web || (!link.device && !link.clock && !link.blank)) return;
+    const c = ObjCreate(null);
+    c.log = newLog();
+    const api = alibiCore(standIn(G, link), G, c);
+    if (api) waiting = { __proto__: null, api, log: c.log };
+  }
+}

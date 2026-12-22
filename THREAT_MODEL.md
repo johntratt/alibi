@@ -10,7 +10,7 @@ a guarantee, use your VPN app's kill switch or a firewall, which work below it.
 
 | Goal | What Alibi does | What it doesn't |
 |---|---|---|
-| **Fingerprint resistance** | Pages, their frames and their workers read one made-up, consistent device. Canvas, sound and WebGL differ per site, so they can't link you between sites | A script written against Alibi can notice it, or read some real values (below) |
+| **Fingerprint resistance** | Pages, their frames and their workers read one made-up, consistent device. What common tracking scripts compute from canvas, sound and WebGL differs per site | A script written against Alibi can notice it, or read some real values: [pictures](#pictures-and-sound-what-the-pattern-is-worth) are one of them |
 | **IP leak prevention** | WebRTC only shows hidden addresses or the VPN's exit. A connection that bypasses the VPN over IPv6 or IPv4 is noticed | See which DNS server answers. Programs other than the browser |
 | **VPN disconnect protection** | Blocks pages while the VPN is down or can't be confirmed | Act before it can know. With a VPN app that is about 15 to 20 seconds, see [below](#how-alibi-recognises-your-vpn-and-how-late) |
 | **Anonymity** | Nothing | Your IP's reputation, TLS fingerprint, logins, writing and behaviour |
@@ -137,6 +137,34 @@ if Alibi is allowed in private windows. With it, they can calculate your made-up
 They don't find names of other sites (only hashes, which can be used to test a guess), your real
 timezone or your settings. Storage is closed to page processes, and the background only accepts two harmless questions
 from them. *New identity* makes a stolen seed worthless.
+
+## Pictures and sound: what the pattern is worth
+
+Up to 2.2.0 this page said that canvas, sound and WebGL can't link you between sites. That was too much. It holds
+for scripts that hash what they get, which is what the common ones do. It doesn't hold for one that knows Alibi.
+
+**Disguise** (the default) puts a small pattern into a picture when a page reads it back, another one on each site:
+
+- The pattern only changes the last bit of a colour. A script that ignores that bit gets the same result on every
+  site, and it is your computer's own. A stronger pattern would be easier to notice and could be averaged away.
+- Up to 2.2.0 a short text came back unchanged on about one site in 20. The pattern is five times as dense now, but a drawing
+  of a few dozen pixels can still have none in it. Half-transparent pixels never have.
+- Four ways out carry no pattern at all: `VideoFrame`, `captureStream`, WebGPU, and the buffers of WebGL2.
+- The sound pattern has the same limit: it is tiny, and a script can round it away.
+- The pattern can't be used to find out another site's. It comes from a 64-bit key per site, made with SHA-256 from a
+  secret that Alibi's script keeps out of a page's reach, and is applied with a keyed hash (HalfSipHash-2-4). Up to 2.2.0 the key had 32
+  bits: we found it from one picture in 2 seconds. That gave a site its own pattern, not the secret or another site's key.
+
+**Never share** (*Protection → Advanced → Pictures sites draw*) closes this: every read gives a white picture, the
+same on every site and every computer. What a site draws stays visible to you. A test reads one text back in over 20
+ways, in pages, workers and sandboxed frames, and none gives anything of the real picture. What it costs:
+
+- Image editors, some captchas and sites that make pictures for you to save stop working. Turn *Drawing* off for those
+  sites; they then get the real picture.
+- WebGPU looks as if the computer had none.
+- Few people browse like this, so a site can notice it.
+- It covers pictures, not sound. How long drawing takes can still be measured, and workers Alibi can't get into still
+  read the real picture. In Brave, a drawing of plain coloured boxes comes back with Brave's own pattern.
 
 ## Known residual vulnerabilities
 
