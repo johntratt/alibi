@@ -4,7 +4,8 @@ function blankPictures(K) {
   const { cfg, G, hookMethod, hookCtor, then, blankOf } = K;
   if (!cfg.blank || !blankOf) return;
 
-  for (const name of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
+  const white = (view) => (strSlice(viewKind(view), 0, 5) === 'Float' ? 1 : -1); // -1: all bits, in every size of number
+  for (const name of each(['WebGLRenderingContext', 'WebGL2RenderingContext'])) {
     const P = G[name] && G[name].prototype;
     if (!P) continue;
     hookMethod(P, 'readPixels', (self, args, orig) => {
@@ -14,7 +15,7 @@ function blankPictures(K) {
       if (args.length > 3) args[2] = args[3] = 0;
       const r = rApply(orig, self, args);
       const out = args[6];
-      if (isView(out) && typeof out.BYTES_PER_ELEMENT === 'number') viewFill(out, out instanceof Float32Array_ ? 1 : -1); // -1: all bits, in every size of number
+      if (isView(out) && viewKind(out)) viewFill(out, white(out));
       return r;
     });
   }
@@ -26,19 +27,20 @@ function blankPictures(K) {
     hookMethod(GL2, 'getBufferSubData', (self, args, orig) => {
       const out = args[2];
       if (args.length < 3 || !isView(out)) return rApply(orig, self, args); // the browser's own error
-      const one = out.BYTES_PER_ELEMENT;
-      const typed = typeof one === 'number';
+      const typed = !!viewKind(out);
+      const one = typed ? rGet(rGetProto(out), 'BYTES_PER_ELEMENT') : 1;
       const from = args[3] >>> 0;
-      const all = typed ? out.length : out.byteLength;
+      const all = typed ? viewLen(out) : out.byteLength;
       const n = (args[4] >>> 0) || all - from;
       if (!(n >= 0 && from + n <= all)) return rApply(orig, self, [args[0], args[1], new U8(0), 1]); // too long: the error for that
       const r = rApply(orig, self, [args[0], args[1], new U8(typed ? n * one : n)]);
-      if (typed) viewFill(out, out instanceof Float32Array_ ? 1 : -1, from, from + n);
+      if (typed) viewFill(out, white(out), from, from + n);
       return r;
     });
     // "Was anything drawn?" asks a shader one yes or no about the picture at a time. Always yes: a game
     // that uses it to leave out what can't be seen then draws a little more.
     hookMethod(GL2, 'getQueryParameter', (self, args, orig) => {
+      if (args.length > 1) args[1] = args[1] >>> 0;
       const r = rApply(orig, self, args);
       if (args[1] !== 0x8866) return r; // QUERY_RESULT. The other question is whether it's ready.
       return r === false ? true : r === 0 ? 1 : r;

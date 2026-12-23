@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.3.1
+
+Security fixes. A review that attacked 2.3.0 on purpose found ways past it. All of these are closed, and each has a test that fails on 2.3.0:
+
+- **The real timezone** came out with odd options for `Intl.DateTimeFormat`, in sound worklets, in workers started from an empty frame or with an address
+  that changes while it's read, and in a frame of the page's own HTML that a script right behind it looks into. The last one needed no trick.
+- **The real name of the graphics card** came out when a page asked for it with text instead of a number.
+- **The real location**, on sites you allowed to have it, was in `JSON.stringify(position)`.
+- ***Never share*** could be passed with the functions of another frame, or by replacing a property of the browser's.
+- **A VPN app that drops was noticed late** when the browser had stopped Alibi's background before: at the next full check, after up to 5 minutes
+  by default. Now the 15-second check goes on as soon as the background runs again.
+- Location set to *Block*, and the refusal of service workers, also hold for a page that uses the functions of an empty frame.
+- WebRTC's filter also covers the old way to ask for an offer, and pages that replace its getters. *Relay only* can't be switched off by the page.
+- Importing a settings file also warns when it replaces your identity, checks the VPN less often, or lets calls go around a VPN extension.
+- An exit check whose answer never finishes is given up after its time limit. An IPv4 address written as IPv6 counts as that IPv4 address.
+
+Also new:
+
+- **Fewer questions about your address without a VPN.** With *Block sites without VPN* off and no VPN on, Alibi asked for your address
+  every 15 seconds, and the service that answers saw your real one. Now it's about once a minute. A VPN app that comes on is noticed that much later.
+  With the VPN on, nothing changes.
+- The answer to that question has to be an IP address, and nobody else can answer in place of the service (redirects are refused).
+- The backup page says why a file with your identity in it is private.
+- *Preferences → Safety* links to the list of what Alibi can't hide.
+
 ## 2.3.0
 
 **Stricter with settings files, and honest about what a disguised picture is worth.**

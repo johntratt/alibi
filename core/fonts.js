@@ -1,6 +1,6 @@
 // Fonts — only a stock install's fonts (plus the page's web fonts) can be found
 function coverFonts(K) {
-  const { cfg, G, M, isWorker, hookMethod, hookAccessor, hookCtor, pThen } = K;
+  const { cfg, G, M, reader, isWorker, hookMethod, hookAccessor, hookCtor, pThen } = K;
   // Covers canvas text (the font setter), FontFace local() sources and queryLocalFonts().
   // Text measured in the page layout still uses real fonts: hiding them there would change how
   // every page looks.
@@ -13,14 +13,14 @@ function coverFonts(K) {
     const hideSet = ObjCreate(null);
     for (let i = 0; i < hide.length; i++) hideSet[strToLower(hide[i])] = 1;
     const GENERIC = ObjCreate(null);
-    for (const g of ['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif',
-      'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong', '-apple-system', 'blinkmacsystemfont', 'inherit', 'initial']) GENERIC[g] = 1;
+    for (const g of each(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif',
+      'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong', '-apple-system', 'blinkmacsystemfont', 'inherit', 'initial'])) GENERIC[g] = 1;
     // "Segoe UI Semibold", "Sitka Text": a stock family plus style words
     const STYLE = ObjCreate(null);
-    for (const w of ['thin', 'hairline', 'extralight', 'ultralight', 'light', 'semilight', 'regular', 'normal', 'book', 'medium',
+    for (const w of each(['thin', 'hairline', 'extralight', 'ultralight', 'light', 'semilight', 'regular', 'normal', 'book', 'medium',
       'semibold', 'demibold', 'demi', 'bold', 'extrabold', 'ultrabold', 'heavy', 'black', 'italic', 'oblique', 'narrow',
       'condensed', 'semicondensed', 'extended', 'small', 'text', 'subheading', 'heading', 'display', 'banner', 'variable',
-      'caption', 'mono', 'ui']) STYLE[w] = 1;
+      'caption', 'mono', 'ui'])) STYLE[w] = 1;
     const MISSING = '"alibi-missing-font"';
     const FFS = G.FontFaceSet && G.FontFaceSet.prototype;
     const ffsForEach = FFS && FFS.forEach;
@@ -88,7 +88,7 @@ function coverFonts(K) {
 
     // Canvas: draw and measure with the masked font, but report the font the page set.
     const shown = new WeakMap(); // ctx -> { maskedCanon: requestedCanon }
-    for (const name of ['CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D']) {
+    for (const name of each(['CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D'])) {
       const P = G[name] && G[name].prototype;
       const d = P && rGOPD(P, 'font');
       if (!d || !d.get || !d.set) continue;
@@ -173,10 +173,11 @@ function coverFonts(K) {
     // queryLocalFonts(): drop what a stock install wouldn't list.
     const qlfOwner = G.queryLocalFonts && findOwner(G, 'queryLocalFonts');
     const pThen = G.Promise.prototype.then;
-    if (qlfOwner) {
+    const familyOf = reader('FontData', 'family');
+    if (qlfOwner && familyOf) {
       hookMethod(qlfOwner, 'queryLocalFonts', (self, args, orig) => rApply(pThen, rApply(orig, self, args), [(list) => {
         const out = [];
-        for (let i = 0; i < list.length; i++) if (fontAllowed(list[i].family)) arrPush(out, list[i]);
+        for (let i = 0; i < list.length; i++) if (fontAllowed(familyOf(list[i]))) arrPush(out, list[i]);
         return out;
       }]));
     }

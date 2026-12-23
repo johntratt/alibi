@@ -1,6 +1,6 @@
 // How the core starts: with its config, or waiting for one.
 function boot() {
-  const G = self;
+  const G = globalThis; // a worklet has no `self`
   const start = (raw, link) => {
     const cfg = bare(raw);
     // the test pages pass a plain config

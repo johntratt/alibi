@@ -1,5 +1,8 @@
 // The browser's own functions, taken before any script of the page runs: a page that replaces them
 // later can neither watch Alibi nor break it.
+// From here on these names mean the browser's own, also when a page puts something else there. Whatever
+// Alibi uses after its start has to be taken in this file (bypass.spec.js replaces every global).
+const { Proxy, Map, WeakMap, WeakSet, Uint32Array, Float32Array, Symbol, parseFloat } = globalThis;
 const R = Reflect;
 const rApply = R.apply;
 const rConstruct = R.construct;
@@ -7,12 +10,14 @@ const rGOPD = R.getOwnPropertyDescriptor;
 const rGetProto = R.getPrototypeOf;
 const rSetProto = R.setPrototypeOf;
 const rawDefine = R.defineProperty;
+const rGet = R.get;
 // prototype-less descriptor: a page's Object.prototype.get/set/value must not leak into it
 const rDefine = (o, k, d) => {
   rSetProto(d, null);
   return rawDefine(o, k, d);
 };
 const ObjCreate = Object.create;
+const Object_ = Object;
 const ObjKeys = Object.keys;
 const FnBind = Function.prototype.bind;
 const FnCall = Function.prototype.call;
@@ -38,24 +43,44 @@ const strPad = uncurry(String.prototype.padStart);
 const strCharCodeAt = uncurry(String.prototype.charCodeAt);
 const strTrim = uncurry(String.prototype.trim);
 const arrJoin = uncurry(Array.prototype.join);
-const arrPush = uncurry(Array.prototype.push);
+// push() itself would run a setter that a page put on Array.prototype[0]
+const arrPush = (list, value) => { rawDefine(list, list.length, { __proto__: null, value, writable: true, enumerable: true, configurable: true }); };
+const ITERATOR = Symbol.iterator;
+/**
+ * A list to loop over, or to hand to the browser. `for (x of [..])` and `[a, b] = [..]` ask
+ * Array.prototype for the way to do it, and a page can replace that before a new frame is covered.
+ * Lists inside the list are given out the same way.
+ */
+const each = (list) => ({
+  __proto__: null,
+  [ITERATOR]() {
+    let i = 0;
+    return {
+      __proto__: null,
+      next() {
+        const done = i >= list.length;
+        const value = done ? undefined : list[i++];
+        return { __proto__: null, done, value: isArray(value) ? each(value) : value };
+      },
+    };
+  },
+});
 const RegExp_ = RegExp;
 const reExec = uncurry(RegExp.prototype.exec);
 const JSONstringify = JSON.stringify;
 const JSONparse = JSON.parse;
 const isArray = Array.isArray;
-const Float32Array_ = Float32Array;
 const encodeURI_ = encodeURIComponent;
 const decodeURI_ = decodeURIComponent;
-const atob_ = atob;
+const atob_ = typeof atob === 'undefined' ? null : atob; // this and some others: not in a worklet
 const U8 = Uint8Array;
-const TD = TextDecoder;
-const tdDecode = uncurry(TextDecoder.prototype.decode);
+const TD = typeof TextDecoder === 'undefined' ? null : TextDecoder;
+const tdDecode = TD && uncurry(TD.prototype.decode);
 const CE = typeof CustomEvent === 'undefined' ? null : CustomEvent;
 const WeakRef_ = typeof WeakRef === 'undefined' ? null : WeakRef;
 const deref = WeakRef_ && uncurry(WeakRef.prototype.deref);
 // Page and workers talk about closing connections over a channel only they know the name of.
-const later = setTimeout;
+const later = typeof setTimeout === 'undefined' ? null : setTimeout;
 const randomName = () => {
   const r = rApply(getRandomValues, cryptoObj, [new Uint32Array(4)]);
   return 'd' + r[0] + '-' + r[1] + '-' + r[2] + '-' + r[3];
@@ -69,9 +94,10 @@ const getDetail = CE && uncurry(rGOPD(CE.prototype, 'detail').get);
 const FE = typeof FocusEvent === 'undefined' ? null : FocusEvent;
 const relatedOf = FE && uncurry(rGOPD(FE.prototype, 'relatedTarget').get);
 const evStopNow = typeof Event === 'undefined' ? null : uncurry(Event.prototype.stopImmediatePropagation);
-const docAdd = uncurry(EventTarget.prototype.addEventListener);
-const docRemove = uncurry(EventTarget.prototype.removeEventListener);
-const docDispatch = uncurry(EventTarget.prototype.dispatchEvent);
+const ET = typeof EventTarget === 'undefined' ? null : EventTarget.prototype;
+const docAdd = ET && uncurry(ET.addEventListener);
+const docRemove = ET && uncurry(ET.removeEventListener);
+const docDispatch = ET && uncurry(ET.dispatchEvent);
 
 /** Deep copy without prototypes (arrays too: their toJSON lookup must not reach the page). */
 function bare(v) {
@@ -93,13 +119,24 @@ const MathImul = Math.imul;
 const MathAbs = Math.abs;
 const isView = ArrayBuffer.isView;
 const viewFill = uncurry(Uint8Array.prototype.fill); // any typed array's
+// A page can give its own array another `length`, or replace the getter: ask the browser's.
+const TypedP = rGetProto(Uint8Array.prototype);
+const viewLen = uncurry(rGOPD(TypedP, 'length').get);
+const viewKind = uncurry(rGOPD(TypedP, Symbol.toStringTag).get); // 'Uint8Array', undefined for no typed array
 
 const MARK = 'alibi-core';
 const MAX_NOISE_PIXELS = 1 << 20; // skip noise on huge canvases (games, editors)
 
 // Shared by every Alibi in this site's frames: the texts their hooks show, and the realms
 // (Function.prototype objects) one of them patched already.
-const makeFamily = () => ({ __proto__: null, registries: [], patched: new WeakSet() });
+// Also what a canvas or a sound was made with: a page can use the methods of one frame on the objects
+// of another, so all of them have to know.
+const makeFamily = () => ({
+  __proto__: null, registries: [], patched: new WeakSet(),
+  noisy: new WeakSet(), twoD: new WeakSet(), // canvases, see canvas.js
+  synth: new WeakSet(), rendered: new WeakSet(), noised: new WeakSet(), // sounds, see audio.js
+  worklets: new WeakMap(), // see worklets.js
+});
 
 /** Find the object in o's prototype chain that owns `k` (worker/window globals). */
 function findOwner(o, k) {

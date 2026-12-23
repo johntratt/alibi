@@ -69,6 +69,13 @@ test('less protection is said in words; the same or more says nothing', () => {
     assert.match(said[0], words);
   }
   assert.match(weakerThan(next({ canvasMode: 'blank' }), now).join(), /pictures/);
+  // found in the review of 2.3.0: these three said nothing
+  const ext = next({ vpn: { type: 'extension' } });
+  assert.match(weakerThan(ext, now).join(), /Video calls/);
+  assert.deepEqual(weakerThan(now, ext), []);
+  assert.match(weakerThan(now, next({ vpn: { checkMinutes: 1440 } })).join(), /every 1440 minutes instead of every 5/);
+  assert.deepEqual(weakerThan(now, next({ vpn: { checkMinutes: 1 } })), []);
+  assert.match(weakerThan(now, next({ masterSeed: 'cd'.repeat(16) })).join(), /identity is replaced/);
   const home = { ...now, home: { ip: '198.51.100.9', ip2: '', countryCode: 'GR', savedAt: 1 } };
   assert.match(weakerThan(home, { ...home, home: now.home }).join(), /home connection/);
 });

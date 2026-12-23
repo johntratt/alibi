@@ -45,19 +45,22 @@ function coverClock(K) {
     } catch (_) { /* no Intl */ }
   }
 
-  function hasOwnInChain(o, k) {
-    for (let x = o, depth = 0; x !== null && x !== undefined && depth < 50; x = rGetProto(x), depth++) {
-      const d = rGOPD(x, k);
-      if (d) return !('value' in d) || d.value !== undefined;
-    }
-    return false;
-  }
+  /**
+   * The page's options, with T for a timeZone that turns out undefined. The browser reads every option
+   * once, through here, so there is no second answer for a page to change.
+   */
   function withTz(opts) {
-    if (!T) return opts;
-    if (opts === undefined) return { timeZone: T };
-    if (opts === null || (typeof opts !== 'object' && typeof opts !== 'function')) return opts;
-    if (hasOwnInChain(opts, 'timeZone')) return opts;
-    return ObjCreate(opts, { timeZone: { value: T, enumerable: true, writable: true, configurable: true } });
+    if (!T || opts === null) return opts; // null: the browser's own error
+    const zone = T;
+    if (opts === undefined) return { __proto__: null, timeZone: zone };
+    const from = typeof opts === 'object' || typeof opts === 'function' ? opts : Object_(opts); // 1, 'x': allowed, and empty
+    return new Proxy(ObjCreate(null), {
+      __proto__: null,
+      get(_, k) {
+        const v = rGet(from, k);
+        return v === undefined && k === 'timeZone' ? zone : v;
+      },
+    });
   }
 
   if (T) {
@@ -70,7 +73,7 @@ function coverClock(K) {
     const dParse = ND.parse;
     const dNow = ND.now;
     const U = {};
-    for (const k of ['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds']) {
+    for (const k of each(['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds'])) {
       U['get' + k] = DP['getUTC' + k];
       if (k !== 'Day') U['set' + k] = DP['setUTC' + k];
     }
@@ -137,7 +140,7 @@ function coverClock(K) {
     }
 
     // getters
-    for (const k of ['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds']) {
+    for (const k of each(['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds'])) {
       const ug = U['get' + k];
       hookMethod(DP, 'get' + k, (self) => wallField(self, ug));
     }
@@ -163,7 +166,7 @@ function coverClock(K) {
         return rApply(dSetTime, self, [nw !== nw ? NaN : fromWall(nw)]);
       };
     }
-    for (const k of ['FullYear', 'Month', 'Date', 'Hours', 'Minutes', 'Seconds', 'Milliseconds']) {
+    for (const k of each(['FullYear', 'Month', 'Date', 'Hours', 'Minutes', 'Seconds', 'Milliseconds'])) {
       hookMethod(DP, 'set' + k, makeSetter(U['set' + k], k === 'FullYear'));
     }
     if (DP.setYear) hookMethod(DP, 'setYear', (self, args) => {
@@ -311,7 +314,7 @@ function coverClock(K) {
         rApply(orig, self, args);
         return T;
       });
-      for (const k of ['zonedDateTimeISO', 'plainDateTimeISO', 'plainDateISO', 'plainTimeISO']) {
+      for (const k of each(['zonedDateTimeISO', 'plainDateTimeISO', 'plainDateISO', 'plainTimeISO'])) {
         hookMethod(TN, k, (self, args, orig) => rApply(orig, self, [args[0] === undefined ? T : args[0]]));
       }
     }
@@ -320,7 +323,7 @@ function coverClock(K) {
   // Date.prototype.toLocale* and Intl constructors (timezone and/or locale defaults)
   if (T || L) {
     const DP = G.Date.prototype;
-    for (const k of ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']) {
+    for (const k of each(['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'])) {
       hookMethod(DP, k, (self, args, orig) => {
         const loc = args[0] === undefined && L ? L : args[0];
         return rApply(orig, self, [loc, withTz(args[1])]);
@@ -347,7 +350,7 @@ function coverClock(K) {
     // (ZonedDateTime carries its own zone and throws on a timeZone option; Plain* ignore it).
     const TP = G.Temporal;
     if (TP) {
-      for (const k of ['Instant', 'ZonedDateTime', 'PlainDateTime', 'PlainDate', 'PlainTime', 'PlainYearMonth', 'PlainMonthDay', 'Duration']) {
+      for (const k of each(['Instant', 'ZonedDateTime', 'PlainDateTime', 'PlainDate', 'PlainTime', 'PlainYearMonth', 'PlainMonthDay', 'Duration'])) {
         const P = TP[k] && TP[k].prototype;
         const zoneArg = k === 'Instant' && !!T;
         if (!P || typeof P.toLocaleString !== 'function' || (!L && !zoneArg)) continue;

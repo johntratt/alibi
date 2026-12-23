@@ -201,3 +201,12 @@ test('a country that isn\'t known can\'t make the home connection pass for a VPN
   assert.equal(isHome({ ip: '2001:db8:1:2::77', countryCode: '' }, { ...noCountry, countryCode: 'GR' }), true, 'IPv6 exit without a country');
   assert.equal(isHome({ ip: '185.94.192.217', countryCode: '' }, { ...noCountry, countryCode: 'GR' }), false);
 });
+
+test('IPv4 written as IPv6 is no network of its own, and is still home', () => {
+  assert.equal(networkOf('::ffff:203.0.113.7'), '203.0.113.0/24');
+  assert.notEqual(networkOf('::ffff:203.0.113.7'), networkOf('::ffff:198.51.100.9'));
+  assert.equal(networkOf('::ffff:cb00:7107'), '203.0.113.0/24');
+  assert.equal(networkOf('2001:db8:0:1:ffff::7'), '2001:db8:0:1::/64');
+  assert.equal(isHome({ ip: '::ffff:198.51.100.9' }, { ip: '198.51.100.9' }, 'ip'), true);
+  assert.equal(isHome({ ip: '::ffff:203.0.113.7' }, { ip: '::ffff:198.51.100.9' }, 'ip'), false);
+});

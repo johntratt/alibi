@@ -15,10 +15,11 @@ function coverFrames(K) {
       if (alibiCore(cfg, w, c) && log) arrPush(api.realms, { __proto__: null, G: w, log: c.log });
     } catch (_) { /* cross-origin or detached */ }
   }
+  const lengthOf = !isWorker && rGOPD(G, 'length'); // a page can put its own `length` on the window
   function patchFrames() {
     let n;
     try {
-      n = G.length;
+      n = lengthOf && lengthOf.get ? rApply(lengthOf.get, G, []) : G.length;
     } catch (_) {
       return;
     }
@@ -41,11 +42,11 @@ function coverFrames(K) {
     const NP = G.Node && G.Node.prototype;
     const EP = G.Element && G.Element.prototype;
     const DocP = G.Document && G.Document.prototype;
-    if (NP) for (const k of ['appendChild', 'insertBefore', 'replaceChild']) hookMethod(NP, k, after);
+    if (NP) for (const k of each(['appendChild', 'insertBefore', 'replaceChild'])) hookMethod(NP, k, after);
     if (EP) {
-      for (const k of ['append', 'prepend', 'after', 'before', 'replaceWith', 'replaceChildren',
-        'insertAdjacentElement', 'insertAdjacentHTML', 'setHTMLUnsafe', 'moveBefore']) hookMethod(EP, k, after);
-      for (const k of ['innerHTML', 'outerHTML']) {
+      for (const k of each(['append', 'prepend', 'after', 'before', 'replaceWith', 'replaceChildren',
+        'insertAdjacentElement', 'insertAdjacentHTML', 'setHTMLUnsafe', 'moveBefore'])) hookMethod(EP, k, after);
+      for (const k of each(['innerHTML', 'outerHTML'])) {
         hookAccessor(EP, k, null, (self, v, os) => {
           rApply(os, self, [v]);
           patchFrames();
@@ -53,13 +54,28 @@ function coverFrames(K) {
       }
     }
     if (DocP) {
-      for (const k of ['append', 'prepend', 'replaceChildren', 'moveBefore', 'execCommand']) hookMethod(DocP, k, after);
-      for (const k of ['open', 'write', 'writeln']) hookMethod(DocP, k, after);
+      for (const k of each(['append', 'prepend', 'replaceChildren', 'moveBefore', 'execCommand'])) hookMethod(DocP, k, after);
+      for (const k of each(['open', 'write', 'writeln'])) hookMethod(DocP, k, after);
+    }
+    // elements that take another one by assignment
+    for (const [C, k] of each([['Document', 'body'], ['HTMLTableElement', 'caption'], ['HTMLTableElement', 'tHead'], ['HTMLTableElement', 'tFoot']])) {
+      hookAccessor(G[C] && G[C].prototype, k, null, (self, v, os) => {
+        rApply(os, self, [v]);
+        patchFrames();
+      });
+    }
+    for (const C of each(['HTMLSelectElement', 'HTMLOptionsCollection'])) hookMethod(G[C] && G[C].prototype, 'add', after);
+    // Frames in the page's own HTML: the browser calls this before it runs the next script there.
+    if (G.MutationObserver && G.document.readyState === 'loading') {
+      const parsed = new G.MutationObserver(patchFrames);
+      parsed.observe(G.document, { __proto__: null, childList: true, subtree: true });
+      const stop = parsed.disconnect;
+      docAdd(G.document, 'DOMContentLoaded', () => { patchFrames(); rApply(stop, parsed, []); }, { __proto__: null, capture: true, once: true });
     }
     const RangeP = G.Range && G.Range.prototype;
-    if (RangeP) for (const k of ['insertNode', 'surroundContents']) hookMethod(RangeP, k, after);
+    if (RangeP) for (const k of each(['insertNode', 'surroundContents'])) hookMethod(RangeP, k, after);
     const FragP = G.DocumentFragment && G.DocumentFragment.prototype;
-    if (FragP) for (const k of ['append', 'prepend', 'replaceChildren', 'moveBefore']) hookMethod(FragP, k, after);
+    if (FragP) for (const k of each(['append', 'prepend', 'replaceChildren', 'moveBefore'])) hookMethod(FragP, k, after);
     const ShadowP = G.ShadowRoot && G.ShadowRoot.prototype;
     if (ShadowP) {
       hookMethod(ShadowP, 'setHTMLUnsafe', after);
@@ -70,7 +86,7 @@ function coverFrames(K) {
     }
     // <object>/<embed> load their page later: patch before the page's own load handlers run
     docAdd(G.document, 'load', patchFrames, true);
-    for (const C of [G.HTMLIFrameElement, G.HTMLFrameElement, G.HTMLObjectElement]) {
+    for (const C of each([G.HTMLIFrameElement, G.HTMLFrameElement, G.HTMLObjectElement])) {
       if (!C) continue;
       hookAccessor(C.prototype, 'contentWindow', (self, og) => {
         const w = rApply(og, self, []);

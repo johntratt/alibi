@@ -61,15 +61,15 @@ function countReads(K) {
     };
     const canvasNote = M.canvas ? 'per-site pattern' : 'browser pixels';
     const CP = (n) => G[n] && G[n].prototype;
-    for (const [P, ks] of [
+    for (const [P, ks] of each([
       [CP('HTMLCanvasElement'), ['toDataURL', 'toBlob']],
       [CP('CanvasRenderingContext2D'), ['getImageData']],
       [CP('OffscreenCanvas'), ['convertToBlob']],
       [CP('OffscreenCanvasRenderingContext2D'), ['getImageData']],
-    ]) {
+    ])) {
       for (const k of ks) passMethod(P, k, 'canvas', null, () => canvasNote);
     }
-    for (const name of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
+    for (const name of each(['WebGLRenderingContext', 'WebGL2RenderingContext'])) {
       const P = CP(name);
       passMethod(P, 'getParameter', 'webgl', (self, args) => {
         const p = args[0] >>> 0;
@@ -86,12 +86,12 @@ function countReads(K) {
     passMethod(CP('FontFaceSet'), 'check', 'fonts', (self, args) => 'check ' + short(args[0]));
     if (G.queryLocalFonts) passMethod(findOwner(G, 'queryLocalFonts'), 'queryLocalFonts', 'fonts');
     if (NAVP) {
-      for (const k of ['userAgent', 'appVersion', 'platform', 'language', 'languages', 'hardwareConcurrency', 'deviceMemory',
+      for (const k of each(['userAgent', 'appVersion', 'platform', 'language', 'languages', 'hardwareConcurrency', 'deviceMemory',
         'plugins', 'mimeTypes', 'maxTouchPoints', 'vendor', 'webdriver', 'doNotTrack', 'cookieEnabled', 'connection',
-        'pdfViewerEnabled', 'userAgentData', 'mediaDevices', 'keyboard', 'gpu']) passGetter(NAVP, k, 'navigator');
+        'pdfViewerEnabled', 'userAgentData', 'mediaDevices', 'keyboard', 'gpu'])) passGetter(NAVP, k, 'navigator');
     }
     const SCP = CP('Screen');
-    if (SCP) for (const k of ['width', 'height', 'availWidth', 'availHeight', 'availLeft', 'availTop', 'colorDepth', 'pixelDepth', 'orientation']) passGetter(SCP, k, 'screen');
+    if (SCP) for (const k of each(['width', 'height', 'availWidth', 'availHeight', 'availLeft', 'availTop', 'colorDepth', 'pixelDepth', 'orientation'])) passGetter(SCP, k, 'screen');
     passGetter(findOwner(G, 'devicePixelRatio'), 'devicePixelRatio', 'screen');
   }
 }

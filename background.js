@@ -17,7 +17,7 @@ import { auditProbe, scoreAudit, auditContext, effectiveAcceptLanguage, summariz
 import { siteOf, hostOf } from './lib/site.js';
 import { askFrames, pageStart, tabProtection } from './lib/ask.js';
 import { configFor, pageScript } from './lib/sitecfg.js';
-import { connectionState, isGuarded, browsesFreely, expectsVpn, isVpn, isHome, networkOf, proxyProof, fallsBack, proofOf, DOUBT_ERRORS, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS, WATCH_EXIT_MS } from './lib/connection.js';
+import { connectionState, isGuarded, browsesFreely, expectsVpn, isVpn, isHome, networkOf, proxyProof, fallsBack, proofOf, DOUBT_ERRORS, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS, WATCH_EXIT_MS, NO_VPN_LOOK_MS } from './lib/connection.js';
 import { mergeCounters, classifyTracking } from './lib/tracking.js';
 import { readGpu } from './lib/gpu.js';
 import { setRule } from './lib/siterules.js';
@@ -463,10 +463,7 @@ async function rebuildNow(reason) {
   if (before && before.connection) await chrome.storage.local.set({ status: { ...before, connection: conn } });
   await holdPages(conn.block).catch((e) => status.errors.push(`hold: ${e.message}`));
   guardedNow = isGuarded(settings);
-  // a VPN extension with a fixed server can't drop without changing the setting; all others can
-  // Browsing without one is fine too: then only to match the VPN soon after it comes or goes, and not
-  // worth keeping the background running for.
-  watchExit((guardedNow || browsesFreely(settings)) && !!geo && (settings.vpn.type === 'system' || geo.proof !== 'proxy' || !!geo.direct));
+  watchExit(mustWatch(settings, geo));
   // for a background that the browser stopped anyway: the first thing it reads after waking
   if ((await chrome.storage.session.get('guarded')).guarded !== guardedNow) await chrome.storage.session.set({ guarded: guardedNow });
   tiePages(guardedNow, settings.excludedSites);
@@ -877,6 +874,12 @@ async function rememberBare(geo, settings) {
 
 /** While a VPN can come or go without a sign: ask for the address every few seconds. */
 let exitWatch = null;
+/**
+ * A VPN extension with a fixed server can't drop without changing the setting; all others can.
+ * Browsing without one is fine too: then only to match the VPN soon after it comes or goes, and not
+ * worth keeping the background running for.
+ */
+const mustWatch = (settings, geo) => (isGuarded(settings) || browsesFreely(settings)) && !!geo && (settings.vpn.type === 'system' || geo.proof !== 'proxy' || !!geo.direct);
 function watchExit(on) {
   if (on && !exitWatch) exitWatch = setInterval(() => glance().catch((e) => console.warn('exit watch', e)), WATCH_EXIT_MS);
   if (!on && exitWatch) exitWatch = clearInterval(exitWatch) || null;
@@ -887,6 +890,7 @@ async function glance() {
   if (!geo || !(isGuarded(settings) || browsesFreely(settings))) return;
   const { state } = await currentConnection(settings, geo);
   if (state !== 'vpn' && state !== 'novpn') return; // the other timers look
+  if (state === 'novpn' && !exitCheckDue(settings, geo, Date.now(), NO_VPN_LOOK_MS)) return;
   const started = doubts;
   const seq = ++lookups;
   const now = await echoIp(5000).catch(() => null);
@@ -894,7 +898,7 @@ async function glance() {
   if (!now) { await refreshGeo(); return; } // looks twice, then says it can't tell
   newestAnswered = seq;
   if ([geo.ip, geo.other && geo.other.ip].includes(now.ip)) {
-    if (Date.now() - geo.checkedAt > 60_000) await chrome.storage.local.set({ geo: { ...geo, checkedAt: Date.now() } });
+    if (Date.now() - geo.checkedAt >= NO_VPN_LOOK_MS) await chrome.storage.local.set({ geo: { ...geo, checkedAt: Date.now() } });
     return;
   }
   // another server of the VPN, or the VPN is gone: only the second may not wait
@@ -1369,12 +1373,19 @@ async function handleProxyChange(details, release) {
 }
 // Started again after the browser stopped it: whatever woke it, carry on guarding at once (fast
 // block, staying awake) instead of waiting for the next rebuild. The usual path checks the rest.
-chrome.storage.session.get('guarded').then(({ guarded }) => {
-  if (!guarded) return;
-  guardedNow = true;
-  stayAwake(true);
-  mark('guarding again after starting');
-}).catch(() => {});
+chrome.storage.session.get('guarded').then(async ({ guarded }) => {
+  if (guarded === undefined) return; // the browser itself just started: the first rebuild does all this
+  if (guarded) {
+    guardedNow = true;
+    stayAwake(true);
+    mark('guarding again after starting');
+  }
+  // The watch ended with the old background, and nobody looked in between: look now, then go on.
+  const [settings, geo] = [await getSettings(), await getLocal('geo')];
+  if (exitWatch || !mustWatch(settings, geo)) return;
+  watchExit(true);
+  await glance();
+}).catch((e) => console.warn('watching again', e));
 if (chrome.proxy && chrome.proxy.settings) {
   chrome.proxy.settings.get({}, (d) => onProxyChange(d));
   chrome.proxy.settings.onChange.addListener(onProxyChange);

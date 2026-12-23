@@ -1,6 +1,6 @@
 // Audio — the last bit of synthesized samples, like the canvas pattern
 function coverAudio(K) {
-  const { G, M, keyed, hookMethod, hookAccessor, hookCtor, then } = K;
+  const { G, M, api, keyed, hookMethod, hookAccessor, hookCtor, then } = K;
   // Only sound the audio engine computed itself (an oscillator or a compressor is involved) gets
   // it: those results differ between computers anyway. Sound a page already knows (its own buffers,
   // constants, silence) must come back exactly, or playing it back would expose us. The bit
@@ -9,13 +9,13 @@ function coverAudio(K) {
     const AB = G.AudioBuffer.prototype;
     const abGetChannelData = AB.getChannelData;
     const abChannels = rGOPD(AB, 'numberOfChannels').get;
-    const noised = new WeakSet();
-    const rendered = new WeakSet(); // buffers a synthesizing OfflineAudioContext produced
-    const synth = new WeakSet(); // contexts with an oscillator or a compressor
+    // contexts with an oscillator or a compressor; buffers an OfflineAudioContext of that kind produced; those done
+    const { synth, rendered, noised } = api.family;
     const f32 = new Float32Array(1);
     const u32 = new Uint32Array(f32.buffer);
     const noiseSamples = (d) => {
-      for (let i = 0; i < d.length; i++) {
+      const n = viewLen(d);
+      for (let i = 0; i < n; i++) {
         f32[0] = d[i];
         const bits = u32[0];
         if ((bits & 0xff) === 0 || (bits & 0x7f800000) === 0x7f800000) continue; // round values, silence, infinity
@@ -25,7 +25,7 @@ function coverAudio(K) {
       }
     };
     const BAC = G.BaseAudioContext && G.BaseAudioContext.prototype;
-    for (const name of ['Oscillator', 'DynamicsCompressor']) {
+    for (const name of each(['Oscillator', 'DynamicsCompressor'])) {
       if (BAC) {
         hookMethod(BAC, 'create' + name, (self, args, orig) => {
           const node = rApply(orig, self, args);
@@ -80,11 +80,11 @@ function coverAudio(K) {
     const AN = G.AnalyserNode && G.AnalyserNode.prototype;
     const nodeContext = G.AudioNode && rGOPD(G.AudioNode.prototype, 'context').get;
     if (AN && nodeContext) {
-      for (const k of ['getFloatFrequencyData', 'getFloatTimeDomainData']) {
+      for (const k of each(['getFloatFrequencyData', 'getFloatTimeDomainData'])) {
         hookMethod(AN, k, (self, args, orig) => {
           const r = rApply(orig, self, args);
           const out = args[0];
-          if (out && isView(out) && wsHas(synth, rApply(nodeContext, self, []))) noiseSamples(out);
+          if (isView(out) && viewKind(out) === 'Float32Array' && wsHas(synth, rApply(nodeContext, self, []))) noiseSamples(out);
           return r;
         });
       }

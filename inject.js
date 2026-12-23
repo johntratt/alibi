@@ -2,6 +2,7 @@
 (function alibiBoot(BOOT_CFG) {
 'use strict';
 // core/builtins.js
+const { Proxy, Map, WeakMap, WeakSet, Uint32Array, Float32Array, Symbol, parseFloat } = globalThis;
 const R = Reflect;
 const rApply = R.apply;
 const rConstruct = R.construct;
@@ -9,11 +10,13 @@ const rGOPD = R.getOwnPropertyDescriptor;
 const rGetProto = R.getPrototypeOf;
 const rSetProto = R.setPrototypeOf;
 const rawDefine = R.defineProperty;
+const rGet = R.get;
 const rDefine = (o, k, d) => {
   rSetProto(d, null);
   return rawDefine(o, k, d);
 };
 const ObjCreate = Object.create;
+const Object_ = Object;
 const ObjKeys = Object.keys;
 const FnBind = Function.prototype.bind;
 const FnCall = Function.prototype.call;
@@ -38,23 +41,37 @@ const strPad = uncurry(String.prototype.padStart);
 const strCharCodeAt = uncurry(String.prototype.charCodeAt);
 const strTrim = uncurry(String.prototype.trim);
 const arrJoin = uncurry(Array.prototype.join);
-const arrPush = uncurry(Array.prototype.push);
+const arrPush = (list, value) => { rawDefine(list, list.length, { __proto__: null, value, writable: true, enumerable: true, configurable: true }); };
+const ITERATOR = Symbol.iterator;
+const each = (list) => ({
+  __proto__: null,
+  [ITERATOR]() {
+    let i = 0;
+    return {
+      __proto__: null,
+      next() {
+        const done = i >= list.length;
+        const value = done ? undefined : list[i++];
+        return { __proto__: null, done, value: isArray(value) ? each(value) : value };
+      },
+    };
+  },
+});
 const RegExp_ = RegExp;
 const reExec = uncurry(RegExp.prototype.exec);
 const JSONstringify = JSON.stringify;
 const JSONparse = JSON.parse;
 const isArray = Array.isArray;
-const Float32Array_ = Float32Array;
 const encodeURI_ = encodeURIComponent;
 const decodeURI_ = decodeURIComponent;
-const atob_ = atob;
+const atob_ = typeof atob === 'undefined' ? null : atob;
 const U8 = Uint8Array;
-const TD = TextDecoder;
-const tdDecode = uncurry(TextDecoder.prototype.decode);
+const TD = typeof TextDecoder === 'undefined' ? null : TextDecoder;
+const tdDecode = TD && uncurry(TD.prototype.decode);
 const CE = typeof CustomEvent === 'undefined' ? null : CustomEvent;
 const WeakRef_ = typeof WeakRef === 'undefined' ? null : WeakRef;
 const deref = WeakRef_ && uncurry(WeakRef.prototype.deref);
-const later = setTimeout;
+const later = typeof setTimeout === 'undefined' ? null : setTimeout;
 const randomName = () => {
   const r = rApply(getRandomValues, cryptoObj, [new Uint32Array(4)]);
   return 'd' + r[0] + '-' + r[1] + '-' + r[2] + '-' + r[3];
@@ -68,9 +85,10 @@ const getDetail = CE && uncurry(rGOPD(CE.prototype, 'detail').get);
 const FE = typeof FocusEvent === 'undefined' ? null : FocusEvent;
 const relatedOf = FE && uncurry(rGOPD(FE.prototype, 'relatedTarget').get);
 const evStopNow = typeof Event === 'undefined' ? null : uncurry(Event.prototype.stopImmediatePropagation);
-const docAdd = uncurry(EventTarget.prototype.addEventListener);
-const docRemove = uncurry(EventTarget.prototype.removeEventListener);
-const docDispatch = uncurry(EventTarget.prototype.dispatchEvent);
+const ET = typeof EventTarget === 'undefined' ? null : EventTarget.prototype;
+const docAdd = ET && uncurry(ET.addEventListener);
+const docRemove = ET && uncurry(ET.removeEventListener);
+const docDispatch = ET && uncurry(ET.dispatchEvent);
 function bare(v) {
   if (v === null || typeof v !== 'object') return v;
   let out;
@@ -90,9 +108,17 @@ const MathImul = Math.imul;
 const MathAbs = Math.abs;
 const isView = ArrayBuffer.isView;
 const viewFill = uncurry(Uint8Array.prototype.fill);
+const TypedP = rGetProto(Uint8Array.prototype);
+const viewLen = uncurry(rGOPD(TypedP, 'length').get);
+const viewKind = uncurry(rGOPD(TypedP, Symbol.toStringTag).get);
 const MARK = 'alibi-core';
 const MAX_NOISE_PIXELS = 1 << 20;
-const makeFamily = () => ({ __proto__: null, registries: [], patched: new WeakSet() });
+const makeFamily = () => ({
+  __proto__: null, registries: [], patched: new WeakSet(),
+  noisy: new WeakSet(), twoD: new WeakSet(),
+  synth: new WeakSet(), rendered: new WeakSet(), noised: new WeakSet(),
+  worklets: new WeakMap(),
+});
 function findOwner(o, k) {
   for (let depth = 0; o !== null && o !== undefined && depth < 20; depth++) {
     if (rGOPD(o, k)) return o;
@@ -272,7 +298,7 @@ function coverNavigator(K) {
 function pixelNoise(K) {
   const { keyed } = K;
   function noisePixels(data, width, x0, y0) {
-    const n = data.length;
+    const n = isView(data) ? viewLen(data) : data.length;
     if (!width) return;
     let row = -1;
     let four = -1;
@@ -296,7 +322,8 @@ function pixelNoise(K) {
   }
   function noiseFloatPixels(data, width, x0, y0) {
     const px = [0, 0, 0, 255];
-    for (let i = 0; i < data.length; i += 4) {
+    const n = viewLen(data);
+    for (let i = 0; i < n; i += 4) {
       if (data[i + 3] !== 1) continue;
       let ok = true;
       for (let c = 0; c < 3; c++) {
@@ -319,7 +346,7 @@ function pixelNoise(K) {
 }
 // core/canvas.js
 function coverCanvas(K) {
-  const { cfg, G, M, hookMethod, noisePixels, noiseFloatPixels } = K;
+  const { cfg, G, M, api, reader, hookMethod, noisePixels, noiseFloatPixels } = K;
   if (M.canvas) {
     const blank = !!cfg.blank;
     const most = blank ? Infinity : MAX_NOISE_PIXELS;
@@ -339,14 +366,21 @@ function coverCanvas(K) {
     const c2dRect = C2D && C2D.fillRect;
     const oc2dRect = OC2D && OC2D.fillRect;
     const hceGetContext = HCE && HCE.getContext;
+    const hceSetW = HCE && rGOPD(HCE, 'width').set;
+    const hceSetH = HCE && rGOPD(HCE, 'height').set;
     const hceW = HCE && rGOPD(HCE, 'width').get;
     const hceH = HCE && rGOPD(HCE, 'height').get;
     const ocW = OC && rGOPD(OC.prototype, 'width').get;
     const ocH = OC && rGOPD(OC.prototype, 'height').get;
     const docCreate = G.Document && G.Document.prototype.createElement;
     const doc = G.document;
-    const noisy = new WeakSet();
-    const twoD = new WeakSet();
+    const idWidth = reader('ImageData', 'width');
+    const idHeight = reader('ImageData', 'height');
+    const idData = reader('ImageData', 'data');
+    const numbers = (args, n) => {
+      for (let i = 0; i < n && i < args.length; i++) if (typeof args[i] !== 'number') args[i] = +args[i];
+    };
+    const { noisy, twoD } = api.family;
     const c2dCanvas = C2D && rGOPD(C2D, 'canvas').get;
     const oc2dCanvas = OC2D && rGOPD(OC2D, 'canvas').get;
     const canvasOf = (ctx) => {
@@ -365,10 +399,10 @@ function coverCanvas(K) {
       if (cv) wsAdd(noisy, cv);
     };
     const wantsNoise = (cv) => wsHas(noisy, cv) || !wsHas(twoD, cv);
-    const RENDER_OPS = ['fillText', 'strokeText', 'drawImage', 'fill', 'stroke', 'drawFocusIfNeeded', 'clip', 'fillTextCluster', 'drawMesh', 'drawElement', 'drawElementImage'];
-    for (const P of [C2D, OC2D]) {
+    const RENDER_OPS = ['fillText', 'strokeText', 'drawImage', 'fill', 'stroke', 'drawFocusIfNeeded', 'clip', 'fillTextCluster', 'endLayer', 'drawMesh', 'drawElement', 'drawElementImage'];
+    for (const P of each([C2D, OC2D])) {
       if (!P) continue;
-      for (const k of RENDER_OPS) {
+      for (const k of each(RENDER_OPS)) {
         if (typeof P[k] === 'function') {
           hookMethod(P, k, (self, args, orig) => {
             const r = rApply(orig, self, args);
@@ -383,6 +417,10 @@ function coverCanvas(K) {
       const sbGet = rGOPD(P, 'shadowBlur').get;
       const trGet = P.getTransform;
       const fiGet = rGOPD(P, 'filter');
+      const coGet = rGOPD(P, 'globalCompositeOperation').get;
+      const scGet = rGOPD(P, 'shadowColor').get;
+      const part = ObjCreate(null);
+      for (const k of each(['a', 'b', 'c', 'd', 'e', 'f'])) part[k] = reader('DOMMatrixReadOnly', k);
       const whole = (n) => n === MathFloor(n);
       const plain = (self, styleGet, args) => {
         const style = rApply(styleGet, self, []);
@@ -390,37 +428,42 @@ function coverCanvas(K) {
         if (fiGet && rApply(fiGet.get, self, []) !== 'none') return false;
         if (blank) {
           if (style[0] !== '#') return false;
+          if (rApply(coGet, self, []) !== 'source-over' || rApply(scGet, self, []) !== 'rgba(0, 0, 0, 0)') return false;
           for (let i = 0; i < 4; i++) if (!whole(+args[i])) return false;
           const m = trGet && rApply(trGet, self, []);
-          if (!m || !whole(m.a) || !whole(m.d) || !whole(m.e) || !whole(m.f)) return false;
+          if (!m || !whole(part.a(m)) || !whole(part.d(m)) || !whole(part.e(m)) || !whole(part.f(m))) return false;
         }
         if (rApply(gaGet, self, []) !== 1 || rApply(sbGet, self, []) !== 0) return false;
         if (trGet) {
           const m = rApply(trGet, self, []);
-          if (m.b !== 0 || m.c !== 0) return false;
+          if (part.b(m) !== 0 || part.c(m) !== 0) return false;
         }
         return true;
       };
-      for (const [k, sg] of [['fillRect', fsGet], ['strokeRect', ssGet]]) {
+      for (const [k, sg] of each([['fillRect', fsGet], ['strokeRect', ssGet], ['clearRect', blank ? () => '#000000' : null]])) {
+        if (!sg) continue;
         hookMethod(P, k, (self, args, orig) => {
+          numbers(args, 4);
           const r = rApply(orig, self, args);
           if (k === 'strokeRect' || !plain(self, sg, args)) markNoisy(self);
           return r;
         });
       }
     }
-    for (const [P, gc] of [[HCE, hceGetContext], [OC && OC.prototype, ocGetContext]]) {
+    for (const [P, gc] of each([[HCE, hceGetContext], [OC && OC.prototype, ocGetContext]])) {
       if (!P || !gc) continue;
       hookMethod(P, 'getContext', (self, args, orig) => {
         const ctx = rApply(orig, self, args);
-        if (ctx && ('' + args[0]) === '2d') wsAdd(twoD, self);
+        if (ctx && canvasOf(ctx)) wsAdd(twoD, self);
         return ctx;
       });
     }
     function blankOf(src, w, h, html) {
       const c = html ? rApply(docCreate, doc, ['canvas']) : new OC(w, h);
-      c.width = w;
-      c.height = h;
+      if (html) {
+        rApply(hceSetW, c, [w]);
+        rApply(hceSetH, c, [h]);
+      }
       const cx = rApply(html ? hceGetContext : ocGetContext, c, ['2d']);
       rApply(html ? c2dDraw : oc2dDraw, cx, [src, 0, 0, 1, 1, 0, 0, 1, 1]);
       rApply(html ? c2dStyle : oc2dStyle, cx, ['#fff']);
@@ -431,12 +474,12 @@ function coverCanvas(K) {
     function noisedCopyHTML(src, w, h) {
       if (blank) return blankOf(src, w, h, true);
       const c = rApply(docCreate, doc, ['canvas']);
-      c.width = w;
-      c.height = h;
+      rApply(hceSetW, c, [w]);
+      rApply(hceSetH, c, [h]);
       const cx = rApply(hceGetContext, c, ['2d']);
       rApply(c2dDraw, cx, [src, 0, 0]);
       const id = rApply(c2dGetImageData, cx, [0, 0, w, h]);
-      noisePixels(id.data, w, 0, 0);
+      noisePixels(idData(id), w, 0, 0);
       rApply(c2dPut, cx, [id, 0, 0]);
       return c;
     }
@@ -446,7 +489,7 @@ function coverCanvas(K) {
       const cx = rApply(ocGetContext, c, ['2d']);
       rApply(oc2dDraw, cx, [src, 0, 0]);
       const id = rApply(oc2dGetImageData, cx, [0, 0, w, h]);
-      noisePixels(id.data, w, 0, 0);
+      noisePixels(idData(id), w, 0, 0);
       rApply(oc2dPut, cx, [id, 0, 0]);
       return c;
     }
@@ -483,16 +526,15 @@ function coverCanvas(K) {
       });
     }
     const gidHook = (self, args, orig) => {
+      numbers(args, 4);
       const id = rApply(orig, self, args);
       const cv = canvasOf(self);
-      if (cv && wsHas(noisy, cv) && id.width * id.height <= most) {
-        const px = id.data;
-        if (blank) {
-          viewFill(px, px.BYTES_PER_ELEMENT === 1 ? 255 : 1);
-          return id;
-        }
-        (px.BYTES_PER_ELEMENT === 1 ? noisePixels : noiseFloatPixels)(px, id.width, args[0] | 0, args[1] | 0);
-      }
+      if (!cv || !wsHas(noisy, cv)) return id;
+      const px = idData(id);
+      const bytes = viewKind(px) === 'Uint8ClampedArray';
+      const w = idWidth(id);
+      if (blank) viewFill(px, bytes ? 255 : 1);
+      else if (w * idHeight(id) <= most) (bytes ? noisePixels : noiseFloatPixels)(px, w, args[0] | 0, args[1] | 0);
       return id;
     };
     if (C2D) hookMethod(C2D, 'getImageData', gidHook);
@@ -504,11 +546,12 @@ function coverWebgl(K) {
   const { cfg, G, M, hookMethod, noisePixels } = K;
   if (M.webgl) {
     const gpu = cfg.gpu;
-    for (const name of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
+    for (const name of each(['WebGLRenderingContext', 'WebGL2RenderingContext'])) {
       const P = G[name] && G[name].prototype;
       if (!P) continue;
       if (gpu) {
         hookMethod(P, 'getParameter', (self, args, orig) => {
+          if (args.length) args[0] = args[0] >>> 0;
           const r = rApply(orig, self, args);
           if (typeof r === 'string') {
             if (args[0] === 0x9245) return gpu.vendor;
@@ -519,14 +562,15 @@ function coverWebgl(K) {
       }
       if (M.canvas && !cfg.blank) {
         hookMethod(P, 'readPixels', (self, args, orig) => {
+          for (let i = 0; i < 6 && i < args.length; i++) args[i] = i < 4 ? args[i] | 0 : args[i] >>> 0;
           const r = rApply(orig, self, args);
           const px = args[6];
           if (
-            px && isView(px) && px.BYTES_PER_ELEMENT === 1 &&
+            isView(px) && (viewKind(px) === 'Uint8Array' || viewKind(px) === 'Uint8ClampedArray') &&
             args[4] === 0x1908            && args[5] === 0x1401                     &&
             (args[2] * args[3]) <= MAX_NOISE_PIXELS
           ) {
-            noisePixels(px, args[2] | 0, args[0] | 0, args[1] | 0);
+            noisePixels(px, args[2], args[0], args[1]);
           }
           return r;
         });
@@ -538,14 +582,15 @@ function coverWebgl(K) {
 function blankPictures(K) {
   const { cfg, G, hookMethod, hookCtor, then, blankOf } = K;
   if (!cfg.blank || !blankOf) return;
-  for (const name of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
+  const white = (view) => (strSlice(viewKind(view), 0, 5) === 'Float' ? 1 : -1);
+  for (const name of each(['WebGLRenderingContext', 'WebGL2RenderingContext'])) {
     const P = G[name] && G[name].prototype;
     if (!P) continue;
     hookMethod(P, 'readPixels', (self, args, orig) => {
       if (args.length > 3) args[2] = args[3] = 0;
       const r = rApply(orig, self, args);
       const out = args[6];
-      if (isView(out) && typeof out.BYTES_PER_ELEMENT === 'number') viewFill(out, out instanceof Float32Array_ ? 1 : -1);
+      if (isView(out) && viewKind(out)) viewFill(out, white(out));
       return r;
     });
   }
@@ -554,17 +599,18 @@ function blankPictures(K) {
     hookMethod(GL2, 'getBufferSubData', (self, args, orig) => {
       const out = args[2];
       if (args.length < 3 || !isView(out)) return rApply(orig, self, args);
-      const one = out.BYTES_PER_ELEMENT;
-      const typed = typeof one === 'number';
+      const typed = !!viewKind(out);
+      const one = typed ? rGet(rGetProto(out), 'BYTES_PER_ELEMENT') : 1;
       const from = args[3] >>> 0;
-      const all = typed ? out.length : out.byteLength;
+      const all = typed ? viewLen(out) : out.byteLength;
       const n = (args[4] >>> 0) || all - from;
       if (!(n >= 0 && from + n <= all)) return rApply(orig, self, [args[0], args[1], new U8(0), 1]);
       const r = rApply(orig, self, [args[0], args[1], new U8(typed ? n * one : n)]);
-      if (typed) viewFill(out, out instanceof Float32Array_ ? 1 : -1, from, from + n);
+      if (typed) viewFill(out, white(out), from, from + n);
       return r;
     });
     hookMethod(GL2, 'getQueryParameter', (self, args, orig) => {
+      if (args.length > 1) args[1] = args[1] >>> 0;
       const r = rApply(orig, self, args);
       if (args[1] !== 0x8866) return r;
       return r === false ? true : r === 0 ? 1 : r;
@@ -609,18 +655,17 @@ function blankPictures(K) {
 }
 // core/audio.js
 function coverAudio(K) {
-  const { G, M, keyed, hookMethod, hookAccessor, hookCtor, then } = K;
+  const { G, M, api, keyed, hookMethod, hookAccessor, hookCtor, then } = K;
   if (M.audio && G.AudioBuffer) {
     const AB = G.AudioBuffer.prototype;
     const abGetChannelData = AB.getChannelData;
     const abChannels = rGOPD(AB, 'numberOfChannels').get;
-    const noised = new WeakSet();
-    const rendered = new WeakSet();
-    const synth = new WeakSet();
+    const { synth, rendered, noised } = api.family;
     const f32 = new Float32Array(1);
     const u32 = new Uint32Array(f32.buffer);
     const noiseSamples = (d) => {
-      for (let i = 0; i < d.length; i++) {
+      const n = viewLen(d);
+      for (let i = 0; i < n; i++) {
         f32[0] = d[i];
         const bits = u32[0];
         if ((bits & 0xff) === 0 || (bits & 0x7f800000) === 0x7f800000) continue;
@@ -630,7 +675,7 @@ function coverAudio(K) {
       }
     };
     const BAC = G.BaseAudioContext && G.BaseAudioContext.prototype;
-    for (const name of ['Oscillator', 'DynamicsCompressor']) {
+    for (const name of each(['Oscillator', 'DynamicsCompressor'])) {
       if (BAC) {
         hookMethod(BAC, 'create' + name, (self, args, orig) => {
           const node = rApply(orig, self, args);
@@ -685,11 +730,11 @@ function coverAudio(K) {
     const AN = G.AnalyserNode && G.AnalyserNode.prototype;
     const nodeContext = G.AudioNode && rGOPD(G.AudioNode.prototype, 'context').get;
     if (AN && nodeContext) {
-      for (const k of ['getFloatFrequencyData', 'getFloatTimeDomainData']) {
+      for (const k of each(['getFloatFrequencyData', 'getFloatTimeDomainData'])) {
         hookMethod(AN, k, (self, args, orig) => {
           const r = rApply(orig, self, args);
           const out = args[0];
-          if (out && isView(out) && wsHas(synth, rApply(nodeContext, self, []))) noiseSamples(out);
+          if (isView(out) && viewKind(out) === 'Float32Array' && wsHas(synth, rApply(nodeContext, self, []))) noiseSamples(out);
           return r;
         });
       }
@@ -698,7 +743,7 @@ function coverAudio(K) {
 }
 // core/rects.js
 function coverRects(K) {
-  const { G, M, keyed, hookMethod } = K;
+  const { G, M, reader, keyed, hookMethod } = K;
   if (M.rects && G.DOMRect) {
     const DR = G.DOMRect.prototype;
     const setX = rGOPD(DR, 'x').set;
@@ -722,12 +767,14 @@ function coverRects(K) {
       return r;
     }
     const one = (self, args, orig) => noiseRect(rApply(orig, self, args));
+    const count = reader('DOMRectList', 'length');
     const list = (self, args, orig) => {
       const l = rApply(orig, self, args);
-      for (let i = 0; i < l.length; i++) noiseRect(l[i]);
+      const n = count(l);
+      for (let i = 0; i < n; i++) noiseRect(l[i]);
       return l;
     };
-    for (const P of [G.Element && G.Element.prototype, G.Range && G.Range.prototype]) {
+    for (const P of each([G.Element && G.Element.prototype, G.Range && G.Range.prototype])) {
       if (!P) continue;
       hookMethod(P, 'getBoundingClientRect', one);
       hookMethod(P, 'getClientRects', list);
@@ -768,13 +815,13 @@ function coverScreen(K) {
       const DEV_RE = /\(\s*(min-|max-)?(-webkit-)?(min-|max-)?(device-width|device-height|device-pixel-ratio|resolution|device-aspect-ratio)\s*:\s*([^)]+)\)/gi;
       const cmp = (pref, a, b) => (pref === 'min-' ? a >= b - 1e-6 : pref === 'max-' ? a <= b + 1e-6 : MathAbs(a - b) < 1e-6);
       function evalFeature(pref, feat, raw) {
-        raw = strToLower(raw.trim());
+        raw = strToLower(strTrim(raw));
         if (feat === 'device-width') return cmp(pref, S.width, parseFloat(raw));
         if (feat === 'device-height') return cmp(pref, S.height, parseFloat(raw));
         if (feat === 'device-pixel-ratio') return cmp(pref, S.dpr, parseFloat(raw));
         if (feat === 'resolution') {
           const v = parseFloat(raw);
-          const dppx = raw.endsWith('dpi') ? v / 96 : raw.endsWith('dpcm') ? v / 37.7952756 : v;
+          const dppx = strSlice(raw, -3) === 'dpi' ? v / 96 : strSlice(raw, -4) === 'dpcm' ? v / 37.7952756 : v;
           return cmp(pref, S.dpr, dppx);
         }
         if (feat === 'device-aspect-ratio') {
@@ -786,13 +833,16 @@ function coverScreen(K) {
       if (MQL) {
         hookMethod(findOwner(G, 'matchMedia'), 'matchMedia', (self, args, orig) => {
           const q = '' + args[0];
-          let changed = false;
-          const rewritten = q.replace(DEV_RE, (all, p1, wk, p2, feat, val) => {
-            changed = true;
-            return evalFeature(p1 || p2 || '', strToLower(feat), val) ? TRUE_Q : FALSE_Q;
-          });
-          const mql = rApply(orig, self, changed ? [rewritten] : args);
-          if (changed) wmSet(originalQuery, mql, q);
+          if (!args.length) return rApply(orig, self, args);
+          let rewritten = '';
+          let last = 0;
+          DEV_RE.lastIndex = 0;
+          for (let m = reExec(DEV_RE, q); m; m = reExec(DEV_RE, q)) {
+            rewritten += strSlice(q, last, m.index) + (evalFeature(m[1] || m[3] || '', strToLower(m[4]), m[5]) ? TRUE_Q : FALSE_Q);
+            last = m.index + m[0].length;
+          }
+          const mql = rApply(orig, self, [last ? rewritten + strSlice(q, last) : q]);
+          if (last) wmSet(originalQuery, mql, q);
           return mql;
         });
         hookAccessor(MQL, 'media', (self, og) => {
@@ -843,19 +893,18 @@ function coverClock(K) {
       api.can.nativeZone = new NDTF().resolvedOptions().timeZone;
     } catch (_) {               }
   }
-  function hasOwnInChain(o, k) {
-    for (let x = o, depth = 0; x !== null && x !== undefined && depth < 50; x = rGetProto(x), depth++) {
-      const d = rGOPD(x, k);
-      if (d) return !('value' in d) || d.value !== undefined;
-    }
-    return false;
-  }
   function withTz(opts) {
-    if (!T) return opts;
-    if (opts === undefined) return { timeZone: T };
-    if (opts === null || (typeof opts !== 'object' && typeof opts !== 'function')) return opts;
-    if (hasOwnInChain(opts, 'timeZone')) return opts;
-    return ObjCreate(opts, { timeZone: { value: T, enumerable: true, writable: true, configurable: true } });
+    if (!T || opts === null) return opts;
+    const zone = T;
+    if (opts === undefined) return { __proto__: null, timeZone: zone };
+    const from = typeof opts === 'object' || typeof opts === 'function' ? opts : Object_(opts);
+    return new Proxy(ObjCreate(null), {
+      __proto__: null,
+      get(_, k) {
+        const v = rGet(from, k);
+        return v === undefined && k === 'timeZone' ? zone : v;
+      },
+    });
   }
   if (T) {
     const ND = G.Date;
@@ -867,7 +916,7 @@ function coverClock(K) {
     const dParse = ND.parse;
     const dNow = ND.now;
     const U = {};
-    for (const k of ['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds']) {
+    for (const k of each(['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds'])) {
       U['get' + k] = DP['getUTC' + k];
       if (k !== 'Day') U['set' + k] = DP['setUTC' + k];
     }
@@ -930,7 +979,7 @@ function coverClock(K) {
       rApply(dSetTime, tmp, [toWall(t)]);
       return rApply(utcGetter, tmp, []);
     }
-    for (const k of ['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds']) {
+    for (const k of each(['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds'])) {
       const ug = U['get' + k];
       hookMethod(DP, 'get' + k, (self) => wallField(self, ug));
     }
@@ -954,7 +1003,7 @@ function coverClock(K) {
         return rApply(dSetTime, self, [nw !== nw ? NaN : fromWall(nw)]);
       };
     }
-    for (const k of ['FullYear', 'Month', 'Date', 'Hours', 'Minutes', 'Seconds', 'Milliseconds']) {
+    for (const k of each(['FullYear', 'Month', 'Date', 'Hours', 'Minutes', 'Seconds', 'Milliseconds'])) {
       hookMethod(DP, 'set' + k, makeSetter(U['set' + k], k === 'FullYear'));
     }
     if (DP.setYear) hookMethod(DP, 'setYear', (self, args) => {
@@ -1086,14 +1135,14 @@ function coverClock(K) {
         rApply(orig, self, args);
         return T;
       });
-      for (const k of ['zonedDateTimeISO', 'plainDateTimeISO', 'plainDateISO', 'plainTimeISO']) {
+      for (const k of each(['zonedDateTimeISO', 'plainDateTimeISO', 'plainDateISO', 'plainTimeISO'])) {
         hookMethod(TN, k, (self, args, orig) => rApply(orig, self, [args[0] === undefined ? T : args[0]]));
       }
     }
   }
   if (T || L) {
     const DP = G.Date.prototype;
-    for (const k of ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']) {
+    for (const k of each(['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'])) {
       hookMethod(DP, k, (self, args, orig) => {
         const loc = args[0] === undefined && L ? L : args[0];
         return rApply(orig, self, [loc, withTz(args[1])]);
@@ -1118,7 +1167,7 @@ function coverClock(K) {
     }
     const TP = G.Temporal;
     if (TP) {
-      for (const k of ['Instant', 'ZonedDateTime', 'PlainDateTime', 'PlainDate', 'PlainTime', 'PlainYearMonth', 'PlainMonthDay', 'Duration']) {
+      for (const k of each(['Instant', 'ZonedDateTime', 'PlainDateTime', 'PlainDate', 'PlainTime', 'PlainYearMonth', 'PlainMonthDay', 'Duration'])) {
         const P = TP[k] && TP[k].prototype;
         const zoneArg = k === 'Instant' && !!T;
         if (!P || typeof P.toLocaleString !== 'function' || (!L && !zoneArg)) continue;
@@ -1140,8 +1189,8 @@ function coverClock(K) {
 }
 // core/geolocation.js
 function coverGeolocation(K) {
-  const { cfg, G, api, M, keyed, toRealm, hookMethod, hookAccessor, spoofGetter } = K;
-  const geo = cfg.geo || {};
+  const { cfg, G, api, M, reader, keyed, toRealm, hookMethod, hookAccessor, spoofGetter } = K;
+  const geo = cfg.geo || ObjCreate(null);
   if (M.geolocation && G.Geolocation && geo.mode && geo.mode !== 'real') {
     if (geo.mode === 'vpn' && typeof geo.lat === 'number' && typeof geo.lon === 'number') {
       const GC = G.GeolocationCoordinates && G.GeolocationCoordinates.prototype;
@@ -1163,36 +1212,53 @@ function coverGeolocation(K) {
           rApply(og, self, []);
           return lon;
         });
-        hookAccessor(GC, 'accuracy', (self, og) => {
-          const r = rApply(og, self, []);
-          return r < 2000 ? 2000 + (keyed(FOR_SPOT, 3, 0) % 3000) : r;
-        });
-        for (const k of ['altitude', 'altitudeAccuracy', 'heading', 'speed']) spoofGetter(GC, k, null);
-        hookMethod(GC, 'toJSON', (self, args, orig) => {
-          const r = rApply(orig, self, args);
+        const rough = (r) => (r < 2000 ? 2000 + (keyed(FOR_SPOT, 3, 0) % 3000) : r);
+        const realAccuracy = reader('GeolocationCoordinates', 'accuracy');
+        const realCoords = reader('GeolocationPosition', 'coords');
+        hookAccessor(GC, 'accuracy', (self, og) => rough(rApply(og, self, [])));
+        for (const k of each(['altitude', 'altitudeAccuracy', 'heading', 'speed'])) spoofGetter(GC, k, null);
+        const asJson = GC.toJSON;
+        const coordsJson = (coords) => {
+          const r = rApply(asJson, coords, []);
           r.latitude = lat;
           r.longitude = lon;
-          r.accuracy = self.accuracy;
+          r.accuracy = rough(realAccuracy(coords));
           r.altitude = r.altitudeAccuracy = r.heading = r.speed = null;
           return r;
-        });
+        };
+        hookMethod(GC, 'toJSON', coordsJson);
+        if (realCoords) {
+          hookMethod(G.GeolocationPosition.prototype, 'toJSON', (self, args, orig) => {
+            const r = rApply(orig, self, args);
+            r.coords = coordsJson(realCoords(self));
+            return r;
+          });
+        }
       }
     } else if (geo.mode === 'vpn') {
       api.can.spot = false;
     } else if (geo.mode === 'block') {
       const GP = G.Geolocation.prototype;
-      const isProto = G.Object.prototype.isPrototypeOf;
+      const clearWatch = GP.clearWatch;
+      const isGeo = (x) => {
+        try {
+          rApply(clearWatch, x, [0]);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      };
       const st = G.setTimeout;
       const denied = () => toRealm({ code: 1, message: 'User denied Geolocation', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
       let ids = 0;
       hookMethod(GP, 'getCurrentPosition', (self, args, orig) => {
-        if (!rApply(isProto, GP, [self])) return rApply(orig, self, args);
+        if (!isGeo(self)) return rApply(orig, self, args);
         const err = args[1];
         if (typeof err === 'function') rApply(st, G, [() => err(denied()), 0]);
         return undefined;
       });
       hookMethod(GP, 'watchPosition', (self, args, orig) => {
-        if (!rApply(isProto, GP, [self])) return rApply(orig, self, args);
+        if (!isGeo(self)) return rApply(orig, self, args);
         const err = args[1];
         if (typeof err === 'function') rApply(st, G, [() => err(denied()), 0]);
         return ++ids;
@@ -1202,8 +1268,8 @@ function coverGeolocation(K) {
 }
 // core/webrtc.js
 function coverWebrtc(K) {
-  const { cfg, G, api, M, change, hookMethod, hookAccessor, hookCtor, then } = K;
-  const W = cfg.webrtc || {};
+  const { cfg, G, api, M, reader, change, hookMethod, hookAccessor, hookCtor, then } = K;
+  const W = cfg.webrtc || ObjCreate(null);
   if (M.webrtc && W.mode && W.mode !== 'off' && G.RTCPeerConnection) {
     const PC = G.RTCPeerConnection;
     const PCP = PC.prototype;
@@ -1252,16 +1318,41 @@ function coverWebrtc(K) {
       }
       return arrJoin(keep, '\r\n');
     }
+    const evCandidate = reader('RTCPeerConnectionIceEvent', 'candidate');
+    const candText = reader('RTCIceCandidate', 'candidate');
     function guard(ev) {
-      const c = ev.candidate;
-      if (c && !candAllowed(c.candidate)) rApply(evStop, ev, []);
+      let c = null;
+      try {
+        c = evCandidate(ev);
+      } catch (_) {                                 }
+      if (c && !candAllowed(candText(c))) rApply(evStop, ev, []);
+    }
+    const descType = reader('RTCSessionDescription', 'type');
+    const descSdp = reader('RTCSessionDescription', 'sdp');
+    function cleanDesc(d) {
+      if (!d) return d;
+      let type;
+      let sdp;
+      try {
+        type = descType(d);
+        sdp = descSdp(d);
+      } catch (_) {
+        type = d.type;
+        sdp = d.sdp;
+      }
+      const f = filterSdp(sdp);
+      return f === sdp ? d : new RSD({ __proto__: null, type, sdp: f });
+    }
+    const viaRelay = (conf) => ObjCreate(conf, { iceTransportPolicy: { __proto__: null, value: 'relay', enumerable: true } });
+    if (relayOnly) {
+      hookMethod(PCP, 'setConfiguration', (self, args, orig) =>
+        rApply(orig, self, args[0] && typeof args[0] === 'object' ? [viaRelay(args[0])] : args));
     }
     hookCtor(G, 'RTCPeerConnection', {
       construct(t, args, nt) {
         let a = args;
         if (relayOnly) {
-          const conf = args[0] && typeof args[0] === 'object' ? args[0] : {};
-          a = [ObjCreate(conf, { iceTransportPolicy: { value: 'relay', enumerable: true } }), args[1]];
+          a = [viaRelay(args[0] && typeof args[0] === 'object' ? args[0] : {}), args[1]];
         }
         const pc = rConstruct(t, a, nt);
         rApply(etAdd, pc, ['icecandidate', guard]);
@@ -1269,23 +1360,17 @@ function coverWebrtc(K) {
       },
     });
     if (G.webkitRTCPeerConnection === PC) change(G, 'webkitRTCPeerConnection', { ...rGOPD(G, 'webkitRTCPeerConnection'), value: G.RTCPeerConnection });
-    for (const k of ['localDescription', 'currentLocalDescription', 'pendingLocalDescription']) {
-      hookAccessor(PCP, k, (self, og) => {
-        const d = rApply(og, self, []);
-        if (!d || !d.sdp) return d;
-        const f = filterSdp(d.sdp);
-        return f === d.sdp ? d : new RSD({ type: d.type, sdp: f });
-      });
+    for (const k of each(['localDescription', 'currentLocalDescription', 'pendingLocalDescription'])) {
+      hookAccessor(PCP, k, (self, og) => cleanDesc(rApply(og, self, [])));
     }
-    for (const k of ['createOffer', 'createAnswer']) {
+    for (const k of each(['createOffer', 'createAnswer'])) {
       hookMethod(PCP, k, (self, args, orig) => {
-        const r = rApply(orig, self, args);
-        if (args.length && typeof args[0] === 'function') return r;
-        return then(r, (d) => {
-          if (!d || !d.sdp) return d;
-          const f = filterSdp(d.sdp);
-          return f === d.sdp ? d : new RSD({ type: d.type, sdp: f });
-        });
+        const cb = args[0];
+        if (typeof cb === 'function') {
+          args[0] = function (d) { rApply(cb, this, [cleanDesc(d)]); };
+          return rApply(orig, self, args);
+        }
+        return then(rApply(orig, self, args), cleanDesc);
       });
     }
     const SRP = G.RTCStatsReport && G.RTCStatsReport.prototype;
@@ -1332,19 +1417,19 @@ function coverWebrtc(K) {
       }
     }
     const ITP = G.RTCIceTransport && G.RTCIceTransport.prototype;
-    const ICP = G.RTCIceCandidate && G.RTCIceCandidate.prototype;
-    if (ITP && ICP) {
-      const candText = rGOPD(ICP, 'candidate').get;
+    const pairLocal = reader('RTCIceCandidatePair', 'local') || ((pair) => pair.local);
+    if (ITP && candText) {
       hookMethod(ITP, 'getLocalCandidates', (self, args, orig) => {
         const list = rApply(orig, self, args);
         let n = 0;
-        for (let i = 0; i < list.length; i++) if (candAllowed(rApply(candText, list[i], []))) list[n++] = list[i];
+        for (let i = 0; i < list.length; i++) if (candAllowed(candText(list[i]))) list[n++] = list[i];
         list.length = n;
         return list;
       });
       hookMethod(ITP, 'getSelectedCandidatePair', (self, args, orig) => {
         const pair = rApply(orig, self, args);
-        return pair && pair.local && !candAllowed(rApply(candText, pair.local, [])) ? null : pair;
+        const local = pair && pairLocal(pair);
+        return local && !candAllowed(candText(local)) ? null : pair;
       });
     }
     const IEP = G.RTCPeerConnectionIceErrorEvent && G.RTCPeerConnectionIceErrorEvent.prototype;
@@ -1366,7 +1451,7 @@ function coverWebrtc(K) {
 // core/media.js
 function coverMedia(K) {
   const { cfg, G, M, keyed, toRealm, hookMethod, hookAccessor, pThen, then } = K;
-  const MD = cfg.media || {};
+  const MD = cfg.media || ObjCreate(null);
   if (M.media && G.MediaDeviceInfo && G.MediaDevices) {
     const MDI = G.MediaDeviceInfo.prototype;
     const mGetId = rGOPD(MDI, 'deviceId').get;
@@ -1487,7 +1572,7 @@ function coverMedia(K) {
       withRealIds(self, args, orig, unmapMedia, deviceIds));
     const plainId = (v) => [typeof v === 'string' ? v : null];
     const unmapId = (v) => (typeof v === 'string' ? unmapConstraint(v) : v);
-    for (const P of [G.HTMLMediaElement && G.HTMLMediaElement.prototype, G.AudioContext && G.AudioContext.prototype]) {
+    for (const P of each([G.HTMLMediaElement && G.HTMLMediaElement.prototype, G.AudioContext && G.AudioContext.prototype])) {
       if (P) hookMethod(P, 'setSinkId', (self, args, orig) => withRealIds(self, args, orig, unmapId, plainId));
     }
     const unmapTop = (c) => {
@@ -1503,19 +1588,20 @@ function coverMedia(K) {
     if (MST) {
       hookMethod(MST, 'applyConstraints', (self, args, orig) => withRealIds(self, args, orig, unmapTop, deviceIds));
       const mstKind = rGOPD(MST, 'kind').get;
-      const fix = (self, r) => {
-        if (r && typeof r.deviceId === 'string') r.deviceId = fakeId(r.deviceId, rApply(mstKind, self, []) + 'input');
+      const fix = (self, r, kind) => {
+        if (r && typeof r.deviceId === 'string') r.deviceId = fakeId(r.deviceId, kind ? rApply(kind, self, []) : rApply(mstKind, self, []) + 'input');
         if (r && typeof r.groupId === 'string') r.groupId = hex64(keyed, FOR_GROUP, origin + '|' + r.groupId);
         return r;
       };
       hookMethod(MST, 'getSettings', (self, args, orig) => fix(self, rApply(orig, self, args)));
       hookMethod(MST, 'getCapabilities', (self, args, orig) => fix(self, rApply(orig, self, args)));
+      hookMethod(G.InputDeviceInfo && G.InputDeviceInfo.prototype, 'getCapabilities', (self, args, orig) => fix(self, rApply(orig, self, args), mGetKind));
     }
   }
 }
 // core/fonts.js
 function coverFonts(K) {
-  const { cfg, G, M, isWorker, hookMethod, hookAccessor, hookCtor, pThen } = K;
+  const { cfg, G, M, reader, isWorker, hookMethod, hookAccessor, hookCtor, pThen } = K;
   const FC = cfg.fonts;
   if (M.fonts && FC && FC.allow) {
     const allowSet = ObjCreate(null);
@@ -1525,13 +1611,13 @@ function coverFonts(K) {
     const hideSet = ObjCreate(null);
     for (let i = 0; i < hide.length; i++) hideSet[strToLower(hide[i])] = 1;
     const GENERIC = ObjCreate(null);
-    for (const g of ['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif',
-      'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong', '-apple-system', 'blinkmacsystemfont', 'inherit', 'initial']) GENERIC[g] = 1;
+    for (const g of each(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif',
+      'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong', '-apple-system', 'blinkmacsystemfont', 'inherit', 'initial'])) GENERIC[g] = 1;
     const STYLE = ObjCreate(null);
-    for (const w of ['thin', 'hairline', 'extralight', 'ultralight', 'light', 'semilight', 'regular', 'normal', 'book', 'medium',
+    for (const w of each(['thin', 'hairline', 'extralight', 'ultralight', 'light', 'semilight', 'regular', 'normal', 'book', 'medium',
       'semibold', 'demibold', 'demi', 'bold', 'extrabold', 'ultrabold', 'heavy', 'black', 'italic', 'oblique', 'narrow',
       'condensed', 'semicondensed', 'extended', 'small', 'text', 'subheading', 'heading', 'display', 'banner', 'variable',
-      'caption', 'mono', 'ui']) STYLE[w] = 1;
+      'caption', 'mono', 'ui'])) STYLE[w] = 1;
     const MISSING = '"alibi-missing-font"';
     const FFS = G.FontFaceSet && G.FontFaceSet.prototype;
     const ffsForEach = FFS && FFS.forEach;
@@ -1596,7 +1682,7 @@ function coverFonts(K) {
       return changed ? m[1] + arrJoin(fams, ', ') : null;
     };
     const shown = new WeakMap();
-    for (const name of ['CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D']) {
+    for (const name of each(['CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D'])) {
       const P = G[name] && G[name].prototype;
       const d = P && rGOPD(P, 'font');
       if (!d || !d.get || !d.set) continue;
@@ -1673,10 +1759,11 @@ function coverFonts(K) {
     }
     const qlfOwner = G.queryLocalFonts && findOwner(G, 'queryLocalFonts');
     const pThen = G.Promise.prototype.then;
-    if (qlfOwner) {
+    const familyOf = reader('FontData', 'family');
+    if (qlfOwner && familyOf) {
       hookMethod(qlfOwner, 'queryLocalFonts', (self, args, orig) => rApply(pThen, rApply(orig, self, args), [(list) => {
         const out = [];
-        for (let i = 0; i < list.length; i++) if (fontAllowed(list[i].family)) arrPush(out, list[i]);
+        for (let i = 0; i < list.length; i++) if (fontAllowed(familyOf(list[i]))) arrPush(out, list[i]);
         return out;
       }]));
     }
@@ -1699,10 +1786,11 @@ function coverFrames(K) {
       if (alibiCore(cfg, w, c) && log) arrPush(api.realms, { __proto__: null, G: w, log: c.log });
     } catch (_) {                                }
   }
+  const lengthOf = !isWorker && rGOPD(G, 'length');
   function patchFrames() {
     let n;
     try {
-      n = G.length;
+      n = lengthOf && lengthOf.get ? rApply(lengthOf.get, G, []) : G.length;
     } catch (_) {
       return;
     }
@@ -1725,11 +1813,11 @@ function coverFrames(K) {
     const NP = G.Node && G.Node.prototype;
     const EP = G.Element && G.Element.prototype;
     const DocP = G.Document && G.Document.prototype;
-    if (NP) for (const k of ['appendChild', 'insertBefore', 'replaceChild']) hookMethod(NP, k, after);
+    if (NP) for (const k of each(['appendChild', 'insertBefore', 'replaceChild'])) hookMethod(NP, k, after);
     if (EP) {
-      for (const k of ['append', 'prepend', 'after', 'before', 'replaceWith', 'replaceChildren',
-        'insertAdjacentElement', 'insertAdjacentHTML', 'setHTMLUnsafe', 'moveBefore']) hookMethod(EP, k, after);
-      for (const k of ['innerHTML', 'outerHTML']) {
+      for (const k of each(['append', 'prepend', 'after', 'before', 'replaceWith', 'replaceChildren',
+        'insertAdjacentElement', 'insertAdjacentHTML', 'setHTMLUnsafe', 'moveBefore'])) hookMethod(EP, k, after);
+      for (const k of each(['innerHTML', 'outerHTML'])) {
         hookAccessor(EP, k, null, (self, v, os) => {
           rApply(os, self, [v]);
           patchFrames();
@@ -1737,13 +1825,26 @@ function coverFrames(K) {
       }
     }
     if (DocP) {
-      for (const k of ['append', 'prepend', 'replaceChildren', 'moveBefore', 'execCommand']) hookMethod(DocP, k, after);
-      for (const k of ['open', 'write', 'writeln']) hookMethod(DocP, k, after);
+      for (const k of each(['append', 'prepend', 'replaceChildren', 'moveBefore', 'execCommand'])) hookMethod(DocP, k, after);
+      for (const k of each(['open', 'write', 'writeln'])) hookMethod(DocP, k, after);
+    }
+    for (const [C, k] of each([['Document', 'body'], ['HTMLTableElement', 'caption'], ['HTMLTableElement', 'tHead'], ['HTMLTableElement', 'tFoot']])) {
+      hookAccessor(G[C] && G[C].prototype, k, null, (self, v, os) => {
+        rApply(os, self, [v]);
+        patchFrames();
+      });
+    }
+    for (const C of each(['HTMLSelectElement', 'HTMLOptionsCollection'])) hookMethod(G[C] && G[C].prototype, 'add', after);
+    if (G.MutationObserver && G.document.readyState === 'loading') {
+      const parsed = new G.MutationObserver(patchFrames);
+      parsed.observe(G.document, { __proto__: null, childList: true, subtree: true });
+      const stop = parsed.disconnect;
+      docAdd(G.document, 'DOMContentLoaded', () => { patchFrames(); rApply(stop, parsed, []); }, { __proto__: null, capture: true, once: true });
     }
     const RangeP = G.Range && G.Range.prototype;
-    if (RangeP) for (const k of ['insertNode', 'surroundContents']) hookMethod(RangeP, k, after);
+    if (RangeP) for (const k of each(['insertNode', 'surroundContents'])) hookMethod(RangeP, k, after);
     const FragP = G.DocumentFragment && G.DocumentFragment.prototype;
-    if (FragP) for (const k of ['append', 'prepend', 'replaceChildren', 'moveBefore']) hookMethod(FragP, k, after);
+    if (FragP) for (const k of each(['append', 'prepend', 'replaceChildren', 'moveBefore'])) hookMethod(FragP, k, after);
     const ShadowP = G.ShadowRoot && G.ShadowRoot.prototype;
     if (ShadowP) {
       hookMethod(ShadowP, 'setHTMLUnsafe', after);
@@ -1753,7 +1854,7 @@ function coverFrames(K) {
       });
     }
     docAdd(G.document, 'load', patchFrames, true);
-    for (const C of [G.HTMLIFrameElement, G.HTMLFrameElement, G.HTMLObjectElement]) {
+    for (const C of each([G.HTMLIFrameElement, G.HTMLFrameElement, G.HTMLObjectElement])) {
       if (!C) continue;
       hookAccessor(C.prototype, 'contentWindow', (self, og) => {
         const w = rApply(og, self, []);
@@ -1775,7 +1876,7 @@ function coverFrames(K) {
 }
 // core/workers.js
 function coverWorkers(K) {
-  const { cfg, G, ctx, api, ErrorC, M, isWorker, site, change, hookMethod, spoofGetter, hookCtor, pThen } = K;
+  const { cfg, G, ctx, api, reader, ErrorC, M, isWorker, site, change, hookMethod, spoofGetter, hookCtor, pThen } = K;
   const BlobC = G.Blob;
   const createURL = G.URL && G.URL.createObjectURL;
   const revokeURL = G.URL && G.URL.revokeObjectURL;
@@ -1792,7 +1893,28 @@ function coverWorkers(K) {
   const evFile = ErrorEventP && rGOPD(ErrorEventP, 'filename').get;
   const evLine = ErrorEventP && rGOPD(ErrorEventP, 'lineno').get;
   const evMessage = ErrorEventP && rGOPD(ErrorEventP, 'message').get;
-  const workerBase = () => ctx.workerUrl || (G.location && G.location.href);
+  const baseOf = G.Node && rGOPD(G.Node.prototype, 'baseURI');
+  const workerBase = () => ctx.workerUrl || (baseOf && G.document ? rApply(baseOf.get, G.document, []) : G.location && G.location.href);
+  const home = G.origin;
+  const part = ObjCreate(null);
+  if (URLC) for (const k of each(['href', 'protocol', 'origin', 'host'])) part[k] = rGOPD(URLC.prototype, k).get;
+  const urlPart = (k, u, base) => rApply(part[k], new URLC(u, base), []);
+  const TSU = G.TrustedScriptURL && G.TrustedScriptURL.prototype.toString;
+  function readUrl(given) {
+    if (TSU && given !== null && typeof given === 'object') {
+      try {
+        return { __proto__: null, text: rApply(TSU, given, []), pass: given };
+      } catch (_) {                      }
+    }
+    const text = '' + given;
+    return { __proto__: null, text, pass: text };
+  }
+  function readOptions(given) {
+    if (given === null || (typeof given !== 'object' && typeof given !== 'function')) return given;
+    const type = given.type;
+    return ObjCreate(given, { type: { __proto__: null, value: type === undefined ? type : '' + type, enumerable: true } });
+  }
+  const moduleType = (opts) => !!opts && typeof opts === 'object' && opts.type === 'module';
   function readBlobSync(url) {
     const x = new XHR();
     rApply(xOpen, x, ['GET', url, false]);
@@ -1812,11 +1934,11 @@ function coverWorkers(K) {
     return tdDecode(new TD(), bytes);
   }
   function makeBlobUrl(src) {
-    return rApply(createURL, URLC, [new BlobC([src], { type: 'text/javascript' })]);
+    return rApply(createURL, URLC, [new BlobC(each([src]), { __proto__: null, type: 'text/javascript' })]);
   }
-  function wrapWorkerUrl(urlArg, opts, keep, limits) {
-    const abs = new URLC('' + urlArg, workerBase()).href;
-    const isModule = !!(opts && typeof opts === 'object' && opts.type === 'module');
+  function wrapWorkerUrl(url, opts, keep, limits) {
+    const abs = urlPart('href', url, workerBase());
+    const isModule = moduleType(opts);
     const child = ObjCreate(null);
     for (const k in cfg) child[k] = cfg[k];
     child.site = site;
@@ -1840,7 +1962,7 @@ function coverWorkers(K) {
       const head = isModule && !limits.load ? 'import ' + load() + ';\n' : inFront();
       const known = api.blobs[abs];
       mainUrl = known
-        ? rApply(createURL, URLC, [new BlobC([head, known], { type: 'text/javascript' })])
+        ? rApply(createURL, URLC, [new BlobC(each([head, known]), { __proto__: null, type: 'text/javascript' })])
         : makeBlobUrl(head + readBlobSync(abs));
     } else {
       const own = JSONstringify(abs);
@@ -1858,8 +1980,8 @@ function coverWorkers(K) {
   }
   function sameOriginUrl(u) {
     try {
-      const x = new URLC('' + u, workerBase());
-      return x.protocol === 'data:' || x.protocol === 'blob:' || x.origin === G.location.origin;
+      const scheme = urlPart('protocol', u, workerBase());
+      return scheme === 'data:' || scheme === 'blob:' || urlPart('origin', u, workerBase()) === home;
     } catch (_) {
       return false;
     }
@@ -1877,13 +1999,13 @@ function coverWorkers(K) {
     return found;
   }
   function mustBePlain(url, opts, limits) {
-    const abs = new URLC('' + url, workerBase()).href;
+    const abs = urlPart('href', url, workerBase());
     if (strSlice(abs, 0, 5) === 'data:') return false;
     if (limits.worker) return true;
     if (strSlice(abs, 0, 5) === 'blob:') return false;
     if (limits.types) return true;
     if (!limits.load) return false;
-    return limits.self || !!(opts && typeof opts === 'object' && opts.type === 'module');
+    return limits.self || moduleType(opts);
   }
   function watchStart(w, isModule) {
     let alive = false;
@@ -1920,7 +2042,7 @@ function coverWorkers(K) {
       const given = args[1];
       if (!given || typeof given !== 'object') return rApply(orig, self, args);
       const rules = ObjCreate(null);
-      for (const k of ['createHTML', 'createScript', 'createScriptURL']) {
+      for (const k of each(['createHTML', 'createScript', 'createScriptURL'])) {
         const v = given[k];
         if (v !== undefined) rules[k] = v;
       }
@@ -1934,22 +2056,29 @@ function coverWorkers(K) {
       return policy;
     });
   }
-  function workerTrap(t, args, nt) {
+  function startPlain(t, args, nt) {
+    const w = rConstruct(t, args, nt);
+    api.plain++;
+    return w;
+  }
+  function workerTrap(t, given, nt) {
     let wrapped;
     const why = (stage, e) => {
       try {
         api.diag.worker = stage + ': ' + (e && e.name ? e.name + ': ' + e.message : '' + e);
       } catch (_) {              }
     };
-    if (!args.length || !sameOriginUrl(args[0])) return rConstruct(t, args, nt);
+    if (!given.length) return rConstruct(t, given, nt);
+    const url = readUrl(given[0]);
+    const args = [url.pass, readOptions(given[1])];
+    if (!sameOriginUrl(url.text)) return startPlain(t, args, nt);
     const limits = limitsHere();
-    if (mustBePlain(args[0], args[1], limits)) {
+    if (mustBePlain(url.text, args[1], limits)) {
       why('starting the worker', 'forbidden by this page\'s security policy');
-      api.plain++;
-      return rConstruct(t, args, nt);
+      return startPlain(t, args, nt);
     }
     try {
-      wrapped = wrapWorkerUrl(args[0], args[1], false, limits);
+      wrapped = wrapWorkerUrl(url.text, args[1], false, limits);
     } catch (e) {
       why('preparing the worker', e);
       wrapped = null;
@@ -1958,14 +2087,13 @@ function coverWorkers(K) {
       try {
         const w = rConstruct(t, [trustedUrl(wrapped), args[1]], nt);
         api.workers++;
-        watchStart(w, !!(args[1] && typeof args[1] === 'object' && args[1].type === 'module'));
+        watchStart(w, moduleType(args[1]));
         return w;
       } catch (e) {
         why('starting the worker', e);
       }
     }
-    api.plain++;
-    return rConstruct(t, args, nt);
+    return startPlain(t, args, nt);
   }
   if (M.workers && G.Worker && BlobC && createURL) {
     hookCtor(G, 'Worker', { construct: workerTrap });
@@ -1988,29 +2116,28 @@ function coverWorkers(K) {
   if (M.sharedWorkers && G.SharedWorker && BlobC && createURL) {
     const sharedUrls = ObjCreate(null);
     hookCtor(G, 'SharedWorker', {
-      construct: (t, args, nt) => {
-        if (!args.length || !sameOriginUrl(args[0])) return rConstruct(t, args, nt);
+      construct: (t, given, nt) => {
+        if (!given.length) return rConstruct(t, given, nt);
+        const read = readUrl(given[0]);
+        const args = [read.pass, readOptions(given[1])];
+        if (!sameOriginUrl(read.text)) return startPlain(t, args, nt);
         const limits = limitsHere();
-        if (mustBePlain(args[0], args[1], limits)) {
-          api.plain++;
-          return rConstruct(t, args, nt);
-        }
+        if (mustBePlain(read.text, args[1], limits)) return startPlain(t, args, nt);
         let url;
         try {
-          const type = args[1] && typeof args[1] === 'object' && args[1].type === 'module' ? 'module ' : 'classic ';
-          const key = type + new URLC('' + args[0], workerBase()).href;
-          url = sharedUrls[key] || (sharedUrls[key] = wrapWorkerUrl(args[0], args[1], true, limits));
+          const type = moduleType(args[1]) ? 'module ' : 'classic ';
+          const key = type + urlPart('href', read.text, workerBase());
+          url = sharedUrls[key] || (sharedUrls[key] = wrapWorkerUrl(read.text, args[1], true, limits));
           if (url) {
             api.workers++;
             return rConstruct(t, [trustedUrl(url), args[1]], nt);
           }
         } catch (_) {                                                             }
-        api.plain++;
-        return rConstruct(t, args, nt);
+        return startPlain(t, args, nt);
       },
     });
   }
-  for (const name of ['Worker', 'SharedWorker']) {
+  for (const name of each(['Worker', 'SharedWorker'])) {
     if (!cfg.closeOnDrop || typeof G[name] !== 'function' || (name === 'Worker' ? M.workers : M.sharedWorkers)) continue;
     hookCtor(G, name, {
       construct: (t, args, nt) => {
@@ -2023,12 +2150,12 @@ function coverWorkers(K) {
   const mute = (conf) => ObjCreate(conf, {
     iceTransportPolicy: { value: 'relay', enumerable: true }, iceServers: { value: [], enumerable: true },
   });
-  for (const [name, isOpen, label] of [
-    ['WebSocket', (s, state) => state('readyState') < 2, (s, state) => new URLC(state('url')).host],
-    ['EventSource', (s, state) => state('readyState') < 2, (s, state) => new URLC(state('url')).host],
+  for (const [name, isOpen, label] of each([
+    ['WebSocket', (s, state) => state('readyState') < 2, (s, state) => urlPart('host', state('url'))],
+    ['EventSource', (s, state) => state('readyState') < 2, (s, state) => urlPart('host', state('url'))],
     ['RTCPeerConnection', (s, state) => state('signalingState') !== 'closed', () => 'call'],
-    ['WebTransport', null, (s, state, args) => new URLC('' + args[0], workerBase()).host],
-  ]) {
+    ['WebTransport', null, (s, state, args) => urlPart('host', '' + args[0], workerBase())],
+  ])) {
     if (!cfg.closeOnDrop || !WeakRef_ || typeof G[name] !== 'function') continue;
     const P = G[name].prototype;
     const alias = name === 'RTCPeerConnection' && G.webkitRTCPeerConnection === G[name];
@@ -2037,7 +2164,7 @@ function coverWorkers(K) {
     const setConf = P.setConfiguration;
     const getConf = P.getConfiguration;
     const getters = ObjCreate(null);
-    for (const k of ['readyState', 'url', 'signalingState']) if (rGOPD(P, k)) getters[k] = rGOPD(P, k).get;
+    for (const k of each(['readyState', 'url', 'signalingState'])) if (rGOPD(P, k)) getters[k] = rGOPD(P, k).get;
     hookCtor(G, name, {
       construct: (t, given, nt) => {
         let args = given;
@@ -2094,7 +2221,15 @@ function coverWorkers(K) {
   }
   const SWC = G.ServiceWorkerContainer && G.ServiceWorkerContainer.prototype;
   if (M.serviceWorkers && SWC && !isWorker) {
-    const swcIsProto = G.Object.prototype.isPrototypeOf;
+    const controller = reader('ServiceWorkerContainer', 'controller');
+    const isContainer = (x) => {
+      try {
+        controller(x);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
     const PromiseC = G.Promise;
     const promiseReject = PromiseC.reject;
     const scrubRejection = (p) => rApply(pThen, p, [undefined, (e) => { throw scrub(e, ErrorC); }]);
@@ -2111,15 +2246,21 @@ function coverWorkers(K) {
       }, () => {}]);
     }
     hookMethod(SWC, 'register', (self, args, orig) => {
-      if (!args.length || !rApply(swcIsProto, SWC, [self])) return scrubRejection(rApply(orig, self, args));
+      if (!args.length || !isContainer(self)) return scrubRejection(rApply(orig, self, args));
       let script;
       let scope;
+      const url = readUrl(args[0]);
+      args[0] = url.pass;
       try {
-        script = new URLC('' + args[0], G.location.href).href;
-        const opt = args[1];
-        scope = opt && opt.scope !== undefined ? new URLC('' + opt.scope, G.location.href).href : new URLC('./', script).href;
+        script = urlPart('href', url.text, workerBase());
       } catch (_) {
         return scrubRejection(rApply(orig, self, args));
+      }
+      try {
+        const opt = args[1];
+        scope = opt && opt.scope !== undefined ? urlPart('href', '' + opt.scope, workerBase()) : urlPart('href', './', script);
+      } catch (_) {
+        scope = script;
       }
       api.diag.swBlocked = (api.diag.swBlocked || 0) + 1;
       const err = new G.DOMException(
@@ -2135,7 +2276,7 @@ function coverWorkers(K) {
     const real = new URLC(ctx.workerUrl);
     const WL = G.WorkerLocation && G.WorkerLocation.prototype;
     if (WL) {
-      for (const k of ['href', 'origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) {
+      for (const k of each(['href', 'origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash'])) {
         spoofGetter(WL, k, real[k]);
       }
       hookMethod(WL, 'toString', (self, args, orig) => {
@@ -2168,6 +2309,48 @@ function coverWorkers(K) {
       });
     }
   }
+}
+// core/worklets.js
+function coverWorklets(K) {
+  const { cfg, G, M, api, hookMethod, pThen } = K;
+  const WP = G.Worklet && G.Worklet.prototype;
+  if (!WP || !(M.timezone && cfg.timezone) && !(M.intl && cfg.locale)) return;
+  const BlobC = G.Blob;
+  const URLC = G.URL;
+  const createURL = URLC.createObjectURL;
+  const revokeURL = URLC.revokeObjectURL;
+  const bootSrc = rApply(OUR_TOSTRING, alibiBoot, []);
+  function clockUrl() {
+    const c = { __proto__: null, site: '', seed: [0, 0], tzChecked: cfg.tzChecked, timezone: cfg.timezone, locale: cfg.locale, modules: { __proto__: null, timezone: M.timezone, intl: M.intl } };
+    rSetProto(c.seed, null);
+    const src = '(' + bootSrc + ')(' + JSONstringify(c) + ');\n//# sourceURL=' + MARK + '.js';
+    return rApply(createURL, URLC, [new BlobC(each([src]), { __proto__: null, type: 'text/javascript' })]);
+  }
+  hookMethod(WP, 'addModule', (self, args, orig) => {
+    if (!args.length || self === null || typeof self !== 'object') return rApply(orig, self, args);
+    const known = api.family.worklets;
+    let ready = wmGet(known, self);
+    if (!ready) {
+      const url = clockUrl();
+      const done = (ok) => {
+        rApply(revokeURL, URLC, [url]);
+        if (ok) api.worklets++;
+        return ok;
+      };
+      ready = rApply(pThen, rApply(orig, self, [url]), [() => done(true), () => done(false)]);
+      wmSet(known, self, ready);
+    }
+    const url = '' + args[0];
+    return rApply(pThen, ready, [(covered) => {
+      const p = rApply(orig, self, args.length > 1 ? [url, args[1]] : [url]);
+      if (covered) return p;
+      return rApply(pThen, p, [(r) => {
+        api.plain++;
+        api.diag.worker = 'the browser refused to load Alibi into a worklet';
+        return r;
+      }]);
+    }]);
+  });
 }
 // core/detector.js
 function countReads(K) {
@@ -2229,15 +2412,15 @@ function countReads(K) {
     };
     const canvasNote = M.canvas ? 'per-site pattern' : 'browser pixels';
     const CP = (n) => G[n] && G[n].prototype;
-    for (const [P, ks] of [
+    for (const [P, ks] of each([
       [CP('HTMLCanvasElement'), ['toDataURL', 'toBlob']],
       [CP('CanvasRenderingContext2D'), ['getImageData']],
       [CP('OffscreenCanvas'), ['convertToBlob']],
       [CP('OffscreenCanvasRenderingContext2D'), ['getImageData']],
-    ]) {
+    ])) {
       for (const k of ks) passMethod(P, k, 'canvas', null, () => canvasNote);
     }
-    for (const name of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
+    for (const name of each(['WebGLRenderingContext', 'WebGL2RenderingContext'])) {
       const P = CP(name);
       passMethod(P, 'getParameter', 'webgl', (self, args) => {
         const p = args[0] >>> 0;
@@ -2254,12 +2437,12 @@ function countReads(K) {
     passMethod(CP('FontFaceSet'), 'check', 'fonts', (self, args) => 'check ' + short(args[0]));
     if (G.queryLocalFonts) passMethod(findOwner(G, 'queryLocalFonts'), 'queryLocalFonts', 'fonts');
     if (NAVP) {
-      for (const k of ['userAgent', 'appVersion', 'platform', 'language', 'languages', 'hardwareConcurrency', 'deviceMemory',
+      for (const k of each(['userAgent', 'appVersion', 'platform', 'language', 'languages', 'hardwareConcurrency', 'deviceMemory',
         'plugins', 'mimeTypes', 'maxTouchPoints', 'vendor', 'webdriver', 'doNotTrack', 'cookieEnabled', 'connection',
-        'pdfViewerEnabled', 'userAgentData', 'mediaDevices', 'keyboard', 'gpu']) passGetter(NAVP, k, 'navigator');
+        'pdfViewerEnabled', 'userAgentData', 'mediaDevices', 'keyboard', 'gpu'])) passGetter(NAVP, k, 'navigator');
     }
     const SCP = CP('Screen');
-    if (SCP) for (const k of ['width', 'height', 'availWidth', 'availHeight', 'availLeft', 'availTop', 'colorDepth', 'pixelDepth', 'orientation']) passGetter(SCP, k, 'screen');
+    if (SCP) for (const k of each(['width', 'height', 'availWidth', 'availHeight', 'availLeft', 'availTop', 'colorDepth', 'pixelDepth', 'orientation'])) passGetter(SCP, k, 'screen');
     passGetter(findOwner(G, 'devicePixelRatio'), 'devicePixelRatio', 'screen');
   }
 }
@@ -2420,7 +2603,7 @@ function alibiCore(cfg, G, ctx) {
       const use = (x) => {
         delete handler.construct;
         delete handler.apply;
-        if (x && x.construct) {
+        if (x && rGOPD(x, 'construct')) {
           handler.construct = function (t, args, nt) {
             try {
               return x.construct(t, args, nt);
@@ -2429,7 +2612,7 @@ function alibiCore(cfg, G, ctx) {
             }
           };
         }
-        if (x && x.apply) {
+        if (x && rGOPD(x, 'apply')) {
           handler.apply = function (t, self, args) {
             try {
               return x.apply(t, self, args);
@@ -2453,8 +2636,12 @@ function alibiCore(cfg, G, ctx) {
   }
   const pThen = G.Promise.prototype.then;
   const then = (p, f) => rApply(pThen, p, [f]);
-  const NAVP = (G.Navigator || G.WorkerNavigator || {}).prototype;
-  const K = { __proto__: null, FP, api, hookMethod, cfg, G, M, toRealm, realmFreeze, hookAccessor, spoofGetter, then, keyed, ctx, hookCtor, isWorker, change, pThen, log, ErrorC, site, NAVP };
+  const reader = (name, key) => {
+    const d = G[name] && rGOPD(G[name].prototype, key);
+    return d && d.get ? (o) => rApply(d.get, o, []) : null;
+  };
+  const NAVP = (G.Navigator || G.WorkerNavigator || ObjCreate(null)).prototype;
+  const K = { __proto__: null, FP, api, reader, hookMethod, cfg, G, M, toRealm, realmFreeze, hookAccessor, spoofGetter, then, keyed, ctx, hookCtor, isWorker, change, pThen, log, ErrorC, site, NAVP };
   coverToString(K);
   coverNavigator(K);
   pixelNoise(K);
@@ -2471,6 +2658,7 @@ function alibiCore(cfg, G, ctx) {
   coverFonts(K);
   coverFrames(K);
   coverWorkers(K);
+  coverWorklets(K);
   countReads(K);
   return api;
 }
@@ -2557,6 +2745,7 @@ function settle(was, G, log, cfg, link) {
   api.workers = was.workers;
   api.plain += was.plain;
   api.deaf += was.deaf;
+  api.worklets += was.worklets;
   for (let i = 0; i < api.sockets.length; i++) api.sockets[i].hold(api.held);
   if (api.workers && cfg.timezone) api.tellWorkers({ __proto__: null, timezone: cfg.timezone, exitIp: cfg.webrtc && cfg.webrtc.exitIp });
 }
@@ -2593,6 +2782,7 @@ function makeApi(cfg, link, known) {
     dropChannel: null,
     held: !!cfg.held,
     lateHosts: [],
+    worklets: 0,
     deaf: 0,
     loose: 0,
     can: ObjCreate(null),
@@ -2690,7 +2880,7 @@ function makeApi(cfg, link, known) {
     return hosts;
   }
   function move(to) {
-    let ok = !api.deaf;
+    let ok = !api.deaf && !api.worklets;
     for (let i = 0; i < api.movers.length; i++) {
       try {
         api.movers[i](to);
@@ -2743,7 +2933,7 @@ function makeApi(cfg, link, known) {
 }
 // core/boot.js
 function boot() {
-  const G = self;
+  const G = globalThis;
   const start = (raw, link) => {
     const cfg = bare(raw);
     if (cfg.site === undefined) cfg.site = G.location.hostname;

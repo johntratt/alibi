@@ -37,13 +37,13 @@ function coverScreen(K) {
       const DEV_RE = /\(\s*(min-|max-)?(-webkit-)?(min-|max-)?(device-width|device-height|device-pixel-ratio|resolution|device-aspect-ratio)\s*:\s*([^)]+)\)/gi;
       const cmp = (pref, a, b) => (pref === 'min-' ? a >= b - 1e-6 : pref === 'max-' ? a <= b + 1e-6 : MathAbs(a - b) < 1e-6);
       function evalFeature(pref, feat, raw) {
-        raw = strToLower(raw.trim());
+        raw = strToLower(strTrim(raw));
         if (feat === 'device-width') return cmp(pref, S.width, parseFloat(raw));
         if (feat === 'device-height') return cmp(pref, S.height, parseFloat(raw));
         if (feat === 'device-pixel-ratio') return cmp(pref, S.dpr, parseFloat(raw));
         if (feat === 'resolution') {
           const v = parseFloat(raw);
-          const dppx = raw.endsWith('dpi') ? v / 96 : raw.endsWith('dpcm') ? v / 37.7952756 : v;
+          const dppx = strSlice(raw, -3) === 'dpi' ? v / 96 : strSlice(raw, -4) === 'dpcm' ? v / 37.7952756 : v;
           return cmp(pref, S.dpr, dppx);
         }
         if (feat === 'device-aspect-ratio') {
@@ -55,13 +55,16 @@ function coverScreen(K) {
       if (MQL) {
         hookMethod(findOwner(G, 'matchMedia'), 'matchMedia', (self, args, orig) => {
           const q = '' + args[0];
-          let changed = false;
-          const rewritten = q.replace(DEV_RE, (all, p1, wk, p2, feat, val) => {
-            changed = true;
-            return evalFeature(p1 || p2 || '', strToLower(feat), val) ? TRUE_Q : FALSE_Q;
-          });
-          const mql = rApply(orig, self, changed ? [rewritten] : args);
-          if (changed) wmSet(originalQuery, mql, q);
+          if (!args.length) return rApply(orig, self, args);
+          let rewritten = '';
+          let last = 0;
+          DEV_RE.lastIndex = 0;
+          for (let m = reExec(DEV_RE, q); m; m = reExec(DEV_RE, q)) {
+            rewritten += strSlice(q, last, m.index) + (evalFeature(m[1] || m[3] || '', strToLower(m[4]), m[5]) ? TRUE_Q : FALSE_Q);
+            last = m.index + m[0].length;
+          }
+          const mql = rApply(orig, self, [last ? rewritten + strSlice(q, last) : q]);
+          if (last) wmSet(originalQuery, mql, q);
           return mql;
         });
         hookAccessor(MQL, 'media', (self, og) => {

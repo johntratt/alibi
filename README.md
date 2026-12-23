@@ -278,7 +278,7 @@ Once it has recognised your VPN for the first time, it guards it. It tells these
   sites*, sites wait until Alibi has confirmed the VPN, then load by themselves.
 - **No VPN, on purpose**: turn off **Block sites without VPN** in the popup. Nothing is blocked then, your fingerprint stays disguised, and sites see
   your own address. The popup is blue, not green. Alibi keeps looking for the VPN and matches it once it's on. A VPN app tells nobody when it connects:
-  while you browse Alibi usually notices within 20 seconds, at the latest at the next regular check. Until then your clock still says where you were before.
+  while you browse Alibi usually notices in about a minute, at the latest at the next regular check. It asks no more often, because without a VPN the service that answers sees your own address. Until then your clock still says where you were before.
 - **Home, as yourself**: with *Alibi off*, Alibi stays completely off on your own
   connection, so sites see one consistent real you, and switches back on as soon as the VPN is back.
 
@@ -387,12 +387,12 @@ There's also a local test page (over 80 checks) and a few others. See
 ### Latest results
 
 <!-- results -->
-Alibi 2.3.0 on Windows:
+Alibi 2.3.1 on Windows:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 136/136 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 164/164 pass |
+| Unit tests (`npm test`) | 142/142 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 173/173 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |
@@ -414,7 +414,7 @@ Some things just aren't reachable from an extension:
   why faking a different OS is marked risky and off by default (same for screen size).
 - **Workers on sites that forbid Alibi's way of starting them.** Some sites' security rules only
   allow workers from their own files. Alibi leaves those alone, because the site would break, so
-  they see your real device.
+  they see your real device. The same goes for sound worklets, which see your real timezone there.
 - **A link that starts the browser.** Chrome for Testing and Edge load that page before any extension runs, so the site
   can see your real device, and your real IP if the VPN isn't on yet. Alibi reloads the page and tells you.
   Brave doesn't do this. Start the browser first, or use your VPN app's kill switch.
@@ -430,7 +430,8 @@ Some things just aren't reachable from an extension:
   100 times a second it was 6 of 20. Alibi
   works next to your VPN, not instead of it: the VPN app's firewall or kill switch closes that moment.
 - **A page that looks very early.** A page can look into its own frame before the browser starts any
-  extension, and sees your real timezone there. That takes a script written for it.
+  extension, and sees your real timezone there. With what it finds there it can also read the real pictures, *Never share* or not.
+  That takes a script written for it.
 - **Pictures and sound, from a script made for it.** The pattern Alibi puts into them can be looked past. For pictures
   you can choose *Never share*. [What each is worth](THREAT_MODEL.md#pictures-and-sound-what-the-pattern-is-worth)
 - **Audio** differs on every site, like the canvas. A site with a list of all genuine results could

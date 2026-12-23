@@ -1,7 +1,7 @@
 // WebRTC — VPN-aware candidate / SDP / stats filtering
 function coverWebrtc(K) {
-  const { cfg, G, api, M, change, hookMethod, hookAccessor, hookCtor, then } = K;
-  const W = cfg.webrtc || {};
+  const { cfg, G, api, M, reader, change, hookMethod, hookAccessor, hookCtor, then } = K;
+  const W = cfg.webrtc || ObjCreate(null);
   if (M.webrtc && W.mode && W.mode !== 'off' && G.RTCPeerConnection) {
     const PC = G.RTCPeerConnection;
     const PCP = PC.prototype;
@@ -52,17 +52,43 @@ function coverWebrtc(K) {
       }
       return arrJoin(keep, '\r\n');
     }
+    const evCandidate = reader('RTCPeerConnectionIceEvent', 'candidate');
+    const candText = reader('RTCIceCandidate', 'candidate');
     function guard(ev) {
-      const c = ev.candidate;
-      if (c && !candAllowed(c.candidate)) rApply(evStop, ev, []);
+      let c = null;
+      try {
+        c = evCandidate(ev);
+      } catch (_) { /* an event the page made up */ }
+      if (c && !candAllowed(candText(c))) rApply(evStop, ev, []);
+    }
+    const descType = reader('RTCSessionDescription', 'type');
+    const descSdp = reader('RTCSessionDescription', 'sdp');
+    /** The same offer or answer, without the addresses. Some browsers give a plain object. */
+    function cleanDesc(d) {
+      if (!d) return d;
+      let type;
+      let sdp;
+      try {
+        type = descType(d);
+        sdp = descSdp(d);
+      } catch (_) {
+        type = d.type;
+        sdp = d.sdp;
+      }
+      const f = filterSdp(sdp);
+      return f === sdp ? d : new RSD({ __proto__: null, type, sdp: f });
     }
 
+    const viaRelay = (conf) => ObjCreate(conf, { iceTransportPolicy: { __proto__: null, value: 'relay', enumerable: true } });
+    if (relayOnly) {
+      hookMethod(PCP, 'setConfiguration', (self, args, orig) =>
+        rApply(orig, self, args[0] && typeof args[0] === 'object' ? [viaRelay(args[0])] : args));
+    }
     hookCtor(G, 'RTCPeerConnection', {
       construct(t, args, nt) {
         let a = args;
         if (relayOnly) {
-          const conf = args[0] && typeof args[0] === 'object' ? args[0] : {};
-          a = [ObjCreate(conf, { iceTransportPolicy: { value: 'relay', enumerable: true } }), args[1]];
+          a = [viaRelay(args[0] && typeof args[0] === 'object' ? args[0] : {}), args[1]];
         }
         const pc = rConstruct(t, a, nt);
         // First-registered listener: stops blocked candidates before page listeners
@@ -73,23 +99,17 @@ function coverWebrtc(K) {
     });
     if (G.webkitRTCPeerConnection === PC) change(G, 'webkitRTCPeerConnection', { ...rGOPD(G, 'webkitRTCPeerConnection'), value: G.RTCPeerConnection });
 
-    for (const k of ['localDescription', 'currentLocalDescription', 'pendingLocalDescription']) {
-      hookAccessor(PCP, k, (self, og) => {
-        const d = rApply(og, self, []);
-        if (!d || !d.sdp) return d;
-        const f = filterSdp(d.sdp);
-        return f === d.sdp ? d : new RSD({ type: d.type, sdp: f });
-      });
+    for (const k of each(['localDescription', 'currentLocalDescription', 'pendingLocalDescription'])) {
+      hookAccessor(PCP, k, (self, og) => cleanDesc(rApply(og, self, [])));
     }
-    for (const k of ['createOffer', 'createAnswer']) {
+    for (const k of each(['createOffer', 'createAnswer'])) {
       hookMethod(PCP, k, (self, args, orig) => {
-        const r = rApply(orig, self, args);
-        if (args.length && typeof args[0] === 'function') return r; // legacy callback form
-        return then(r, (d) => {
-          if (!d || !d.sdp) return d;
-          const f = filterSdp(d.sdp);
-          return f === d.sdp ? d : new RSD({ type: d.type, sdp: f });
-        });
+        const cb = args[0];
+        if (typeof cb === 'function') { // the old form
+          args[0] = function (d) { rApply(cb, this, [cleanDesc(d)]); };
+          return rApply(orig, self, args);
+        }
+        return then(rApply(orig, self, args), cleanDesc);
       });
     }
     // Statistics: the browser hands out a new copy of an entry on every read, so each way of
@@ -141,19 +161,19 @@ function coverWebrtc(K) {
 
     // The ICE transport lists the same candidates that the events and the SDP leave out.
     const ITP = G.RTCIceTransport && G.RTCIceTransport.prototype;
-    const ICP = G.RTCIceCandidate && G.RTCIceCandidate.prototype;
-    if (ITP && ICP) {
-      const candText = rGOPD(ICP, 'candidate').get;
+    const pairLocal = reader('RTCIceCandidatePair', 'local') || ((pair) => pair.local);
+    if (ITP && candText) {
       hookMethod(ITP, 'getLocalCandidates', (self, args, orig) => {
         const list = rApply(orig, self, args);
         let n = 0;
-        for (let i = 0; i < list.length; i++) if (candAllowed(rApply(candText, list[i], []))) list[n++] = list[i];
+        for (let i = 0; i < list.length; i++) if (candAllowed(candText(list[i]))) list[n++] = list[i];
         list.length = n;
         return list;
       });
       hookMethod(ITP, 'getSelectedCandidatePair', (self, args, orig) => {
         const pair = rApply(orig, self, args);
-        return pair && pair.local && !candAllowed(rApply(candText, pair.local, [])) ? null : pair;
+        const local = pair && pairLocal(pair);
+        return local && !candAllowed(candText(local)) ? null : pair;
       });
     }
 

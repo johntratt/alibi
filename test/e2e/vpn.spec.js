@@ -304,8 +304,14 @@ test('VPN guard off: browse without a VPN, disguised; the VPN is matched when it
   await fresh.goto(PAGE);
   const { persona } = await alibi.state();
   expect(await fresh.evaluate(() => navigator.hardwareConcurrency)).toBe(persona.nav.hardwareConcurrency);
-  // the VPN comes on, and nobody tells Alibi: matched within 20 seconds, then gone again
+  // without a VPN each question shows the real address to somebody: not every 15 seconds then
+  const asked = () => alibi.worker.evaluate(() => globalThis.asked);
+  const before = await asked();
+  await fresh.waitForTimeout(20_000);
+  expect(await asked()).toBe(before);
+  // the VPN comes on, and nobody tells Alibi: matched at the next look, a minute after the last. Then gone again
   await exit(alibi.worker, VPN);
+  await alibi.worker.evaluate(async () => { const { geo } = await chrome.storage.local.get('geo'); await chrome.storage.local.set({ geo: { ...geo, checkedAt: Date.now() - 60_000 } }); });
   await expect.poll(async () => { const s = await alibi.state(); return [s.status.connection.state, s.geo.ip]; }, { timeout: 25_000 }).toEqual(['vpn', VPN.ip]);
   await expect.poll(() => badge(alibi)).toEqual(GREEN); // coloured right after the status is written
   h = await hero(context, extensionId);
@@ -478,6 +484,23 @@ test('a background the browser stopped guards again as soon as it starts, whatev
   await expect.poll(() => ext.evaluate((t) => chrome.storage.session.get('timeline').then((r) => (r.timeline || []).filter(([x]) => x >= t).map(([, w]) => w)), stopped))
     .toContain('guarding again after starting');
   expect(await ext.evaluate(() => chrome.alarms.get('alibi-watch').then((a) => a && a.periodInMinutes))).toBe(0.5);
+});
+
+test('a VPN app that drops without a sign is noticed as fast after the background was stopped as before', async ({ alibi, context, extensionId }) => {
+  await onVpn(alibi);
+  const ext = await context.newPage();
+  await ext.goto(`chrome-extension://${extensionId}/backup.html`);
+  const { page } = await load(context);
+  const cdp = await context.newCDPSession(ext);
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.stopAllWorkers');
+  await new Promise((r) => { setTimeout(r, 1000); });
+  await ext.evaluate(() => chrome.runtime.sendMessage({ type: 'getState' }));
+  await expect.poll(() => context.serviceWorkers().length).toBeGreaterThan(0);
+  await exit(context.serviceWorkers().at(-1), HOME, null); // no error, no proxy change: only a look can tell
+  const state = () => ext.evaluate(() => chrome.storage.local.get('status').then((r) => r.status.connection));
+  await expect.poll(state, { timeout: 20_000 }).toMatchObject({ block: true });
+  expect(await reach(page)).toBe('blocked');
 });
 
 test('while guarding, an alarm would start a stopped background within 30 s; with nothing to guard, none', async ({ alibi, context, extensionId }) => {

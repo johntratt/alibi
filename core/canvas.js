@@ -5,7 +5,7 @@
 // seven, which are the computer's own. It is there for the many scripts that hash what they get.
 // The white picture has nothing in it to compare.
 function coverCanvas(K) {
-  const { cfg, G, M, hookMethod, noisePixels, noiseFloatPixels } = K;
+  const { cfg, G, M, api, reader, hookMethod, noisePixels, noiseFloatPixels } = K;
   if (M.canvas) {
     const blank = !!cfg.blank;
     const most = blank ? Infinity : MAX_NOISE_PIXELS;
@@ -26,20 +26,28 @@ function coverCanvas(K) {
     const c2dRect = C2D && C2D.fillRect;
     const oc2dRect = OC2D && OC2D.fillRect;
     const hceGetContext = HCE && HCE.getContext;
+    const hceSetW = HCE && rGOPD(HCE, 'width').set;
+    const hceSetH = HCE && rGOPD(HCE, 'height').set;
     const hceW = HCE && rGOPD(HCE, 'width').get;
     const hceH = HCE && rGOPD(HCE, 'height').get;
     const ocW = OC && rGOPD(OC.prototype, 'width').get;
     const ocH = OC && rGOPD(OC.prototype, 'height').get;
     const docCreate = G.Document && G.Document.prototype.createElement;
     const doc = G.document;
+    const idWidth = reader('ImageData', 'width');
+    const idHeight = reader('ImageData', 'height');
+    const idData = reader('ImageData', 'data');
+    /** The first `n` arguments as numbers. The browser would ask an object for its number again, and could get another. */
+    const numbers = (args, n) => {
+      for (let i = 0; i < n && i < args.length; i++) if (typeof args[i] !== 'number') args[i] = +args[i];
+    };
 
     // Only "rendered" content gets noise. Solid axis-aligned fills read back exactly on every
     // real GPU, and CreepJS compares drawn fillRect colours with 1px reads, so a canvas that
     // only ever received plain fillRect/putImageData stays exact. Text, curves, images,
     // gradients, shadows and transparency are where real hardware differs: those mark the
     // canvas as noisy. Canvases with a non-2D context (WebGL, bitmaprenderer) always count.
-    const noisy = new WeakSet(); // canvases (HTML or Offscreen)
-    const twoD = new WeakSet(); // canvases with a 2D context
+    const { noisy, twoD } = api.family; // canvases (HTML or Offscreen) with such content; with a 2D context
     const c2dCanvas = C2D && rGOPD(C2D, 'canvas').get;
     const oc2dCanvas = OC2D && rGOPD(OC2D, 'canvas').get;
     const canvasOf = (ctx) => {
@@ -58,10 +66,10 @@ function coverCanvas(K) {
       if (cv) wsAdd(noisy, cv);
     };
     const wantsNoise = (cv) => wsHas(noisy, cv) || !wsHas(twoD, cv);
-    const RENDER_OPS = ['fillText', 'strokeText', 'drawImage', 'fill', 'stroke', 'drawFocusIfNeeded', 'clip', 'fillTextCluster', 'drawMesh', 'drawElement', 'drawElementImage'];
-    for (const P of [C2D, OC2D]) {
+    const RENDER_OPS = ['fillText', 'strokeText', 'drawImage', 'fill', 'stroke', 'drawFocusIfNeeded', 'clip', 'fillTextCluster', 'endLayer', 'drawMesh', 'drawElement', 'drawElementImage'];
+    for (const P of each([C2D, OC2D])) {
       if (!P) continue;
-      for (const k of RENDER_OPS) {
+      for (const k of each(RENDER_OPS)) {
         if (typeof P[k] === 'function') {
           hookMethod(P, k, (self, args, orig) => {
             const r = rApply(orig, self, args);
@@ -76,6 +84,10 @@ function coverCanvas(K) {
       const sbGet = rGOPD(P, 'shadowBlur').get;
       const trGet = P.getTransform;
       const fiGet = rGOPD(P, 'filter');
+      const coGet = rGOPD(P, 'globalCompositeOperation').get;
+      const scGet = rGOPD(P, 'shadowColor').get;
+      const part = ObjCreate(null); // of a transformation
+      for (const k of each(['a', 'b', 'c', 'd', 'e', 'f'])) part[k] = reader('DOMMatrixReadOnly', k);
       const whole = (n) => n === MathFloor(n);
       const plain = (self, styleGet, args) => {
         const style = rApply(styleGet, self, []);
@@ -83,30 +95,34 @@ function coverCanvas(K) {
         if (fiGet && rApply(fiGet.get, self, []) !== 'none') return false;
         if (blank) { // here every pixel a graphics card has to work out counts: half-covered ones, mixed colours
           if (style[0] !== '#') return false;
+          if (rApply(coGet, self, []) !== 'source-over' || rApply(scGet, self, []) !== 'rgba(0, 0, 0, 0)') return false;
           for (let i = 0; i < 4; i++) if (!whole(+args[i])) return false;
           const m = trGet && rApply(trGet, self, []);
-          if (!m || !whole(m.a) || !whole(m.d) || !whole(m.e) || !whole(m.f)) return false;
+          if (!m || !whole(part.a(m)) || !whole(part.d(m)) || !whole(part.e(m)) || !whole(part.f(m))) return false;
         }
         if (rApply(gaGet, self, []) !== 1 || rApply(sbGet, self, []) !== 0) return false;
         if (trGet) {
           const m = rApply(trGet, self, []);
-          if (m.b !== 0 || m.c !== 0) return false; // rotated/skewed: anti-aliased edges
+          if (part.b(m) !== 0 || part.c(m) !== 0) return false; // rotated/skewed: anti-aliased edges
         }
         return true;
       };
-      for (const [k, sg] of [['fillRect', fsGet], ['strokeRect', ssGet]]) {
+      // Erasing half a pixel leaves half a colour. Only the white picture is that strict.
+      for (const [k, sg] of each([['fillRect', fsGet], ['strokeRect', ssGet], ['clearRect', blank ? () => '#000000' : null]])) {
+        if (!sg) continue;
         hookMethod(P, k, (self, args, orig) => {
+          numbers(args, 4);
           const r = rApply(orig, self, args);
           if (k === 'strokeRect' || !plain(self, sg, args)) markNoisy(self);
           return r;
         });
       }
     }
-    for (const [P, gc] of [[HCE, hceGetContext], [OC && OC.prototype, ocGetContext]]) {
+    for (const [P, gc] of each([[HCE, hceGetContext], [OC && OC.prototype, ocGetContext]])) {
       if (!P || !gc) continue;
       hookMethod(P, 'getContext', (self, args, orig) => {
         const ctx = rApply(orig, self, args);
-        if (ctx && ('' + args[0]) === '2d') wsAdd(twoD, self);
+        if (ctx && canvasOf(ctx)) wsAdd(twoD, self); // by what it is, not by the name the page gave
         return ctx;
       });
     }
@@ -117,8 +133,10 @@ function coverCanvas(K) {
      */
     function blankOf(src, w, h, html) {
       const c = html ? rApply(docCreate, doc, ['canvas']) : new OC(w, h);
-      c.width = w;
-      c.height = h;
+      if (html) {
+        rApply(hceSetW, c, [w]);
+        rApply(hceSetH, c, [h]);
+      }
       const cx = rApply(html ? hceGetContext : ocGetContext, c, ['2d']);
       rApply(html ? c2dDraw : oc2dDraw, cx, [src, 0, 0, 1, 1, 0, 0, 1, 1]);
       rApply(html ? c2dStyle : oc2dStyle, cx, ['#fff']);
@@ -130,12 +148,12 @@ function coverCanvas(K) {
     function noisedCopyHTML(src, w, h) {
       if (blank) return blankOf(src, w, h, true);
       const c = rApply(docCreate, doc, ['canvas']);
-      c.width = w;
-      c.height = h;
+      rApply(hceSetW, c, [w]);
+      rApply(hceSetH, c, [h]);
       const cx = rApply(hceGetContext, c, ['2d']);
       rApply(c2dDraw, cx, [src, 0, 0]);
       const id = rApply(c2dGetImageData, cx, [0, 0, w, h]);
-      noisePixels(id.data, w, 0, 0);
+      noisePixels(idData(id), w, 0, 0);
       rApply(c2dPut, cx, [id, 0, 0]);
       return c;
     }
@@ -145,7 +163,7 @@ function coverCanvas(K) {
       const cx = rApply(ocGetContext, c, ['2d']);
       rApply(oc2dDraw, cx, [src, 0, 0]);
       const id = rApply(oc2dGetImageData, cx, [0, 0, w, h]);
-      noisePixels(id.data, w, 0, 0);
+      noisePixels(idData(id), w, 0, 0);
       rApply(oc2dPut, cx, [id, 0, 0]);
       return c;
     }
@@ -183,16 +201,15 @@ function coverCanvas(K) {
       });
     }
     const gidHook = (self, args, orig) => {
+      numbers(args, 4);
       const id = rApply(orig, self, args);
       const cv = canvasOf(self);
-      if (cv && wsHas(noisy, cv) && id.width * id.height <= most) {
-        const px = id.data;
-        if (blank) {
-          viewFill(px, px.BYTES_PER_ELEMENT === 1 ? 255 : 1);
-          return id;
-        }
-        (px.BYTES_PER_ELEMENT === 1 ? noisePixels : noiseFloatPixels)(px, id.width, args[0] | 0, args[1] | 0);
-      }
+      if (!cv || !wsHas(noisy, cv)) return id;
+      const px = idData(id);
+      const bytes = viewKind(px) === 'Uint8ClampedArray'; // else numbers from 0 to 1
+      const w = idWidth(id);
+      if (blank) viewFill(px, bytes ? 255 : 1);
+      else if (w * idHeight(id) <= most) (bytes ? noisePixels : noiseFloatPixels)(px, w, args[0] | 0, args[1] | 0);
       return id;
     };
     if (C2D) hookMethod(C2D, 'getImageData', gidHook);

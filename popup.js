@@ -882,6 +882,7 @@ function bind() {
     await refresh();
   });
   $('open-backup').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('backup.html') }));
+  $('open-limits').addEventListener('click', () => chrome.tabs.create({ url: 'https://github.com/johntratt/alibi#what-still-gives-you-away' }));
   $('open-setup').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') }));
   $('fix-reset').addEventListener('click', async () => {
     lastFix = null;

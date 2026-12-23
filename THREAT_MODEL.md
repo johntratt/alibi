@@ -155,7 +155,8 @@ for scripts that hash what they get, which is what the common ones do. It doesn'
   secret that Alibi's script keeps out of a page's reach, and is applied with a keyed hash (HalfSipHash-2-4). Up to 2.2.0 the key had 32
   bits: we found it from one picture in 2 seconds. That gave a site its own pattern, not the secret or another site's key.
 
-**Never share** (*Protection → Advanced → Pictures sites draw*) closes this: every read gives a white picture, the
+**Never share** (*Protection → Advanced → Pictures sites draw*) closes this, except for a page that
+[looks into its own new frame](#known-residual-vulnerabilities) in time: every other read gives a white picture, the
 same on every site and every computer. What a site draws stays visible to you. A test reads one text back in over 20
 ways, in pages, workers and sandboxed frames, and none gives anything of the real picture. What it costs:
 
@@ -169,7 +170,8 @@ ways, in pages, workers and sandboxed frames, and none gives anything of the rea
 ## Known residual vulnerabilities
 
 - **A page can look into its own new frame before the browser starts any extension.** There it finds the real
-  timezone and the real built-in functions. A script has to be written for this on purpose.
+  timezone and the real built-in functions, and with those the real pictures and the real graphics card, also with *Never share*.
+  A script has to be written for this on purpose. No extension can close it: the browser starts them after that moment.
 - In that same moment it can take over the link to Alibi in **that one frame**, and lie about it to the popup. Not in the page around it.
 - In rare cases the browser starts `bridge.js` late. Alibi waits for it until just before the page's first
   content. If it comes even later, the page still gets the made-up device, but in a private window it may be the one of your

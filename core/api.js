@@ -95,6 +95,7 @@ function settle(was, G, log, cfg, link) {
   api.workers = was.workers;
   api.plain += was.plain;
   api.deaf += was.deaf;
+  api.worklets += was.worklets;
   for (let i = 0; i < api.sockets.length; i++) api.sockets[i].hold(api.held);
   if (api.workers && cfg.timezone) api.tellWorkers({ __proto__: null, timezone: cfg.timezone, exitIp: cfg.webrtc && cfg.webrtc.exitIp });
 }
@@ -137,6 +138,7 @@ function makeApi(cfg, link, known) {
     dropChannel: null,
     held: !!cfg.held, // sites are blocked: new calls must not contact anybody
     lateHosts: [], // what workers closed: they answer a moment later
+    worklets: 0, // sound worklets keep their clock too, and have no channel at all
     deaf: 0, // data: workers: no channel reaches them, so the page can't move without them
     loose: 0, // workers started while their shield is off: they can't be told about a VPN drop
     can: ObjCreate(null), // what 'move' is able to change here
@@ -238,7 +240,7 @@ function makeApi(cfg, link, known) {
   }
   /** Follow the VPN without a reload. True when this page now says exactly what a reloaded one would. */
   function move(to) {
-    let ok = !api.deaf;
+    let ok = !api.deaf && !api.worklets;
     for (let i = 0; i < api.movers.length; i++) {
       try {
         api.movers[i](to);

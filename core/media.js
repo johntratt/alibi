@@ -1,7 +1,7 @@
 // Media devices — stable per-site ids, OS-coherent labels
 function coverMedia(K) {
   const { cfg, G, M, keyed, toRealm, hookMethod, hookAccessor, pThen, then } = K;
-  const MD = cfg.media || {};
+  const MD = cfg.media || ObjCreate(null);
   if (M.media && G.MediaDeviceInfo && G.MediaDevices) {
     const MDI = G.MediaDeviceInfo.prototype;
     const mGetId = rGOPD(MDI, 'deviceId').get;
@@ -129,7 +129,7 @@ function coverMedia(K) {
     // choosing a speaker
     const plainId = (v) => [typeof v === 'string' ? v : null];
     const unmapId = (v) => (typeof v === 'string' ? unmapConstraint(v) : v);
-    for (const P of [G.HTMLMediaElement && G.HTMLMediaElement.prototype, G.AudioContext && G.AudioContext.prototype]) {
+    for (const P of each([G.HTMLMediaElement && G.HTMLMediaElement.prototype, G.AudioContext && G.AudioContext.prototype])) {
       if (P) hookMethod(P, 'setSinkId', (self, args, orig) => withRealIds(self, args, orig, unmapId, plainId));
     }
     const unmapTop = (c) => {
@@ -145,14 +145,16 @@ function coverMedia(K) {
     if (MST) {
       hookMethod(MST, 'applyConstraints', (self, args, orig) => withRealIds(self, args, orig, unmapTop, deviceIds));
       const mstKind = rGOPD(MST, 'kind').get;
-      const fix = (self, r) => {
+      const fix = (self, r, kind) => {
         // same kind as in the device list, so a device has one id everywhere
-        if (r && typeof r.deviceId === 'string') r.deviceId = fakeId(r.deviceId, rApply(mstKind, self, []) + 'input');
+        if (r && typeof r.deviceId === 'string') r.deviceId = fakeId(r.deviceId, kind ? rApply(kind, self, []) : rApply(mstKind, self, []) + 'input');
         if (r && typeof r.groupId === 'string') r.groupId = hex64(keyed, FOR_GROUP, origin + '|' + r.groupId);
         return r;
       };
       hookMethod(MST, 'getSettings', (self, args, orig) => fix(self, rApply(orig, self, args)));
       hookMethod(MST, 'getCapabilities', (self, args, orig) => fix(self, rApply(orig, self, args)));
+      // the same list, from the device itself
+      hookMethod(G.InputDeviceInfo && G.InputDeviceInfo.prototype, 'getCapabilities', (self, args, orig) => fix(self, rApply(orig, self, args), mGetKind));
     }
   }
 }

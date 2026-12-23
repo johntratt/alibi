@@ -193,7 +193,8 @@ function alibiCore(cfg, G, ctx) {
       const use = (x) => {
         delete handler.construct;
         delete handler.apply;
-        if (x && x.construct) {
+        // own properties: a page can put an `apply` on Object.prototype, which would get the original
+        if (x && rGOPD(x, 'construct')) {
           handler.construct = function (t, args, nt) {
             try {
               return x.construct(t, args, nt);
@@ -202,7 +203,7 @@ function alibiCore(cfg, G, ctx) {
             }
           };
         }
-        if (x && x.apply) {
+        if (x && rGOPD(x, 'apply')) {
           handler.apply = function (t, self, args) {
             try {
               return x.apply(t, self, args);
@@ -228,11 +229,16 @@ function alibiCore(cfg, G, ctx) {
   // Captured realm builtins used inside hooks at call time.
   const pThen = G.Promise.prototype.then;
   const then = (p, f) => rApply(pThen, p, [f]);
+  /** Reads `key` of an object of class `name` with the browser's own getter, which a page can't replace. */
+  const reader = (name, key) => {
+    const d = G[name] && rGOPD(G[name].prototype, key);
+    return d && d.get ? (o) => rApply(d.get, o, []) : null;
+  };
 
-  const NAVP = (G.Navigator || G.WorkerNavigator || {}).prototype;
+  const NAVP = (G.Navigator || G.WorkerNavigator || ObjCreate(null)).prototype;
 
   // What the parts get. No prototype: a getter a page put on Object.prototype must not see it.
-  const K = { __proto__: null, FP, api, hookMethod, cfg, G, M, toRealm, realmFreeze, hookAccessor, spoofGetter, then, keyed, ctx, hookCtor, isWorker, change, pThen, log, ErrorC, site, NAVP };
+  const K = { __proto__: null, FP, api, reader, hookMethod, cfg, G, M, toRealm, realmFreeze, hookAccessor, spoofGetter, then, keyed, ctx, hookCtor, isWorker, change, pThen, log, ErrorC, site, NAVP };
   // The order counts: the function texts first, and the counter last, so that it sees what the page got.
   coverToString(K);
   coverNavigator(K);
@@ -250,6 +256,7 @@ function alibiCore(cfg, G, ctx) {
   coverFonts(K);
   coverFrames(K);
   coverWorkers(K);
+  coverWorklets(K);
   countReads(K);
   return api;
 }

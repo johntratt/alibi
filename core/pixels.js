@@ -7,7 +7,7 @@ function pixelNoise(K) {
   // Each decision uses only the pixel's absolute position and its own upper bits, never its
   // neighbours, so a 1px read, a sub-rect read and a full read always agree.
   function noisePixels(data, width, x0, y0) {
-    const n = data.length;
+    const n = isView(data) ? viewLen(data) : data.length;
     if (!width) return;
     let row = -1; // one answer covers four pixels next to each other
     let four = -1;
@@ -36,7 +36,8 @@ function pixelNoise(K) {
   // 0…255. Decisions use the 8-bit value, so both formats tell the same story about a pixel.
   function noiseFloatPixels(data, width, x0, y0) {
     const px = [0, 0, 0, 255];
-    for (let i = 0; i < data.length; i += 4) {
+    const n = viewLen(data);
+    for (let i = 0; i < n; i += 4) {
       if (data[i + 3] !== 1) continue;
       let ok = true;
       for (let c = 0; c < 3; c++) {

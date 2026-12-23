@@ -1,6 +1,6 @@
 // Workers — bootstrap blob carrying this core + config
 function coverWorkers(K) {
-  const { cfg, G, ctx, api, ErrorC, M, isWorker, site, change, hookMethod, spoofGetter, hookCtor, pThen } = K;
+  const { cfg, G, ctx, api, reader, ErrorC, M, isWorker, site, change, hookMethod, spoofGetter, hookCtor, pThen } = K;
   const BlobC = G.Blob;
   const createURL = G.URL && G.URL.createObjectURL;
   const revokeURL = G.URL && G.URL.revokeObjectURL;
@@ -18,7 +18,35 @@ function coverWorkers(K) {
   const evFile = ErrorEventP && rGOPD(ErrorEventP, 'filename').get;
   const evLine = ErrorEventP && rGOPD(ErrorEventP, 'lineno').get;
   const evMessage = ErrorEventP && rGOPD(ErrorEventP, 'message').get;
-  const workerBase = () => ctx.workerUrl || (G.location && G.location.href);
+  // What an address is relative to: in an empty frame that is the page around it, and a page can set a <base>.
+  const baseOf = G.Node && rGOPD(G.Node.prototype, 'baseURI');
+  const workerBase = () => ctx.workerUrl || (baseOf && G.document ? rApply(baseOf.get, G.document, []) : G.location && G.location.href);
+  const home = G.origin; // now: a page can put something else there. An empty frame has its page's.
+  // The parts of an address, read with the browser's own getters: a page can replace those.
+  const part = ObjCreate(null);
+  if (URLC) for (const k of each(['href', 'protocol', 'origin', 'host'])) part[k] = rGOPD(URLC.prototype, k).get;
+  const urlPart = (k, u, base) => rApply(part[k], new URLC(u, base), []);
+  const TSU = G.TrustedScriptURL && G.TrustedScriptURL.prototype.toString;
+  /**
+   * What the page gave as the address of a worker, read once: as text, and as what to give the browser.
+   * An object can answer differently each time it's asked.
+   */
+  function readUrl(given) {
+    if (TSU && given !== null && typeof given === 'object') {
+      try {
+        return { __proto__: null, text: rApply(TSU, given, []), pass: given }; // approved by the page's policy: only the object is
+      } catch (_) { /* another object */ }
+    }
+    const text = '' + given;
+    return { __proto__: null, text, pass: text };
+  }
+  /** The same for the options: `type` decides how the worker is wrapped. */
+  function readOptions(given) {
+    if (given === null || (typeof given !== 'object' && typeof given !== 'function')) return given;
+    const type = given.type;
+    return ObjCreate(given, { type: { __proto__: null, value: type === undefined ? type : '' + type, enumerable: true } });
+  }
+  const moduleType = (opts) => !!opts && typeof opts === 'object' && opts.type === 'module';
 
   function readBlobSync(url) {
     const x = new XHR();
@@ -39,12 +67,12 @@ function coverWorkers(K) {
     return tdDecode(new TD(), bytes);
   }
   function makeBlobUrl(src) {
-    return rApply(createURL, URLC, [new BlobC([src], { type: 'text/javascript' })]);
+    return rApply(createURL, URLC, [new BlobC(each([src]), { __proto__: null, type: 'text/javascript' })]);
   }
   /** `limits`: what the page's security policy refuses inside a blob: worker (see cspLimits). */
-  function wrapWorkerUrl(urlArg, opts, keep, limits) {
-    const abs = new URLC('' + urlArg, workerBase()).href;
-    const isModule = !!(opts && typeof opts === 'object' && opts.type === 'module');
+  function wrapWorkerUrl(url, opts, keep, limits) {
+    const abs = urlPart('href', url, workerBase());
+    const isModule = moduleType(opts);
     const child = ObjCreate(null);
     for (const k in cfg) child[k] = cfg[k];
     child.site = site;
@@ -74,7 +102,7 @@ function coverWorkers(K) {
       // else read it back synchronously.
       const known = api.blobs[abs];
       mainUrl = known
-        ? rApply(createURL, URLC, [new BlobC([head, known], { type: 'text/javascript' })])
+        ? rApply(createURL, URLC, [new BlobC(each([head, known]), { __proto__: null, type: 'text/javascript' })])
         : makeBlobUrl(head + readBlobSync(abs));
     } else {
       const own = JSONstringify(abs);
@@ -92,8 +120,8 @@ function coverWorkers(K) {
   }
   function sameOriginUrl(u) {
     try {
-      const x = new URLC('' + u, workerBase());
-      return x.protocol === 'data:' || x.protocol === 'blob:' || x.origin === G.location.origin;
+      const scheme = urlPart('protocol', u, workerBase());
+      return scheme === 'data:' || scheme === 'blob:' || urlPart('origin', u, workerBase()) === home;
     } catch (_) {
       return false;
     }
@@ -116,14 +144,14 @@ function coverWorkers(K) {
   }
   /** Can this worker only start without Alibi? */
   function mustBePlain(url, opts, limits) {
-    const abs = new URLC('' + url, workerBase()).href;
+    const abs = urlPart('href', url, workerBase());
     if (strSlice(abs, 0, 5) === 'data:') return false; // wrapped as data:, under the page's own permission
     if (limits.worker) return true;
     if (strSlice(abs, 0, 5) === 'blob:') return false;
     // a script from the site itself has to be loaded by the wrapper
     if (limits.types) return true;
     if (!limits.load) return false;
-    return limits.self || !!(opts && typeof opts === 'object' && opts.type === 'module');
+    return limits.self || moduleType(opts);
   }
   /** A wrapper the browser refused after all leaves a dead worker. Say so instead of "protected". */
   function watchStart(w, isModule) {
@@ -164,7 +192,7 @@ function coverWorkers(K) {
       const given = args[1];
       if (!given || typeof given !== 'object') return rApply(orig, self, args);
       const rules = ObjCreate(null);
-      for (const k of ['createHTML', 'createScript', 'createScriptURL']) { // in the order the browser reads them
+      for (const k of each(['createHTML', 'createScript', 'createScriptURL'])) { // in the order the browser reads them
         const v = given[k];
         if (v !== undefined) rules[k] = v;
       }
@@ -178,7 +206,13 @@ function coverWorkers(K) {
       return policy;
     });
   }
-  function workerTrap(t, args, nt) {
+  /** Another origin's script is an error. Should the browser start one all the same, it has no Alibi. */
+  function startPlain(t, args, nt) {
+    const w = rConstruct(t, args, nt);
+    api.plain++;
+    return w;
+  }
+  function workerTrap(t, given, nt) {
     let wrapped;
     const why = (stage, e) => {
       try {
@@ -186,15 +220,17 @@ function coverWorkers(K) {
       } catch (_) { /* ignore */ }
     };
     // No URL, or another origin's script: natively an error, which a blob: URL would hide.
-    if (!args.length || !sameOriginUrl(args[0])) return rConstruct(t, args, nt);
+    if (!given.length) return rConstruct(t, given, nt);
+    const url = readUrl(given[0]);
+    const args = [url.pass, readOptions(given[1])];
+    if (!sameOriginUrl(url.text)) return startPlain(t, args, nt);
     const limits = limitsHere();
-    if (mustBePlain(args[0], args[1], limits)) {
+    if (mustBePlain(url.text, args[1], limits)) {
       why('starting the worker', 'forbidden by this page\'s security policy');
-      api.plain++;
-      return rConstruct(t, args, nt);
+      return startPlain(t, args, nt);
     }
     try {
-      wrapped = wrapWorkerUrl(args[0], args[1], false, limits);
+      wrapped = wrapWorkerUrl(url.text, args[1], false, limits);
     } catch (e) {
       why('preparing the worker', e);
       wrapped = null;
@@ -203,15 +239,14 @@ function coverWorkers(K) {
       try {
         const w = rConstruct(t, [trustedUrl(wrapped), args[1]], nt);
         api.workers++;
-        watchStart(w, !!(args[1] && typeof args[1] === 'object' && args[1].type === 'module'));
+        watchStart(w, moduleType(args[1]));
         return w;
       } catch (e) {
         /* CSP worker-src blocked blob: -> fall back to the unpatched worker */
         why('starting the worker', e);
       }
     }
-    api.plain++;
-    return rConstruct(t, args, nt);
+    return startPlain(t, args, nt);
   }
   if (M.workers && G.Worker && BlobC && createURL) {
     hookCtor(G, 'Worker', { construct: workerTrap });
@@ -237,32 +272,31 @@ function coverWorkers(K) {
     // each time. That works within a page; other tabs get a worker of their own.
     const sharedUrls = ObjCreate(null);
     hookCtor(G, 'SharedWorker', {
-      construct: (t, args, nt) => {
-        if (!args.length || !sameOriginUrl(args[0])) return rConstruct(t, args, nt);
+      construct: (t, given, nt) => {
+        if (!given.length) return rConstruct(t, given, nt);
+        const read = readUrl(given[0]);
+        const args = [read.pass, readOptions(given[1])];
+        if (!sameOriginUrl(read.text)) return startPlain(t, args, nt);
         const limits = limitsHere();
-        if (mustBePlain(args[0], args[1], limits)) {
-          api.plain++;
-          return rConstruct(t, args, nt);
-        }
+        if (mustBePlain(read.text, args[1], limits)) return startPlain(t, args, nt);
         let url;
         try {
-          const type = args[1] && typeof args[1] === 'object' && args[1].type === 'module' ? 'module ' : 'classic ';
-          const key = type + new URLC('' + args[0], workerBase()).href;
-          url = sharedUrls[key] || (sharedUrls[key] = wrapWorkerUrl(args[0], args[1], true, limits));
+          const type = moduleType(args[1]) ? 'module ' : 'classic ';
+          const key = type + urlPart('href', read.text, workerBase());
+          url = sharedUrls[key] || (sharedUrls[key] = wrapWorkerUrl(read.text, args[1], true, limits));
           if (url) {
             api.workers++;
             return rConstruct(t, [trustedUrl(url), args[1]], nt);
           }
         } catch (_) { /* can't be wrapped here: the page gets its plain worker */ }
-        api.plain++;
-        return rConstruct(t, args, nt);
+        return startPlain(t, args, nt);
       },
     });
   }
 
   // Shield off (by hand, or by a kind of site under "Broken?"): the page gets its own workers. Only
   // count them, so that the page can be loaded again when the VPN drops.
-  for (const name of ['Worker', 'SharedWorker']) {
+  for (const name of each(['Worker', 'SharedWorker'])) {
     if (!cfg.closeOnDrop || typeof G[name] !== 'function' || (name === 'Worker' ? M.workers : M.sharedWorkers)) continue;
     hookCtor(G, name, {
       construct: (t, args, nt) => {
@@ -279,12 +313,12 @@ function coverWorkers(K) {
   });
   // Live connections the page opened, so they can be closed the moment the VPN drops.
   // [name, is it still open, what to call it]
-  for (const [name, isOpen, label] of [
-    ['WebSocket', (s, state) => state('readyState') < 2, (s, state) => new URLC(state('url')).host],
-    ['EventSource', (s, state) => state('readyState') < 2, (s, state) => new URLC(state('url')).host],
+  for (const [name, isOpen, label] of each([
+    ['WebSocket', (s, state) => state('readyState') < 2, (s, state) => urlPart('host', state('url'))],
+    ['EventSource', (s, state) => state('readyState') < 2, (s, state) => urlPart('host', state('url'))],
     ['RTCPeerConnection', (s, state) => state('signalingState') !== 'closed', () => 'call'],
-    ['WebTransport', null, (s, state, args) => new URLC('' + args[0], workerBase()).host],
-  ]) {
+    ['WebTransport', null, (s, state, args) => urlPart('host', '' + args[0], workerBase())],
+  ])) {
     if (!cfg.closeOnDrop || !WeakRef_ || typeof G[name] !== 'function') continue;
     const P = G[name].prototype;
     const alias = name === 'RTCPeerConnection' && G.webkitRTCPeerConnection === G[name];
@@ -293,7 +327,7 @@ function coverWorkers(K) {
     const setConf = P.setConfiguration;
     const getConf = P.getConfiguration;
     const getters = ObjCreate(null);
-    for (const k of ['readyState', 'url', 'signalingState']) if (rGOPD(P, k)) getters[k] = rGOPD(P, k).get;
+    for (const k of each(['readyState', 'url', 'signalingState'])) if (rGOPD(P, k)) getters[k] = rGOPD(P, k).get;
     hookCtor(G, name, {
       construct: (t, given, nt) => {
         let args = given;
@@ -355,7 +389,16 @@ function coverWorkers(K) {
   // is blocked. Breaks offline/push features of web apps; "Broken?" turns it off for one site.
   const SWC = G.ServiceWorkerContainer && G.ServiceWorkerContainer.prototype;
   if (M.serviceWorkers && SWC && !isWorker) {
-    const swcIsProto = G.Object.prototype.isPrototypeOf;
+    const controller = reader('ServiceWorkerContainer', 'controller');
+    /** Also one of another frame: the functions of this one work on it. */
+    const isContainer = (x) => {
+      try {
+        controller(x);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
     const PromiseC = G.Promise;
     const promiseReject = PromiseC.reject;
     // Native rejections created from inside our hook carry our frame in their stack: scrub it.
@@ -375,15 +418,21 @@ function coverWorkers(K) {
       }, () => {}]);
     }
     hookMethod(SWC, 'register', (self, args, orig) => {
-      if (!args.length || !rApply(swcIsProto, SWC, [self])) return scrubRejection(rApply(orig, self, args));
+      if (!args.length || !isContainer(self)) return scrubRejection(rApply(orig, self, args));
       let script;
       let scope;
+      const url = readUrl(args[0]);
+      args[0] = url.pass;
       try {
-        script = new URLC('' + args[0], G.location.href).href;
-        const opt = args[1];
-        scope = opt && opt.scope !== undefined ? new URLC('' + opt.scope, G.location.href).href : new URLC('./', script).href;
+        script = urlPart('href', url.text, workerBase());
       } catch (_) {
         return scrubRejection(rApply(orig, self, args)); // invalid URL: native TypeError, nothing registers
+      }
+      try {
+        const opt = args[1];
+        scope = opt && opt.scope !== undefined ? urlPart('href', '' + opt.scope, workerBase()) : urlPart('href', './', script);
+      } catch (_) {
+        scope = script; // only for the message: it's refused either way
       }
       api.diag.swBlocked = (api.diag.swBlocked || 0) + 1;
       const err = new G.DOMException(
@@ -402,7 +451,7 @@ function coverWorkers(K) {
     const real = new URLC(ctx.workerUrl);
     const WL = G.WorkerLocation && G.WorkerLocation.prototype;
     if (WL) {
-      for (const k of ['href', 'origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) {
+      for (const k of each(['href', 'origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash'])) {
         spoofGetter(WL, k, real[k]);
       }
       hookMethod(WL, 'toString', (self, args, orig) => {

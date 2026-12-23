@@ -59,7 +59,7 @@ async function popups() {
     const call = (m) => worker.evaluate((x) => globalThis.alibi.handle(x), m);
     const until = async (want) => { for (let i = 0; i < 100; i++) { const s = (await call({ type: 'getState' })).status; if (s && want(s)) return; await new Promise((r) => { setTimeout(r, 200); }); } throw new Error(`Alibi did not get there: ${JSON.stringify((await call({ type: 'getState' })).status)}`); };
     await exit(EXIT);
-    await worker.evaluate(async (c) => { const { real } = await chrome.storage.local.get('real'); await chrome.storage.local.set({ real: { ...real, ...c } }); }, COMPUTER);
+    await worker.evaluate(async (c) => { const { real } = await chrome.storage.local.get('real'); for (const k of ['hardwareConcurrency', 'deviceMemory']) Object.defineProperty(navigator, k, { get: () => c[k] }); /* the background reads these again */ await chrome.storage.local.set({ real: { ...real, ...c } }); }, COMPUTER);
     await call({ type: 'saveSettings', patch: { deferToBrave: false, vpn: { type: 'extension', provider: 'offline', seen: true, known: ['203.0.113.0/24'] }, connection: { onDrop: 'block' } } });
     await call({ type: 'refreshGeo' });
     await until((s) => s.mode === 'userScripts' && s.connection.state === 'vpn' && !s.connection.block);

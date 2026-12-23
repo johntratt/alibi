@@ -1,7 +1,7 @@
 // Geolocation (VPN-coherent coordinates or block)
 function coverGeolocation(K) {
-  const { cfg, G, api, M, keyed, toRealm, hookMethod, hookAccessor, spoofGetter } = K;
-  const geo = cfg.geo || {};
+  const { cfg, G, api, M, reader, keyed, toRealm, hookMethod, hookAccessor, spoofGetter } = K;
+  const geo = cfg.geo || ObjCreate(null);
   if (M.geolocation && G.Geolocation && geo.mode && geo.mode !== 'real') {
     if (geo.mode === 'vpn' && typeof geo.lat === 'number' && typeof geo.lon === 'number') {
       const GC = G.GeolocationCoordinates && G.GeolocationCoordinates.prototype;
@@ -23,36 +23,55 @@ function coverGeolocation(K) {
           rApply(og, self, []);
           return lon;
         });
-        hookAccessor(GC, 'accuracy', (self, og) => {
-          const r = rApply(og, self, []);
-          return r < 2000 ? 2000 + (keyed(FOR_SPOT, 3, 0) % 3000) : r;
-        });
-        for (const k of ['altitude', 'altitudeAccuracy', 'heading', 'speed']) spoofGetter(GC, k, null);
-        hookMethod(GC, 'toJSON', (self, args, orig) => {
-          const r = rApply(orig, self, args);
+        const rough = (r) => (r < 2000 ? 2000 + (keyed(FOR_SPOT, 3, 0) % 3000) : r);
+        const realAccuracy = reader('GeolocationCoordinates', 'accuracy');
+        const realCoords = reader('GeolocationPosition', 'coords');
+        hookAccessor(GC, 'accuracy', (self, og) => rough(rApply(og, self, [])));
+        for (const k of each(['altitude', 'altitudeAccuracy', 'heading', 'speed'])) spoofGetter(GC, k, null);
+        const asJson = GC.toJSON;
+        const coordsJson = (coords) => {
+          const r = rApply(asJson, coords, []);
           r.latitude = lat;
           r.longitude = lon;
-          r.accuracy = self.accuracy;
+          r.accuracy = rough(realAccuracy(coords));
           r.altitude = r.altitudeAccuracy = r.heading = r.speed = null;
           return r;
-        });
+        };
+        hookMethod(GC, 'toJSON', coordsJson);
+        // The whole position writes its coordinates itself, without asking the one above.
+        if (realCoords) {
+          hookMethod(G.GeolocationPosition.prototype, 'toJSON', (self, args, orig) => {
+            const r = rApply(orig, self, args);
+            r.coords = coordsJson(realCoords(self));
+            return r;
+          });
+        }
       }
     } else if (geo.mode === 'vpn') {
       api.can.spot = false; // no place known when the page started
     } else if (geo.mode === 'block') {
       const GP = G.Geolocation.prototype;
-      const isProto = G.Object.prototype.isPrototypeOf;
+      const clearWatch = GP.clearWatch;
+      /** Also one of another frame: the functions of this one work on it. */
+      const isGeo = (x) => {
+        try {
+          rApply(clearWatch, x, [0]);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      };
       const st = G.setTimeout;
       const denied = () => toRealm({ code: 1, message: 'User denied Geolocation', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
       let ids = 0;
       hookMethod(GP, 'getCurrentPosition', (self, args, orig) => {
-        if (!rApply(isProto, GP, [self])) return rApply(orig, self, args);
+        if (!isGeo(self)) return rApply(orig, self, args);
         const err = args[1];
         if (typeof err === 'function') rApply(st, G, [() => err(denied()), 0]);
         return undefined;
       });
       hookMethod(GP, 'watchPosition', (self, args, orig) => {
-        if (!rApply(isProto, GP, [self])) return rApply(orig, self, args);
+        if (!isGeo(self)) return rApply(orig, self, args);
         const err = args[1];
         if (typeof err === 'function') rApply(st, G, [() => err(denied()), 0]);
         return ++ids;

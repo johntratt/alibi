@@ -1,6 +1,6 @@
 // DOMRect — sub-pixel, value-keyed offsets (same geometry => same offset)
 function coverRects(K) {
-  const { G, M, keyed, hookMethod } = K;
+  const { G, M, reader, keyed, hookMethod } = K;
   if (M.rects && G.DOMRect) {
     const DR = G.DOMRect.prototype;
     const setX = rGOPD(DR, 'x').set;
@@ -24,12 +24,14 @@ function coverRects(K) {
       return r;
     }
     const one = (self, args, orig) => noiseRect(rApply(orig, self, args));
+    const count = reader('DOMRectList', 'length');
     const list = (self, args, orig) => {
       const l = rApply(orig, self, args);
-      for (let i = 0; i < l.length; i++) noiseRect(l[i]);
+      const n = count(l);
+      for (let i = 0; i < n; i++) noiseRect(l[i]);
       return l;
     };
-    for (const P of [G.Element && G.Element.prototype, G.Range && G.Range.prototype]) {
+    for (const P of each([G.Element && G.Element.prototype, G.Range && G.Range.prototype])) {
       if (!P) continue;
       hookMethod(P, 'getBoundingClientRect', one);
       hookMethod(P, 'getClientRects', list);
