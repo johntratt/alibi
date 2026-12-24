@@ -22,6 +22,7 @@ function boot() {
     link.device = false;
     link.clock = false;
     link.blank = false;
+    link.held = false; // sites are blocked right now
     if (typeof document === 'undefined' || !FE) return link;
     const on = (e) => {
       const node = relatedOf(e);
@@ -34,6 +35,7 @@ function boot() {
       docAdd(node, 'device', () => { link.device = true; });
       docAdd(node, 'clock', () => { link.clock = true; });
       docAdd(node, 'blank', () => { link.blank = true; });
+      docAdd(node, 'held', () => { link.held = true; });
     };
     docAdd(document, 'load', on);
     docDispatch(document, new FE('load')); // no related node: that's the question
@@ -92,6 +94,11 @@ function boot() {
     let waiting = null; // the stand-ins
     docAdd(link.line, 'ask', (e) => {
       const d = getDetail(e);
+      if (!started && strSlice(d, 0, 5) === 'hold|') { // the VPN dropped or came back while this waits
+        link.held = strSlice(d, 5) === 'true';
+        if (waiting) hold(waiting.api, link.held);
+        return;
+      }
       if (started || strSlice(d, 0, 7) !== 'config|') return;
       started = true;
       evStopNow(e); // this question is answered; the core listens from now on
@@ -101,7 +108,8 @@ function boot() {
     });
     // A frame of the same site has its values from the page above by the time this returns.
     docDispatch(link.line, new CE('want'));
-    if (started || !opaque || web || (!link.device && !link.clock && !link.blank)) return;
+    // Not so a window without an opener on a blob: address, like a link to a page the site made: nobody is above it.
+    if (started || web || (!link.device && !link.clock && !link.blank)) return;
     const c = ObjCreate(null);
     c.log = newLog();
     const api = alibiCore(standIn(G, link), G, c);

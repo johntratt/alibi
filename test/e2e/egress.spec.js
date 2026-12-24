@@ -3,6 +3,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createSocket } from 'node:dgram';
 import { networkInterfaces, tmpdir } from 'node:os';
+import { createServer } from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { test, expect, ORIGIN, launch, enableUserScripts } from './fixtures.js';
@@ -37,13 +38,16 @@ async function listeners(names) {
 }
 
 const CHANNELS = ['fetch', 'keepalive', 'beacon', 'image', 'script', 'frame', 'websocket', 'eventsource', 'worker', 'sharedworker', 'preconnect',
-  'prefetch', 'prerender', 'form', 'ping', 'popup', 'webtransport', 'stun', 'turntcp'];
+  'prefetch', 'prerender', 'form', 'ping', 'popup', 'webtransport', 'stun', 'turntcp',
+  'payment', 'paymentcheck', 'passkey', 'signin', 'signout', 'install'];
+const OWN = ['passkey', 'signin', 'signout', 'install']; // not every browser, or every run, asks a server for these
 
 /** Runs in the page: try every channel at once. */
 async function attempt({ ports, lan, round }) {
   const at = (name, scheme = 'http') => `${scheme}://${name}.test:${ports[name]}/${round}`;
   const el = (tag, props) => document.body.appendChild(Object.assign(document.createElement(tag), props));
   const tries = {
+    install: () => { navigator.install({ manifest: at('install', 'https') }).catch(() => {}); },
     fetch: () => fetch(at('fetch')).catch(() => {}),
     keepalive: () => fetch(at('keepalive'), { keepalive: true, method: 'POST', body: 'x' }).catch(() => {}),
     beacon: () => navigator.sendBeacon(at('beacon'), 'x'),
@@ -63,6 +67,12 @@ async function attempt({ ports, lan, round }) {
     webtransport: () => { const t = new WebTransport(`https://webtransport.test:${ports.webtransport}/`); t.ready.catch(() => {}); t.closed.catch(() => {}); },
     stun: async () => { const pc = new RTCPeerConnection({ iceServers: [{ urls: `stun:${lan}:${ports.stun}` }] }); pc.createDataChannel('x'); await pc.setLocalDescription(await pc.createOffer()); },
     turntcp: async () => { const pc = new RTCPeerConnection({ iceServers: [{ urls: `turn:${lan}:${ports.turntcp}?transport=tcp`, username: 'u', credential: 'c' }] }); pc.createDataChannel('x'); await pc.setLocalDescription(await pc.createOffer()); },
+    // the browser asks these servers itself, and no rule sees it
+    payment: () => new PaymentRequest([{ supportedMethods: at('payment', 'https') }], { total: { label: 'x', amount: { currency: 'EUR', value: '1' } } }),
+    paymentcheck: () => { new PaymentRequest([{ supportedMethods: at('paymentcheck', 'https') }], { total: { label: 'x', amount: { currency: 'EUR', value: '1' } } }).canMakePayment().catch(() => {}); },
+    passkey: () => { navigator.credentials.get({ publicKey: { challenge: new Uint8Array(32), rpId: 'passkey.test', timeout: 2000 } }).catch(() => {}); },
+    signin: () => { navigator.credentials.get({ identity: { providers: [{ configURL: at('signin', 'https'), clientId: '1', nonce: '1' }] } }).catch(() => {}); },
+    signout: () => { IdentityCredential.disconnect({ configURL: at('signout', 'https'), clientId: '1', accountHint: 'x' }).catch(() => {}); },
     dns: () => el('link', { rel: 'dns-prefetch', href: `//${round}.alibi-probe.example` }),
   };
   for (const t of Object.values(tries)) try { await t(); } catch { /* refused: fine */ }
@@ -74,7 +84,7 @@ test('nothing leaves a page that was open when the VPN dropped', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'alibi-net-'));
   const log = path.join(dir, 'net.json');
   const servers = await listeners(CHANNELS);
-  const context = await launch(dir, ['--host-resolver-rules=MAP *.test 127.0.0.1', `--log-net-log=${log}`, '--disable-popup-blocking']);
+  const context = await launch(dir, [`--host-resolver-rules=MAP passkey.test 127.0.0.1:${servers.ports.passkey}, MAP *.test 127.0.0.1`, `--log-net-log=${log}`, '--disable-popup-blocking']);
   try {
     const [worker] = context.serviceWorkers().length ? context.serviceWorkers() : [await context.waitForEvent('serviceworker')];
     await enableUserScripts(context, worker.url().split('/')[2]);
@@ -116,12 +126,81 @@ test('nothing leaves a page that was open when the VPN dropped', async () => {
     console.log('DNS lookups for a page\'s hint:', [...dns].join(', ') || 'none');
     // the test itself works (speculation rules don't fetch here). Brave never connects or looks up names ahead of time
     const brave = /brave/i.test(process.env.ALIBI_BROWSER || '');
-    expect(before.length).toBe(CHANNELS.length - (brave ? 2 : 1));
+    expect(before.filter((c) => !OWN.includes(c)).length).toBe(CHANNELS.length - OWN.length - (brave ? 2 : 1));
+    expect(before.filter((c) => OWN.includes(c)).length).toBeGreaterThan(0);
     expect([...dns]).toEqual(brave ? [] : ['before.alibi-probe.example']);
     expect(after).toEqual([]);
   } finally {
     await context.close().catch(() => {});
     servers.close();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test('a page on its way when the VPN drops, and frames and tabs that begin while sites are blocked, reach nobody', async () => {
+  test.setTimeout(60_000);
+  const dir = mkdtempSync(path.join(tmpdir(), 'alibi-net-'));
+  const KINDS = ['page', 'sandbox', 'data', 'blob'];
+  const servers = await listeners(KINDS);
+  // each one begins a call in its first script, over a server that listens
+  const call = (kind) => `((pc) => { pc.createDataChannel('x'); pc.setLocalDescription(); return pc; })(new RTCPeerConnection({ iceCandidatePoolSize: 1, iceServers: [{ urls: 'turn:${LAN}:${servers.ports[kind]}?transport=tcp', username: 'u', credential: 'c' }] }))`;
+  const html = `<!doctype html><title>x</title><body><script>window.pc = ${call('page')};
+    const add = (props) => document.body.append(Object.assign(document.createElement('iframe'), props));
+    const part = (code) => '<script>window.pc = ' + code + '<\\/script>';
+    const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.srcdoc = part(${JSON.stringify(call('sandbox'))}); document.body.append(f);
+    add({ src: 'data:text/html,' + encodeURIComponent(part(${JSON.stringify(call('data'))})) });
+    Object.assign(document.createElement('a'), { target: '_blank', href: URL.createObjectURL(new Blob([part(${JSON.stringify(call('blob'))})], { type: 'text/html' })) }).click();
+  </script>`;
+  let answer = () => {};
+  let wait = Promise.resolve();
+  const site = createServer(async (q, r) => { await wait; r.writeHead(200, { 'content-type': 'text/html' }); r.end(html); });
+  await new Promise((r) => { site.listen(0, '127.0.0.1', r); });
+  const context = await launch(dir, ['--disable-popup-blocking']);
+  try {
+    const [worker] = context.serviceWorkers().length ? context.serviceWorkers() : [await context.waitForEvent('serviceworker')];
+    await enableUserScripts(context, worker.url().split('/')[2]);
+    const handle = (m) => worker.evaluate((x) => globalThis.alibi.handle(x), m);
+    const exit = async (ip, loc) => {
+      await worker.evaluate((e) => {
+        globalThis.realFetch = globalThis.realFetch || globalThis.fetch;
+        globalThis.fetch = async (url, o) => (String(url).startsWith('chrome-extension:') ? globalThis.realFetch(url, o) : new Response(`ip=${e.ip}\nloc=${e.loc}\n`));
+      }, { ip, loc });
+      await handle({ type: 'refreshGeo' });
+    };
+    await expect.poll(async () => (await handle({ type: 'getState' })).status?.mode, { timeout: 15_000 }).toBe('userScripts');
+    await exit('185.94.192.217', 'BG');
+    await handle({ type: 'saveSettings', patch: { deferToBrave: false, home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } } });
+    await exit('185.94.192.217', 'BG');
+    const url = `http://localhost:${site.address().port}/`;
+    const first = await context.newPage();
+    await first.goto(url);
+    await expect.poll(() => [...servers.seen].sort()).toEqual([...KINDS].sort()); // with the VPN they all get through
+    await first.close();
+
+    wait = new Promise((r) => { answer = r; });
+    const slow = await context.newPage();
+    const coming = slow.goto(url);
+    await slow.waitForTimeout(500);
+    await exit('198.51.100.9', 'GR');
+    await expect.poll(async () => (await handle({ type: 'getState' })).status.connection.block).toBe(true);
+    await slow.waitForTimeout(1500);
+    servers.seen.clear();
+    answer();
+    await coming;
+    expect(await slow.evaluate(() => `${!!window.pc} ${document.querySelectorAll('iframe').length}`)).toBe('true 2'); // it did open
+    await slow.waitForTimeout(2500);
+    expect([...servers.seen]).toEqual([]);
+    // and when the VPN is back, the same page can call again
+    await exit('185.94.192.217', 'BG');
+    await expect.poll(async () => (await handle({ type: 'getState' })).status.connection.block).toBe(false);
+    await slow.evaluate((c) => { window.pc2 = (0, eval)(c); }, call('page')); // eslint-disable-line no-eval
+    await expect.poll(() => servers.seen.has('page')).toBe(true);
+  } finally {
+    answer();
+    await context.close().catch(() => {});
+    servers.close();
+    site.closeAllConnections();
+    site.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });

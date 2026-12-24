@@ -100,7 +100,7 @@ test('"Never share": no way of reading gives anything of the computer', async ({
     return { plain, native: [VideoFrame, c.captureStream, c.toBlob, x.getImageData, WebGL2RenderingContext.prototype.readPixels].every((f) => /\[native code\]/.test(Function.prototype.toString.call(f))) };
   });
   expect(r.native).toBe(true);
-  if (!/brave/i.test(process.env.ALIBI_BROWSER || '')) expect(r.plain).toEqual([0, 102, 153, 255]); // Brave's own pattern is on those too
+  expect(r.plain).toEqual([255, 255, 255, 255]); // plain colours too: see bypass.spec.js
   const shot = await page.screenshot({ clip: { x: 150, y: 40, width: 4, height: 4 } });
   expect(shot.equals(await (async () => { await page.evaluate(() => { document.body.innerHTML = '<div style="width:200px;height:60px;background:#069"></div>'; }); return page.screenshot({ clip: { x: 150, y: 40, width: 4, height: 4 } }); })())).toBe(true);
 });
@@ -173,4 +173,63 @@ test('the pattern: what it does, and what it doesn\'t', async ({ alibi, context 
   }
   // The limit THREAT_MODEL.md states. If this ever fails, the text there has to change with it.
   expect(one.getImageData.without).toBe(real.getImageData.without);
+});
+
+test('a saved picture keeps its wide colours and 16 bits, with the pattern in it', async ({ alibi, context }) => {
+  const saved = () => Promise.all(['srgb', 'display-p3'].flatMap((colorSpace) => ['unorm8', 'float16'].flatMap((colorType) => [false, true].map(async (off) => {
+    const c = off ? new OffscreenCanvas(200, 100) : Object.assign(document.createElement('canvas'), { width: 200, height: 100 });
+    const x = c.getContext('2d', { colorSpace, colorType });
+    x.fillStyle = 'color(display-p3 0 1 0)';
+    x.fillRect(0, 0, 200, 100);
+    x.fillStyle = '#069';
+    x.font = '40px Arial';
+    x.fillText('Cwm fjord', 5, 60);
+    const png = new Uint8Array(await (off ? await c.convertToBlob() : await new Promise((r) => { c.toBlob(r); })).arrayBuffer());
+    const text = String.fromCharCode(...png.subarray(0, 400));
+    return { how: [colorSpace, colorType, off, png[24], /iCCP|cICP/.test(text)].join(' '), code: png.reduce((a, b) => (Math.imul(a, 31) + b) | 0, 0) };
+  }))));
+  const read = async (site) => {
+    const page = await context.newPage();
+    await page.goto(site);
+    const r = await page.evaluate(saved);
+    await page.close();
+    return r;
+  };
+  await alibi.set({ enabled: false });
+  const native = await read(at('localhost'));
+  await alibi.set({ enabled: true, deferToBrave: false, modules: { canvas: true } });
+  const [here, there] = [await read(at('localhost')), await read(at('127.0.0.1'))];
+  expect(here.map((p) => p.how)).toEqual(native.map((p) => p.how));
+  for (let i = 0; i < here.length; i++) expect(here[i].code, here[i].how).not.toBe(there[i].code);
+  const refused = await context.newPage();
+  await refused.goto(at('localhost'));
+  expect(await refused.evaluate(() => { try { return OffscreenCanvas.prototype.convertToBlob.call({}).then(() => 'fine', (e) => `rejected: ${e.name}`); } catch (e) { return `thrown: ${e.name}`; } })).toBe('rejected: TypeError');
+});
+
+test('sound a script processor hears has the pattern of its site too', async ({ alibi, context }) => {
+  const hears = async () => {
+    const c = new OfflineAudioContext(1, 8192, 44100);
+    const o = c.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = 1e4;
+    const k = c.createDynamicsCompressor();
+    const p = c.createScriptProcessor(1024, 1, 1);
+    let sum = 0;
+    let n = 0;
+    p.onaudioprocess = (e) => { const d = new Uint32Array(e.inputBuffer.getChannelData(0).slice().buffer); for (const v of d) sum = (Math.imul(sum, 31) + v) | 0; n += e.inputBuffer === e.inputBuffer ? 1 : 0; };
+    o.connect(k).connect(p).connect(c.destination);
+    o.start(0);
+    await c.startRendering();
+    await new Promise((r) => { setTimeout(r, 300); });
+    return [n > 0, sum];
+  };
+  const read = async (site) => {
+    const page = await context.newPage();
+    await page.goto(site);
+    return page.evaluate(hears);
+  };
+  await alibi.set({ deferToBrave: false, modules: { audio: true } });
+  const [here, there] = [await read(at('localhost')), await read(at('127.0.0.1'))];
+  expect([here[0], there[0]]).toEqual([true, true]);
+  expect(here[1]).not.toBe(there[1]);
 });

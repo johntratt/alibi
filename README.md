@@ -76,7 +76,7 @@ Alibi works next to your VPN. It isn't a VPN or a kill switch, and it can't stop
   also matches the language. Geolocation is set near the exit, and WebRTC can't leak your real IP.
   Works with VPN apps and VPN browser extensions, and never touches your proxy or routing.
 - Swaps your GPU only for another model from the same family (another Ryzen iGPU, another RTX 30
-  card…), so WebGL and WebGPU still add up. CPU threads and memory never go above what you
+  card…), so WebGL and WebGPU still add up. A card Alibi has no family for keeps its real name. CPU threads and memory never go above what you
   really have.
 - Gives each site its own canvas fingerprint, with a pattern that survives CreepJS's pixel tests. It stops
   scripts that hash a picture, not one made to look past it. For that there is *Never share*
@@ -391,8 +391,8 @@ Alibi 2.3.1 on Windows:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 142/142 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 173/173 pass |
+| Unit tests (`npm test`) | 174/174 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 231/231 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |
@@ -432,6 +432,8 @@ Some things just aren't reachable from an extension:
 - **A page that looks very early.** A page can look into its own frame before the browser starts any
   extension, and sees your real timezone there. With what it finds there it can also read the real pictures, *Never share* or not.
   That takes a script written for it.
+- **Your browser's language, when you've set another.** The voices installed for reading aloud, the keyboard
+  layout and a few texts of the browser's own show it.
 - **Pictures and sound, from a script made for it.** The pattern Alibi puts into them can be looked past. For pictures
   you can choose *Never share*. [What each is worth](THREAT_MODEL.md#pictures-and-sound-what-the-pattern-is-worth)
 - **Audio** differs on every site, like the canvas. A site with a list of all genuine results could

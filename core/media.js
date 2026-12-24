@@ -1,6 +1,6 @@
 // Media devices — stable per-site ids, OS-coherent labels
 function coverMedia(K) {
-  const { cfg, G, M, keyed, toRealm, hookMethod, hookAccessor, pThen, then } = K;
+  const { cfg, G, M, keyed, toRealm, hookMethod, hookAccessor, then } = K;
   const MD = cfg.media || ObjCreate(null);
   if (M.media && G.MediaDeviceInfo && G.MediaDevices) {
     const MDI = G.MediaDeviceInfo.prototype;
@@ -62,7 +62,7 @@ function coverMedia(K) {
       if (typeof v === 'string') return mapGet(fakeToReal, v) || v;
       if (v && typeof v === 'object') {
         if (G.Array.isArray(v)) return rApply(G.Array.prototype.map, v, [unmapConstraint]);
-        const o = {};
+        const o = ObjCreate(null);
         const ks = ObjKeys(v);
         for (let i = 0; i < ks.length; i++) o[ks[i]] = unmapConstraint(v[ks[i]]);
         return toRealm(o);
@@ -71,13 +71,13 @@ function coverMedia(K) {
     }
     function unmapMedia(c) {
       if (!c || typeof c !== 'object') return c;
-      const out = {};
+      const out = ObjCreate(null);
       const ks = ObjKeys(c);
       for (let i = 0; i < ks.length; i++) {
         const k = ks[i];
         const v = c[k];
         if (v && typeof v === 'object' && (k === 'audio' || k === 'video')) {
-          const tv = {};
+          const tv = ObjCreate(null);
           const tks = ObjKeys(v);
           for (let j = 0; j < tks.length; j++) {
             const tk = tks[j];
@@ -100,10 +100,10 @@ function coverMedia(K) {
     };
     const learnIds = (next) => {
       const go = () => next();
-      return rApply(pThen, rApply(mEnumerate, G.navigator.mediaDevices, []), [(list) => {
+      return then(rApply(mEnumerate, G.navigator.mediaDevices, []), (list) => {
         for (let i = 0; i < list.length; i++) fakeId(rApply(mGetId, list[i], []), rApply(mGetKind, list[i], []));
         return next();
-      }, go]);
+      }, go);
     };
     const deviceIds = (c) => {
       if (!c || typeof c !== 'object') return null;
@@ -134,7 +134,7 @@ function coverMedia(K) {
     }
     const unmapTop = (c) => {
       if (!c || typeof c !== 'object' || c.deviceId === undefined) return c;
-      const out = {};
+      const out = ObjCreate(null);
       const ks = ObjKeys(c);
       for (let i = 0; i < ks.length; i++) out[ks[i]] = ks[i] === 'deviceId' ? unmapConstraint(c.deviceId) : c[ks[i]];
       return toRealm(out);

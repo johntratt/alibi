@@ -11,8 +11,9 @@ function coverClock(K) {
       if (new NDTF().resolvedOptions().timeZone === T) T = null;
     } catch (_) { /* ignore */ }
   }
+  // No prototype on options: a page can put its own on Object.prototype, and the browser would read them.
   const fieldsIn = (zone) => new NDTF('en-US', {
-    timeZone: zone, hourCycle: 'h23', era: 'short',
+    __proto__: null, timeZone: zone, hourCycle: 'h23', era: 'short',
     year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
   });
   let F = null;
@@ -34,6 +35,41 @@ function coverClock(K) {
 
   // Locale override (from VPN country or user setting)
   let L = M.intl && cfg.locale ? cfg.locale : null;
+  // A date names its zone in the browser's language. To change that word, the clock has to be ours.
+  if (L && !T && M.timezone && NDTF) {
+    try {
+      T = new NDTF().resolvedOptions().timeZone || null;
+      F = T && fieldsIn(T);
+    } catch (_) {
+      T = null;
+    }
+  }
+  /**
+   * The language to format with. The browser uses its own not only when none is given, but also for an
+   * empty list and for one with nothing it knows, so those get ours too.
+   */
+  const canonical = G.Intl && G.Intl.getCanonicalLocales;
+  const localeFor = (name) => {
+    const C = G.Intl && G.Intl[name];
+    const supported = C && C.supportedLocalesOf;
+    const known = new Map(); // for one language given as text: the usual, and often in a loop
+    const read = (given) => {
+      const list = rApply(canonical, G.Intl, [given]); // once: an object could answer differently the next time
+      rSetProto(list, null);
+      return list.length && (!supported || rApply(supported, C, [list]).length) ? list : null;
+    };
+    return (given) => {
+      if (!L) return given;
+      if (given === undefined) return L;
+      if (typeof given !== 'string') return read(given) || L;
+      let ok = mapGet(known, given);
+      if (ok === undefined) {
+        ok = !!read(given);
+        if (mapSizeGet(known) < 200) mapSet(known, given, ok);
+      }
+      return ok ? given : L;
+    };
+  };
   if (L) {
     api.can.locale = true;
     arrPush(api.movers, (to) => { if (to.locale) L = to.locale; });
@@ -72,7 +108,7 @@ function coverClock(K) {
     const dUTC = ND.UTC;
     const dParse = ND.parse;
     const dNow = ND.now;
-    const U = {};
+    const U = ObjCreate(null);
     for (const k of each(['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds'])) {
       U['get' + k] = DP['getUTC' + k];
       if (k !== 'Day') U['set' + k] = DP['setUTC' + k];
@@ -82,6 +118,9 @@ function coverClock(K) {
     const getTime = (d) => rApply(dGetTime, d, []);
     const tmp = new ND(0);
     const cache = new Map();
+    // Old clocks were off by seconds. Older browsers leave those out of getTimezoneOffset(): this one, too?
+    const old = new ND(-133333333334 * 60000);
+    const wholeMinutes = rApply(dGetTZO, old, []) % 1 === 0 && rApply(DP.getSeconds, old, []) !== 0;
 
     function offsetAt(t) {
       // minutes, local - UTC (positive east)
@@ -108,9 +147,10 @@ function coverClock(K) {
         }
         if (bc) y = 1 - y;
         rApply(dSetTime, tmp, [0]);
-        rApply(U.setFullYear, tmp, [y, mo - 1, d]);
+        const age = y > 270000 ? 1 : y < -270000 ? -1 : 0;
+        rApply(U.setFullYear, tmp, [y - age * 400, mo - 1, d]);
         rApply(U.setHours, tmp, [h, mi, s, 0]);
-        const wall = getTime(tmp);
+        const wall = getTime(tmp) + age * AGE;
         const tSec = t - (((t % 1000) + 1000) % 1000);
         v = (wall - tSec) / 60000;
       } catch (_) {
@@ -121,22 +161,36 @@ function coverClock(K) {
       return v;
     }
     const toWall = (t) => t + offsetAt(t) * 60000;
+    // At both ends of what a Date can hold, the time on the wall is past the end. The calendar repeats every
+    // 400 years, weekdays too, so it's read there, and the years put back.
+    const END = 8.64e15;
+    const AGE = 146097 * 86400000;
+    const agesOff = (w) => (w > END ? 1 : w < -END ? -1 : 0);
+    const inRange = (t) => (t > END ? END : t < -END ? -END : t);
+    /** Put a time on the wall into `tmp`. The answer has to be added to its year. */
+    const setWall = (w) => {
+      const n = agesOff(w);
+      rApply(dSetTime, tmp, [w - n * AGE]);
+      return n * 400;
+    };
+    // Where clocks change, a time on the wall can come twice (the first one counts) or not at all (it's read with the
+    // offset from before the change).
+    const DAY = 86400000;
     function fromWall(w) {
       if (w !== w) return NaN;
-      const o1 = offsetAt(w);
-      let t = w - o1 * 60000;
-      const o2 = offsetAt(t);
-      if (o2 !== o1) {
-        const t2 = w - o2 * 60000;
-        if (offsetAt(t2) === o2) t = t2;
-      }
-      return t;
+      const before = offsetAt(inRange(w - DAY));
+      const t = w - before * 60000;
+      if (offsetAt(inRange(t)) === before) return t;
+      const after = offsetAt(inRange(w + DAY));
+      const t2 = w - after * 60000;
+      return offsetAt(inRange(t2)) === after ? t2 : t;
     }
     function wallField(self, utcGetter) {
       const t = getTime(self); // validates receiver
       if (t !== t) return NaN;
-      rApply(dSetTime, tmp, [toWall(t)]);
-      return rApply(utcGetter, tmp, []);
+      const years = setWall(toWall(t));
+      const v = rApply(utcGetter, tmp, []);
+      return utcGetter === U.getFullYear ? v + years : v;
     }
 
     // getters
@@ -152,17 +206,34 @@ function coverClock(K) {
       const t = getTime(self);
       if (t !== t) return NaN;
       const r = -offsetAt(t);
-      return r === 0 ? 0 : r;
+      return (!wholeMinutes ? r : r < 0 ? -MathFloor(-r) : MathFloor(r)) || 0;
     });
+
+    const ROOM = 400 * 86400000;
+    const farYear = (y) => (y > 270000 ? 1 : y < -270000 ? -1 : 0);
+    /** The first `most` arguments as numbers, in order, as the browser reads them. */
+    const numbers = (args, most) => {
+      const a = [];
+      for (let i = 0; i < args.length && i < most; i++) arrPush(a, +args[i]);
+      return a;
+    };
 
     // setters
     function makeSetter(us, nanToZero) {
       return (self, args) => {
         const t = getTime(self);
         const w = t !== t ? (nanToZero ? 0 : NaN) : toWall(t);
-        const d = new ND(w);
-        rApply(us, d, args); // performs ToNumber on args like the native setter
-        const nw = getTime(d);
+        // Near the ends of what a Date can hold, all this is done 400 years away, where there is room.
+        let n = w > END - ROOM ? 1 : w < ROOM - END ? -1 : 0;
+        const d = new ND(w - n * AGE);
+        let a = args;
+        if (us === U.setFullYear) { // this one says which year it wants
+          a = numbers(args, 3);
+          n = a.length ? farYear(a[0]) : 0;
+          if (n) a[0] -= n * 400;
+        }
+        rApply(us, d, a); // performs ToNumber on args like the native setter
+        const nw = getTime(d) + n * AGE;
         return rApply(dSetTime, self, [nw !== nw ? NaN : fromWall(nw)]);
       };
     }
@@ -180,26 +251,65 @@ function coverClock(K) {
     const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const p2 = (n) => strPad('' + n, 2, '0');
     let nameFmt = null;
+    let summerFmt = null; // the same in English, to tell summer time
+    const namesIn = (zone, lang) => new NDTF(lang || L || undefined, { __proto__: null, timeZone: zone, timeZoneName: 'long' });
     try {
-      nameFmt = new NDTF(undefined, { timeZone: T, timeZoneName: 'long' });
+      nameFmt = namesIn(T);
+      summerFmt = namesIn(T, 'en-US');
     } catch (_) { /* ignore */ }
     const nameCache = new Map();
-    function tzName(t, off) {
-      const hit = mapGet(nameCache, off);
-      if (hit !== undefined) return hit;
-      let name = '';
+    let named = 0;
+    const nameAt = (fmt, t) => {
       try {
-        const parts = rApply(fFormatToParts, nameFmt, [t]);
-        for (let i = 0; i < parts.length; i++) if (parts[i].type === 'timeZoneName') name = parts[i].value;
+        const parts = rApply(fFormatToParts, fmt, [t]);
+        for (let i = 0; i < parts.length; i++) if (parts[i].type === 'timeZoneName') return parts[i].value;
       } catch (_) { /* ignore */ }
-      mapSet(nameCache, off, name);
+      return '';
+    };
+    /** Outside 1970 to 2037 the browser decides on summer time by a recent year with the same calendar. */
+    const recent = (t) => {
+      if (t >= 0 && t <= 2147483647000) return t;
+      rApply(dSetTime, tmp, [t]);
+      const y = rApply(U.getFullYear, tmp, []);
+      const first = rApply(dUTC, ND, [2000, 0, 1]) + daysTo(y) * 86400000;
+      const weekday = (((first / 86400000 + 4) % 7) + 7) % 7; // counted, not asked: the first year there is began before the first Date
+      const like = ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 1956 : 1967) + (weekday * 12) % 28;
+      return rApply(dUTC, ND, [2008 + (like + 84 - 2008) % 28, 0, 1]) + t - first;
+    };
+    /** Days from 2000-01-01 to the first of January of `y`. */
+    const daysTo = (y) => (y - 2000) * 365 + MathFloor((y - 1997) / 4) - MathFloor((y - 1901) / 100) + MathFloor((y - 1601) / 400);
+    const summerAt = (t) => {
+      const name = nameAt(summerFmt, recent(t));
+      if (reExec(/Daylight|Summer|Irish Standard/, name)) return true;
+      // These have no words for it: a number that is ahead of their usual one is summer time.
+      return reExec(/^GMT\+0[12]/, name) !== null && reExec(/^(?:Africa\/(?:Casablanca|El_Aaiun)|Antarctica\/Troll)$/, T) !== null;
+    };
+    /** As the browser does it: a zone has two names, standard and summer time, and old dates get today's. */
+    function tzName(t, off) {
+      const key = off + ':' + MathFloor(t / 86400000);
+      const hit = mapGet(nameCache, key);
+      if (hit !== undefined) return hit;
+      const summer = summerAt(t);
+      let name = mapGet(nameCache, summer);
+      if (name === undefined) {
+        const now = rApply(dNow, ND, []);
+        const month = 2629800000;
+        for (let i = 0; i < 12 && name === undefined; i++) if (summerAt(now + i * month) === summer) name = nameAt(nameFmt, now + i * month);
+        // No summer time any more: the name it had when the winters before and after were called what the time is now.
+        const rest = name === undefined && nameAt(nameFmt, now);
+        for (let at = now; at > 0 && name === undefined; at -= 2 * month) if (summerAt(at) && nameAt(nameFmt, at - 6 * month) === rest && nameAt(nameFmt, at + 6 * month) === rest) name = nameAt(nameFmt, at);
+        if (name === undefined) name = nameAt(nameFmt, t);
+        mapSet(nameCache, summer, name);
+      }
+      if (++named % 5000) mapSet(nameCache, key, name); else mapClear(nameCache);
       return name;
     }
     // The VPN moved: the clock of an open page follows, as it does when a computer's timezone changes.
     arrPush(api.movers, (to) => {
       if (!to.timezone) return;
       const f = fieldsIn(to.timezone); // throws before anything changed if the zone is unknown here
-      nameFmt = new NDTF(undefined, { timeZone: to.timezone, timeZoneName: 'long' });
+      nameFmt = namesIn(to.timezone);
+      summerFmt = namesIn(to.timezone, 'en-US');
       F = f;
       T = rApply(fResolved, f, []).timeZone || to.timezone;
       mapClear(cache);
@@ -207,8 +317,8 @@ function coverClock(K) {
     });
     function pieces(t) {
       const off = offsetAt(t);
-      rApply(dSetTime, tmp, [t + off * 60000]);
-      const y = rApply(U.getFullYear, tmp, []);
+      const years = setWall(t + off * 60000);
+      const y = rApply(U.getFullYear, tmp, []) + years;
       const ys = (y < 0 ? '-' : '') + strPad('' + MathAbs(y), 4, '0');
       const ao = MathFloor(MathAbs(off));
       const gmt = 'GMT' + (off >= 0 ? '+' : '-') + p2(MathFloor(ao / 60)) + p2(ao % 60);
@@ -236,15 +346,31 @@ function coverClock(K) {
     // parsing local-time strings
     // Does the string name its own zone? A zone word or "Z", or a signed offset: but a sign only
     // means an offset after a time, and a word only counts after a number ("2024-1-15" is a local date, not UTC-15).
-    const ZONE_RE = /\d(?:.*\b)?(?:Z|GMT|UTC|UT|[ECMP][SD]T)(?![a-z])|\d:\d[\d:.]*\s*(?:[AP]M)?\s*[+-]\s*\d/i;
-    const PAREN_RE = /\([^()]*\)/g; // the parser skips comments
-    const reReplace = uncurry(RegExp.prototype[Symbol.replace]);
-    const DATE_ONLY_ISO = /^[+-]?\d{4,6}(?:-\d\d(?:-\d\d)?)?$/;
-    const ISO_LOCAL = /^[+-]?\d{4,6}-\d\d-\d\dT/;
-    function parseLocal(str) {
+    const ZONE_RE = /\d(?:.*\b)?(?:Z|GMT|UTC|UT|[ECMP][SD]T)(?![a-z])|\d:[\d:.]*\s*(?:[AP]M)?\s*[+-]\s*\d/i;
+    /** The parser skips comments: also one inside another, and one that never ends. */
+    const withoutComments = (str) => {
+      let out = '';
+      let from = 0;
+      let deep = 0;
+      for (let i = 0; i < str.length; i++) {
+        const c = strCharCodeAt(str, i);
+        if (c === 40) { // (
+          if (!deep++) out += strSlice(str, from, i) + ' ';
+        } else if (c === 41 && deep && !--deep) from = i + 1; // )
+      }
+      return deep ? out : out + strSlice(str, from);
+    };
+    // Only these mean UTC: other lengths of year, and "-2024", are local time.
+    const DATE_ONLY_ISO = /^(?:\d{4}|[+-]\d{6})(?:-\d\d(?:-\d\d)?)?$/;
+    const ISO_LOCAL = /^(?:\d{4}|[+-]\d{6})(?:-\d\d(?:-\d\d)?)?T/i;
+    const parseLocal = (str) => {
+      const t = readLocal(str);
+      return MathAbs(t) <= END ? t : NaN;
+    };
+    function readLocal(str) {
       const tn = rApply(dParse, ND, [str]);
       if (tn !== tn) return NaN;
-      const s = reReplace(PAREN_RE, str, ' ');
+      const s = withoutComments(str);
       if (reExec(ZONE_RE, s) || reExec(DATE_ONLY_ISO, str)) return tn;
       // Read the wall-clock fields by parsing the same string as UTC. Don't derive them
       // from the native offset: some V8 builds parse historical dates with LMT but report
@@ -289,11 +415,21 @@ function coverClock(K) {
       });
     }
 
+    /** A local time past the last UTC one can still be a time: `new Date(275760, 8, 13, 1)` east of London. */
+    const atTheEnd = (a) => {
+      const n = farYear(a[0]);
+      if (!n) return NaN;
+      a[0] -= n * 400;
+      return rApply(dUTC, ND, a) + n * AGE;
+    };
+
     hookCtor(G, 'Date', {
       construct(t, args, nt) {
         let a = args;
         if (args.length >= 2) {
-          const w = rApply(dUTC, ND, args);
+          const n = numbers(args, 7);
+          let w = rApply(dUTC, ND, n);
+          if (w !== w) w = atTheEnd(n);
           a = [w !== w ? NaN : fromWall(w)];
         } else if (args.length === 1) {
           const v = args[0] !== null && (typeof args[0] === 'object' || typeof args[0] === 'function')
@@ -323,21 +459,21 @@ function coverClock(K) {
   // Date.prototype.toLocale* and Intl constructors (timezone and/or locale defaults)
   if (T || L) {
     const DP = G.Date.prototype;
+    const dateLocale = localeFor('DateTimeFormat');
     for (const k of each(['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'])) {
       hookMethod(DP, k, (self, args, orig) => {
-        const loc = args[0] === undefined && L ? L : args[0];
-        return rApply(orig, self, [loc, withTz(args[1])]);
+        return rApply(orig, self, [dateLocale(args[0]), withTz(args[1])]);
       });
     }
     const I = G.Intl;
-    const names = ['DateTimeFormat', 'NumberFormat', 'Collator', 'PluralRules', 'RelativeTimeFormat', 'ListFormat', 'Segmenter', 'DurationFormat', 'DisplayNames'];
+    const names = ['DateTimeFormat', 'NumberFormat', 'Collator', 'PluralRules', 'RelativeTimeFormat', 'ListFormat', 'Segmenter', 'DurationFormat', 'DisplayNames', 'v8BreakIterator'];
     for (let i = 0; i < names.length; i++) {
       const name = names[i];
       const useTz = !!T && name === 'DateTimeFormat';
       if (typeof I[name] !== 'function' || (!L && !useTz)) continue;
+      const locale = localeFor(name);
       const mapArgs = (args) => {
-        const a = [args[0], args[1]];
-        if (L && a[0] === undefined) a[0] = L;
+        const a = [locale(args[0]), args[1]];
         if (useTz) a[1] = withTz(a[1]);
         return a;
       };
@@ -354,19 +490,27 @@ function coverClock(K) {
         const P = TP[k] && TP[k].prototype;
         const zoneArg = k === 'Instant' && !!T;
         if (!P || typeof P.toLocaleString !== 'function' || (!L && !zoneArg)) continue;
+        const locale = k === 'Duration' ? localeFor('DurationFormat') : dateLocale;
         hookMethod(P, 'toLocaleString', (self, args, orig) =>
-          rApply(orig, self, [args[0] === undefined && L ? L : args[0], zoneArg ? withTz(args[1]) : args[1]]));
+          rApply(orig, self, [locale(args[0]), zoneArg ? withTz(args[1]) : args[1]]));
       }
     }
     if (L) {
+      const numberLocale = localeFor('NumberFormat');
+      const collatorLocale = localeFor('Collator');
+      const anyLocale = localeFor('');
       hookMethod(G.Number.prototype, 'toLocaleString', (self, args, orig) =>
-        rApply(orig, self, [args[0] === undefined ? L : args[0], args[1]]));
+        rApply(orig, self, [numberLocale(args[0]), args[1]]));
       if (G.BigInt) {
         hookMethod(G.BigInt.prototype, 'toLocaleString', (self, args, orig) =>
-          rApply(orig, self, [args[0] === undefined ? L : args[0], args[1]]));
+          rApply(orig, self, [numberLocale(args[0]), args[1]]));
       }
       hookMethod(G.String.prototype, 'localeCompare', (self, args, orig) =>
-        rApply(orig, self, [args[0], args[1] === undefined ? L : args[1], args[2]]));
+        rApply(orig, self, [args[0], collatorLocale(args[1]), args[2]]));
+      // in Turkish and a few others some letters change differently
+      for (const k of each(['toLocaleUpperCase', 'toLocaleLowerCase'])) {
+        hookMethod(G.String.prototype, k, (self, args, orig) => rApply(orig, self, [anyLocale(args[0])]));
+      }
     }
   }
 }

@@ -1,7 +1,7 @@
 // Alibi must not say "Protected" where it isn't: workers it couldn't cover, pages that were faster,
 // an extension that was restarted or updated.
 import http from 'node:http';
-import { test, expect, ORIGIN } from './fixtures.js';
+import { test, expect, ORIGIN, seesVpn } from './fixtures.js';
 
 const PAGE = `${ORIGIN}/test/e2e/page.html`;
 const protection = (worker, url) => worker.evaluate(async (u) => {
@@ -63,6 +63,7 @@ test('a site that forbids Alibi\'s workers: they run, and Alibi says "Partly pro
 });
 
 test('VPN drop: a page without Alibi can\'t be told to stop its calls, so it is taken away', async ({ alibi, context }) => {
+  await seesVpn(alibi.worker);
   await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' }, excludedSites: ['localhost'] });
   const geo = (ip, countryCode) => alibi.worker.evaluate(async (g) => {
     globalThis.realFetch = globalThis.realFetch || globalThis.fetch;
@@ -90,6 +91,7 @@ test('VPN drop: a page without Alibi can\'t be told to stop its calls, so it is 
 });
 
 test('an exit check that answers late can\'t undo a newer one', async ({ alibi }) => {
+  await seesVpn(alibi.worker);
   await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } });
   const block = async () => (await alibi.state()).status.connection.block;
   // the older check still saw the VPN, slowly; the newer one sees home: the VPN dropped in between
@@ -203,7 +205,8 @@ test('popup: the site check doesn\'t say "Everything matches" next to a warning'
   const page = await context.newPage();
   await page.goto(PAGE);
   const popup = await popupFor(context, alibi.worker, extensionId, PAGE);
-  await expect(popup.locator('#hero-title')).toHaveText('Disguised'); // before that the popup may not know its tab yet
+  // Before that the popup may not know its tab yet. With Brave's own blocking on as well, that is what it says as soon as it has looked.
+  await expect(popup.locator('#hero-title')).toHaveText(await page.evaluate(() => 'brave' in navigator) ? /^(Disguised|Brave in the way)$/ : 'Disguised');
   await popup.evaluate(() => document.querySelector('#audit-run').click());
   await expect(popup.locator('#audit-list li.warn')).not.toHaveCount(0, { timeout: 15_000 });
   await expect(popup.locator('#audit-list li.bad')).toHaveCount(0);
@@ -222,6 +225,7 @@ test('icon: shows that something failed, and above all that blocking failed', as
   expect(await icon()).toBe('err');
   // the VPN dropped and the blocking rule can't go in: "DROP" would look as if it had worked
   await alibi.worker.evaluate(() => { chrome.declarativeNetRequest.updateDynamicRules = globalThis.real; });
+  await seesVpn(alibi.worker);
   await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } });
   await alibi.worker.evaluate(async () => { // the VPN first, or the block is in already
     globalThis.realFetch = globalThis.realFetch || globalThis.fetch;

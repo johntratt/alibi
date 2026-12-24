@@ -136,7 +136,7 @@ export function bundle(root = ROOT) {
 /** The parts of the page core, in order: each may use what the ones before it declare when they start. */
 export const CORE_OUT = 'inject.js';
 export const CORE = ['builtins', 'hash', 'stack', 'tostring', 'navigator', 'pixels', 'canvas', 'webgl', 'blank', 'audio', 'rects', 'screen', 'clock', 'geolocation', 'webrtc', 'media',
-  'fonts', 'frames', 'workers', 'worklets', 'detector', 'core', 'api', 'boot'].map((f) => `core/${f}.js`);
+  'fonts', 'frames', 'workers', 'requests', 'worklets', 'detector', 'core', 'api', 'boot'].map((f) => `core/${f}.js`);
 
 /**
  * inject.js. It has to be one function: the core puts its own source in front of every worker of the

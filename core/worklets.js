@@ -1,7 +1,7 @@
 // Worklets (sound, mostly): scripts with a world of their own, next to the page. There is no device to
 // read there, but the clock and the language are the computer's.
 function coverWorklets(K) {
-  const { cfg, G, M, api, hookMethod, pThen } = K;
+  const { cfg, G, M, api, hookMethod, then } = K;
   const WP = G.Worklet && G.Worklet.prototype;
   if (!WP || !(M.timezone && cfg.timezone) && !(M.intl && cfg.locale)) return;
   const BlobC = G.Blob;
@@ -28,18 +28,18 @@ function coverWorklets(K) {
         return ok;
       };
       // The first script of a worklet runs before all others.
-      ready = rApply(pThen, rApply(orig, self, [url]), [() => done(true), () => done(false)]);
+      ready = then(rApply(orig, self, [url]), () => done(true), () => done(false));
       wmSet(known, self, ready);
     }
     const url = '' + args[0];
-    return rApply(pThen, ready, [(covered) => {
+    return then(ready, (covered) => {
       const p = rApply(orig, self, args.length > 1 ? [url, args[1]] : [url]);
       if (covered) return p;
-      return rApply(pThen, p, [(r) => { // the page's policy forbids ours, not its own: the real clock, and the popup says so
+      return then(p, (r) => { // the page's policy forbids ours, not its own: the real clock, and the popup says so
         api.plain++;
         api.diag.worker = 'the browser refused to load Alibi into a worklet';
         return r;
-      }]);
-    }]);
+      });
+    });
   });
 }

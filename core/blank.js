@@ -1,21 +1,28 @@
 // With cfg.blank, every other way a picture gets from the computer to the page: WebGL, WebGPU, video
 // frames and streams of a canvas. What is drawn stays visible; only what a page can read is white.
 function blankPictures(K) {
-  const { cfg, G, hookMethod, hookCtor, then, blankOf } = K;
+  const { cfg, G, reader, hookMethod, hookCtor, blankOf, emptyOf, packed } = K;
   if (!cfg.blank || !blankOf) return;
 
   const white = (view) => (strSlice(viewKind(view), 0, 5) === 'Float' ? 1 : -1); // -1: all bits, in every size of number
   for (const name of each(['WebGLRenderingContext', 'WebGL2RenderingContext'])) {
     const P = G[name] && G[name].prototype;
     if (!P) continue;
+    const placeOf = packed(P, P.getParameter);
     hookMethod(P, 'readPixels', (self, args, orig) => {
+      for (let i = 0; i < 6 && i < args.length; i++) args[i] = i < 4 ? args[i] | 0 : args[i] >>> 0;
+      const out = args[6];
+      const seen = isView(out) && !!viewKind(out);
+      const box = seen ? placeOf(self, args, out) : null;
       // Zero pixels: the browser checks everything as always, and writes nothing. Reading them and wiping
       // them afterwards isn't enough: a worker can look into shared memory in between. In a buffer of the
       // graphics card nothing changes either, so the page finds there what it put there.
       if (args.length > 3) args[2] = args[3] = 0;
       const r = rApply(orig, self, args);
-      const out = args[6];
-      if (isView(out) && viewKind(out)) viewFill(out, white(out));
+      if (box) {
+        const n = viewLen(out);
+        for (let i = 0, at = box.from; i < box.rows && at < n; i++, at += box.stride) viewFill(out, white(out), at, at + box.length);
+      }
       return r;
     });
   }
@@ -49,8 +56,23 @@ function blankPictures(K) {
 
   // WebGPU can copy any picture into memory a page reads, and compute there. A browser on a computer
   // without a usable graphics card says there is none, so pages expect that answer.
-  if (G.GPU) hookMethod(G.GPU.prototype, 'requestAdapter', (self, args, orig) => then(rApply(orig, self, args), () => null));
+  // The browser isn't even asked: it looks for a `then` in what it found before anybody gets that, and a page
+  // can put one on Object.prototype.
+  const isGpu = reader('GPU', 'wgslLanguageFeatures');
+  if (isGpu) {
+    const PromiseC = G.Promise;
+    const answer = PromiseC.resolve;
+    hookMethod(G.GPU.prototype, 'requestAdapter', (self, args, orig) => {
+      try {
+        isGpu(self);
+      } catch (_) {
+        return rApply(orig, self, args); // the browser's own error
+      }
+      return rApply(answer, PromiseC, [null]);
+    });
+  }
 
+  const docCreate = G.Document && G.Document.prototype.createElement;
   const size = (Type, w, h) => {
     const P = G[Type] && G[Type].prototype;
     const gw = P && rGOPD(P, w);
@@ -65,7 +87,8 @@ function blankPictures(K) {
     for (let i = 0; i < kinds.length; i++) {
       let wh = null;
       try { wh = kinds[i] && kinds[i](src); } catch (_) { /* not one of these */ }
-      if (wh) return wh[0] && wh[1] ? blankOf(src, wh[0], wh[1], false) : src;
+      if (wh && wh[0] && wh[1]) return blankOf(src, wh[0], wh[1], false);
+      if (wh) return i === 2 ? src : i === 3 ? rApply(docCreate, G.document, ['img']) : emptyOf(false); // 2: closed for good
     }
     if (isSvg) {
       let svg = false;
@@ -84,7 +107,7 @@ function blankPictures(K) {
   if (HCE) {
     hookMethod(HCE, 'captureStream', (self, args, orig) => {
       const wh = kinds[0](self); // throws what the browser throws for anything that isn't a canvas
-      return rApply(orig, wh[0] && wh[1] ? blankOf(self, wh[0], wh[1], true) : self, args);
+      return rApply(orig, wh[0] && wh[1] ? blankOf(self, wh[0], wh[1], true) : emptyOf(true), args);
     });
   }
 }

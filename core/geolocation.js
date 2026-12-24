@@ -47,9 +47,10 @@ function coverGeolocation(K) {
           });
         }
       }
-    } else if (geo.mode === 'vpn') {
-      api.can.spot = false; // no place known when the page started
-    } else if (geo.mode === 'block') {
+    } else {
+      // Blocked, or no place known yet when the page started. The real one is no answer to either.
+      const later = geo.mode === 'vpn';
+      if (later) api.can.spot = false;
       const GP = G.Geolocation.prototype;
       const clearWatch = GP.clearWatch;
       /** Also one of another frame: the functions of this one work on it. */
@@ -62,7 +63,7 @@ function coverGeolocation(K) {
         }
       };
       const st = G.setTimeout;
-      const denied = () => toRealm({ code: 1, message: 'User denied Geolocation', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
+      const denied = () => toRealm({ __proto__: null, code: later ? 2 : 1, message: later ? '' : 'User denied Geolocation', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
       let ids = 0;
       hookMethod(GP, 'getCurrentPosition', (self, args, orig) => {
         if (!isGeo(self)) return rApply(orig, self, args);
@@ -76,6 +77,23 @@ function coverGeolocation(K) {
         if (typeof err === 'function') rApply(st, G, [() => err(denied()), 0]);
         return ++ids;
       });
+      // <geolocation>, an element that gets the location itself. And should a page find one more way to a
+      // location, there is nothing in it.
+      hookAccessor(G.HTMLGeolocationElement && G.HTMLGeolocationElement.prototype, 'position', (self, og) => {
+        rApply(og, self, []);
+        return null;
+      });
+      const GC = G.GeolocationCoordinates && G.GeolocationCoordinates.prototype;
+      const COORDS = ['latitude', 'longitude', 'accuracy', 'altitude', 'altitudeAccuracy', 'heading', 'speed'];
+      for (const k of each(COORDS)) spoofGetter(GC, k, null);
+      for (const P of each([GC, G.GeolocationPosition && G.GeolocationPosition.prototype])) {
+        hookMethod(P, 'toJSON', (self, args, orig) => {
+          const r = rApply(orig, self, args);
+          const c = P === GC ? r : r.coords;
+          for (let i = 0; i < COORDS.length; i++) c[COORDS[i]] = null;
+          return r;
+        });
+      }
     }
   }
 }

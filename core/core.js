@@ -102,6 +102,8 @@ function alibiCore(cfg, G, ctx) {
       let base = orig;
       w = {
         [key](...args) {
+          // an argument that isn't there is undefined, whatever a page put on Array.prototype
+          rSetProto(args, null);
           try {
             return run(this, args, base);
           } catch (e) {
@@ -196,6 +198,7 @@ function alibiCore(cfg, G, ctx) {
         // own properties: a page can put an `apply` on Object.prototype, which would get the original
         if (x && rGOPD(x, 'construct')) {
           handler.construct = function (t, args, nt) {
+            rSetProto(args, null);
             try {
               return x.construct(t, args, nt);
             } catch (e) {
@@ -205,6 +208,7 @@ function alibiCore(cfg, G, ctx) {
         }
         if (x && rGOPD(x, 'apply')) {
           handler.apply = function (t, self, args) {
+            rSetProto(args, null);
             try {
               return x.apply(t, self, args);
             } catch (e) {
@@ -228,7 +232,14 @@ function alibiCore(cfg, G, ctx) {
 
   // Captured realm builtins used inside hooks at call time.
   const pThen = G.Promise.prototype.then;
-  const then = (p, f) => rApply(pThen, p, [f]);
+  /**
+   * Goes on with what the browser promised. then() asks the promise for its `constructor`, and a page can
+   * answer that on Promise.prototype: it would hold the promise before us, with everything still in it.
+   */
+  const then = (p, done, failed) => {
+    rDefine(p, 'constructor', { value: undefined, configurable: true });
+    return rApply(pThen, p, [done, failed]);
+  };
   /** Reads `key` of an object of class `name` with the browser's own getter, which a page can't replace. */
   const reader = (name, key) => {
     const d = G[name] && rGOPD(G[name].prototype, key);
@@ -238,7 +249,7 @@ function alibiCore(cfg, G, ctx) {
   const NAVP = (G.Navigator || G.WorkerNavigator || ObjCreate(null)).prototype;
 
   // What the parts get. No prototype: a getter a page put on Object.prototype must not see it.
-  const K = { __proto__: null, FP, api, reader, hookMethod, cfg, G, M, toRealm, realmFreeze, hookAccessor, spoofGetter, then, keyed, ctx, hookCtor, isWorker, change, pThen, log, ErrorC, site, NAVP };
+  const K = { __proto__: null, FP, api, reader, hookMethod, cfg, G, M, toRealm, realmFreeze, hookAccessor, spoofGetter, then, keyed, ctx, hookCtor, isWorker, change, log, ErrorC, site, NAVP };
   // The order counts: the function texts first, and the counter last, so that it sees what the page got.
   coverToString(K);
   coverNavigator(K);
@@ -256,6 +267,7 @@ function alibiCore(cfg, G, ctx) {
   coverFonts(K);
   coverFrames(K);
   coverWorkers(K);
+  if (!isWorker) coverRequests(K);
   coverWorklets(K);
   countReads(K);
   return api;

@@ -1,6 +1,7 @@
 // WebRTC — VPN-aware candidate / SDP / stats filtering
 function coverWebrtc(K) {
-  const { cfg, G, api, M, reader, change, hookMethod, hookAccessor, hookCtor, then } = K;
+  const { cfg, G, api, ErrorC, M, reader, change, hookMethod, hookAccessor, hookCtor, then } = K;
+  const PromiseC = G.Promise;
   const W = cfg.webrtc || ObjCreate(null);
   if (M.webrtc && W.mode && W.mode !== 'off' && G.RTCPeerConnection) {
     const PC = G.RTCPeerConnection;
@@ -88,7 +89,7 @@ function coverWebrtc(K) {
       construct(t, args, nt) {
         let a = args;
         if (relayOnly) {
-          a = [viaRelay(args[0] && typeof args[0] === 'object' ? args[0] : {}), args[1]];
+          a = [viaRelay(args[0] && typeof args[0] === 'object' ? args[0] : ObjCreate(null)), args[1]];
         }
         const pc = rConstruct(t, a, nt);
         // First-registered listener: stops blocked candidates before page listeners
@@ -102,6 +103,7 @@ function coverWebrtc(K) {
     for (const k of each(['localDescription', 'currentLocalDescription', 'pendingLocalDescription'])) {
       hookAccessor(PCP, k, (self, og) => cleanDesc(rApply(og, self, [])));
     }
+    const DE = G.DOMException;
     for (const k of each(['createOffer', 'createAnswer'])) {
       hookMethod(PCP, k, (self, args, orig) => {
         const cb = args[0];
@@ -109,7 +111,14 @@ function coverWebrtc(K) {
           args[0] = function (d) { rApply(cb, this, [cleanDesc(d)]); };
           return rApply(orig, self, args);
         }
-        return then(rApply(orig, self, args), cleanDesc);
+        // Asked in the old form: the browser gives the answer to us alone. A promise of its own would first
+        // look for a `then` in the answer, and a page can put one on Object.prototype.
+        const options = args[0];
+        return new PromiseC((resolve, reject) => {
+          // asked this way, the browser leaves the beginning of its message out
+          const no = (e) => reject(e && e.name === 'InvalidStateError' ? scrub(new DE(`Failed to execute '${k}' on 'RTCPeerConnection': ${e.message}`, e.name), ErrorC) : e);
+          then(rApply(orig, self, [(d) => resolve(cleanDesc(d)), no, options]), undefined, no);
+        });
       });
     }
     // Statistics: the browser hands out a new copy of an entry on every read, so each way of

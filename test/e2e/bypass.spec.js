@@ -1,6 +1,7 @@
 // Ways past Alibi for a page that knows its code, found in the review of 2.3.0. Nearly all are one of
 // three things: a value read twice that differs the second time, a property of the browser that a page
 // can replace, or a method of one frame used on the objects of another.
+import { createServer } from 'node:http';
 import { test, expect, ORIGIN } from './fixtures.js';
 
 const TZ = 'Asia/Tokyo';
@@ -208,7 +209,22 @@ test('Never share: no way to read what was drawn', async ({ alibi, context }) =>
     expect.soft(a === b && !(await page.evaluate(() => window.asked)), name).toBe(true);
     await page.close();
   }
-  // plain fills still read back exactly; Brave puts its own pattern into them, one step at most
+  // Nothing at all, also plain colours: a page can draw with the methods of a window whose Alibi doesn't
+  // know this page (a popup it cut off from itself), and then nobody here knows that something was drawn.
+  const cut = await open(context);
+  expect(await cut.evaluate(() => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = '#123456'; x.fillRect(0, 0, 9, 9); return [...x.getImageData(3, 3, 1, 1).data]; })).toEqual([255, 255, 255, 255]);
+  const [pop] = await Promise.all([cut.waitForEvent('popup'), cut.evaluate(() => { window.pop = window.open('page.html?1'); })]);
+  await pop.waitForLoadState();
+  await cut.evaluate(() => { window.pop.opener = null; window.pop.location = 'page.html?2'; });
+  await pop.waitForURL('**/page.html?2');
+  await pop.waitForLoadState();
+  expect(await cut.evaluate(() => {
+    const url = (text) => { const c = document.createElement('canvas'); const x = c.getContext('2d'); x.font = '20px serif'; window.pop.CanvasRenderingContext2D.prototype.fillText.call(x, text, 5, 25); return [c.toDataURL(), x.getImageData(0, 0, 60, 40).data.every((v) => v === 255)]; };
+    const [a, b] = [url('Ag'), url('Mm')];
+    return [window.pop.opener, a[0] === b[0], a[1], b[1]];
+  })).toEqual([null, true, true, true]);
+  // the default leaves plain fills exact; Brave puts its own pattern into them, one step at most
+  await alibi.set({ canvasMode: 'pattern' });
   const page = await open(context);
   expect(await page.evaluate(() => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = '#123456'; x.fillRect(0, 0, 9, 9); return Math.max(...[0x12, 0x34, 0x56, 255].map((v, i) => Math.abs(v - x.getImageData(3, 3, 1, 1).data[i]))) - (navigator.brave ? 1 : 0); })).toBeLessThanOrEqual(0);
 });
@@ -275,4 +291,555 @@ test('calls: no local address through the old way of asking, or with replaced ge
   const without = await count('off');
   test.skip(!without, 'this computer shows no address even without the filter');
   expect(await count('filter')).toBe(0);
+});
+
+// ---- found in the review of 2.3.1 ----
+
+test('Object.prototype and Array.prototype have no say in what Alibi does', async ({ alibi, context }) => {
+  await setup(alibi);
+  const zoneOf = `(w) => [w.Intl.DateTimeFormat().resolvedOptions().timeZone, new w.Date(0).getHours()].join()`;
+  const tricks = {
+    // an option for the clock of a new frame
+    ...Object.fromEntries(['calendar', 'localeMatcher', 'numberingSystem', 'weekday', 'dateStyle', 'fractionalSecondDigits'].map((k) => [`option ${k}`,
+      `(zone) => { Object.prototype.${k} = '!'; const f = document.createElement('iframe'); document.body.append(f); delete Object.prototype.${k}; return zone(f.contentWindow); }`])),
+    // an argument that isn't there
+    'Temporal.Now': `() => { if (!window.Temporal) return 'Asia/Tokyo,9'; let n = 0; Object.defineProperty(Array.prototype, 0, { configurable: true, get: () => (n++ ? undefined : 'UTC'), set() {} });
+      const z = Temporal.Now.zonedDateTimeISO().timeZoneId; delete Array.prototype[0]; return z + ',9'; }`,
+    'the second argument': `() => { let n = 0; Object.defineProperty(Array.prototype, 1, { configurable: true, get: () => (n++ ? undefined : { timeZone: 'UTC' }), set() {} });
+      const s = new Date(0).toLocaleTimeString('en-GB'); delete Array.prototype[1]; return s === '09:00:00' ? 'Asia/Tokyo,9' : 'other'; }`,
+  };
+  for (const [name, trick] of Object.entries(tricks)) {
+    const page = await open(context);
+    expect.soft(await page.evaluate(`(${trick})(${zoneOf})`), name).toBe('Asia/Tokyo,9');
+    await page.close();
+  }
+});
+
+test('dates in odd forms are read in the VPN\'s zone, in pages and workers', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context);
+  const read = () => ['12345', '-2024-01-01', '2024-01-01 12:00 (GMT', '2024-01-01 12:00 ((x) GMT)', '2024-01-01 12:00'].map((s) => { const d = new Date(s); return [d.getHours(), d.getMinutes()].join(); });
+  const want = ['0,0', '0,0', '12,0', '12,0', '12,0'];
+  expect(await page.evaluate(read)).toEqual(want);
+  expect(await page.evaluate((src) => new Promise((r) => { new Worker(URL.createObjectURL(new Blob([`postMessage((${src})())`]))).onmessage = (e) => r(e.data); }), String(read))).toEqual(want);
+  expect(await page.evaluate(() => { const own = RegExp.prototype.exec; RegExp.prototype.exec = () => null; const h = new Date('2024-01-01 12:00 (GMT)').getHours(); RegExp.prototype.exec = own; return h; })).toBe(12);
+});
+
+test('no promise of the browser reaches the page before Alibi has cleaned the answer', async ({ alibi, context }) => {
+  await setup(alibi, { canvasMode: 'blank', webrtc: { policy: 'leave', jsMode: 'filter' } });
+  await context.grantPermissions(['microphone'], { origin: ORIGIN });
+  const page = await open(context);
+  const got = await page.evaluate(async () => {
+    const own = Object.getOwnPropertyDescriptor(Promise.prototype, 'constructor');
+    /** What a page gets hold of through the two places where then() and resolve() ask the page. */
+    const spy = async (ask) => {
+      const seen = [];
+      const raw = [];
+      Object.defineProperty(Promise.prototype, 'constructor', { configurable: true, get() { raw.push(this); return Promise; } });
+      const p = ask();
+      Object.defineProperty(Promise.prototype, 'constructor', own);
+      Object.defineProperty(Object.prototype, 'then', { configurable: true, get() { seen.push(this); return undefined; } });
+      const given = await p;
+      delete Object.prototype.then;
+      for (const r of raw) if (r !== p) seen.push(await r);
+      return { given, seen };
+    };
+    const out = {};
+    const gpu = navigator.gpu ? await spy(() => navigator.gpu.requestAdapter()) : { given: null, seen: [] };
+    out.gpu = [gpu.given, gpu.seen.filter((x) => String(x) === '[object GPUAdapter]').length];
+    const pc = new RTCPeerConnection();
+    pc.createDataChannel('x');
+    await pc.setLocalDescription();
+    await new Promise((r) => { setTimeout(r, 1000); });
+    const open = (d) => (/ (?!0\.0\.0\.0|[\w-]+\.local)[\w.:]+ \d+ typ host/.test((d && d.sdp) || '') ? 1 : 0);
+    const offer = await spy(() => pc.createOffer());
+    out.offer = [offer.given.type, open(offer.given), offer.seen.filter(open).length];
+    const ac = new OfflineAudioContext(1, 1000, 44100);
+    const o = ac.createOscillator();
+    o.connect(ac.destination);
+    o.start();
+    const sound = await spy(() => ac.startRendering());
+    out.sound = [String(sound.given), sound.seen.filter((x) => String(x) === '[object Promise]').length];
+    return out;
+  });
+  expect(got).toEqual({ gpu: [null, 0], offer: ['offer', 0, 0], sound: ['[object AudioBuffer]', 0] });
+  // and the calls still work the way they do without Alibi
+  expect(await page.evaluate(async () => {
+    const [a, b] = [new RTCPeerConnection(), new RTCPeerConnection()];
+    a.createDataChannel('x');
+    const name = (p) => p.then(() => 'fine', (e) => e.name);
+    const offer = await a.createOffer();
+    await a.setLocalDescription(offer);
+    await b.setRemoteDescription(offer);
+    const answer = await b.createAnswer();
+    await b.setLocalDescription(answer);
+    await a.setRemoteDescription(answer);
+    const ufrag = (d) => /a=ice-ufrag:(\S+)/.exec(d.sdp)[1];
+    const again = await a.createOffer({ iceRestart: true });
+    const video = await new RTCPeerConnection().createOffer({ offerToReceiveVideo: true });
+    a.close();
+    return [answer.type, ufrag(again) !== ufrag(offer), /m=video/.test(video.sdp), await name(a.createOffer()), await name(new RTCPeerConnection().createAnswer()), await name(RTCPeerConnection.prototype.createOffer.call({})), await name(GPU.prototype.requestAdapter.call({}))];
+  })).toEqual(['answer', true, true, 'InvalidStateError', 'InvalidStateError', 'TypeError', 'TypeError']);
+});
+
+test('the location: none from <geolocation> when blocked, and none while the VPN\'s isn\'t known', async ({ alibi, context }) => {
+  await context.grantPermissions(['geolocation'], { origin: ORIGIN });
+  await context.setGeolocation({ latitude: 10.123456, longitude: 20.654321 });
+  const ask = () => new Promise((r) => { navigator.geolocation.getCurrentPosition((p) => r(p.coords.latitude), (e) => r(`error ${e.code}`)); });
+  const element = async () => {
+    if (!window.HTMLGeolocationElement) return null;
+    const g = document.createElement('geolocation');
+    g.setAttribute('autolocate', '');
+    document.body.append(g);
+    await new Promise((r) => { g.addEventListener('location', r); setTimeout(r, 2000); });
+    return g.position && JSON.stringify([g.position, g.position.coords.latitude]);
+  };
+  await setup(alibi, { vpn: { geolocation: 'block' } });
+  let page = await open(context);
+  expect([await page.evaluate(ask), await page.evaluate(element)]).toEqual(['error 1', null]);
+  await alibi.worker.evaluate(() => { globalThis.fetch = ((real) => async (u, o) => { if (String(u).startsWith('chrome-extension:')) return real(u, o); throw new TypeError('offline'); })(globalThis.fetch); });
+  await alibi.set({ vpn: { type: 'system', geolocation: 'vpn' }, connection: { onDrop: 'browse' } });
+  page = await open(context);
+  expect([await page.evaluate(ask), await page.evaluate(element)]).toEqual(['error 2', null]);
+});
+
+test('the browser\'s own language stays hidden: empty and unknown ones, capital letters, names of zones', async ({ alibi, context }) => {
+  await setup(alibi, { persona: { languages: 'ja-JP,ja' } });
+  const page = await open(context);
+  const got = await page.evaluate(() => {
+    const out = {};
+    for (const [name, given] of [['none', []], ['empty', [[]]], ['unknown', ['xx']], ['unknown list', [['xx', 'yy']]]]) {
+      for (const k of ['DateTimeFormat', 'NumberFormat', 'Collator', 'PluralRules', 'RelativeTimeFormat', 'ListFormat', 'Segmenter']) out[`${k} ${name}`] = new Intl[k](...given).resolvedOptions().locale.slice(0, 2);
+      out[`date ${name}`] = new Date(0).toLocaleDateString(...given) === new Date(0).toLocaleDateString('ja-JP') ? 'ja' : 'other';
+    }
+    if (Intl.v8BreakIterator) out.v8BreakIterator = new Intl.v8BreakIterator().resolvedOptions().locale.slice(0, 2);
+    out.zone = /\(日本標準時\)/.test(String(new Date(0))) ? 'ja' : String(new Date(0));
+    return out;
+  });
+  for (const [k, v] of Object.entries(got)) expect.soft(v, k).toBe('ja');
+  expect(await page.evaluate(() => {
+    const name = (f) => { try { return f(); } catch (e) { return e.name; } };
+    let n = 0;
+    return [new Intl.NumberFormat(['xx', 'de']).resolvedOptions().locale, new Intl.NumberFormat(new Intl.Locale('fr')).resolvedOptions().locale, name(() => new Intl.NumberFormat(null)), name(() => new Intl.NumberFormat('!')), name(() => (1).toLocaleString([1])),
+      new Intl.NumberFormat({ length: 1, get 0() { return n++ ? 'xx' : 'de'; } }).resolvedOptions().locale, 'i'.toLocaleUpperCase('tr'), 'i'.toLocaleUpperCase([]), (1234.5).toLocaleString('de')];
+  })).toEqual(['de', 'fr', 'TypeError', 'RangeError', 'TypeError', 'de', '\u0130', 'I', '1.234,5']);
+});
+
+test('workers: addresses are relative to their own script, and loading stops with the VPN', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context);
+  const got = await page.evaluate(() => new Promise((r) => {
+    // its script has an address of its own, and what it asks for is relative to that
+    const w = new Worker('address-worker.js');
+    w.onmessage = (e) => { if (Array.isArray(e.data)) r(e.data); };
+  }));
+  expect(got).toEqual(['/test/e2e/page.html', 200, 200, '/test/e2e/x', 'ws://localhost:8765/test/e2e/x', '/test/e2e/x', 200, 200, 'about:client', 'AbortError', 'TypeError', 'TypeError']);
+});
+
+test('WebGL: only what was read changes, wherever the page wants it', async ({ alibi, context }) => {
+  for (const canvasMode of ['pattern', 'blank']) {
+    await setup(alibi, { canvasMode });
+    const page = await open(context);
+    const got = await page.evaluate(() => {
+      const g = document.createElement('canvas').getContext('webgl2');
+      if (!g) return null;
+      g.clearColor(0.2, 0.4, 0.6, 1);
+      g.clear(g.COLOR_BUFFER_BIT);
+      g.pixelStorei(g.PACK_ROW_LENGTH, 20);
+      g.pixelStorei(g.PACK_SKIP_ROWS, 2);
+      g.pixelStorei(g.PACK_SKIP_PIXELS, 3);
+      const px = new Uint8Array(40_000).fill(255);
+      for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = 90;
+      g.readPixels(-2, 0, 10, 8, g.RGBA, g.UNSIGNED_BYTE, px, 100);
+      let outside = 0;
+      let inside = 0;
+      for (let i = 0; i < px.length / 4; i++) {
+        const p = i - 25 - 2 * 20 - 3;
+        const [x, y] = [((p % 20) + 20) % 20, Math.floor(p / 20)];
+        const there = y >= 0 && y < 8 && x < 10;
+        if ([0, 1, 2].some((c) => px[i * 4 + c] !== 90)) there ? inside++ : outside++;
+      }
+      return [outside, inside >= 64, g.getError()];
+    });
+    if (got) expect(got, canvasMode).toEqual([0, true, 0]);
+    await page.close();
+  }
+});
+
+test('the pattern is in large pictures too, and every way of reading agrees', async ({ alibi, context }) => {
+  const read = async (seed) => {
+    await setup(alibi, { masterSeed: seed.repeat(16) });
+    const page = await open(context);
+    const got = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 1500; c.height = 1000;
+      const x = c.getContext('2d');
+      x.fillStyle = '#6a7b8c'; x.fillRect(0, 0, 1500, 1000);
+      x.fillStyle = '#123'; x.font = '60px serif';
+      for (let y = 60; y < 1000; y += 60) x.fillText('How large pictures come back', 10, y);
+      const all = x.getImageData(0, 0, 1500, 1000).data;
+      const part = x.getImageData(301, 203, 97, 33).data;
+      let same = true;
+      for (let r = 0; r < 33; r++) for (let i = 0; i < 97 * 4; i++) if (part[r * 97 * 4 + i] !== all[((203 + r) * 1500 + 301) * 4 + i]) same = false;
+      let h = 0;
+      for (let i = 0; i < all.length; i++) h = (Math.imul(h, 31) + all[i]) | 0;
+      return { same, h, url: c.toDataURL().length + c.toDataURL().slice(-400) };
+    });
+    await page.close();
+    return got;
+  };
+  const [a, b] = [await read('ab'), await read('cd')];
+  expect([a.h === b.h, a.url === b.url]).toEqual([false, false]);
+  // Brave's own pattern, underneath, isn't the same for a part and for the whole: without Alibi neither
+  if (!/brave/i.test(process.env.ALIBI_BROWSER || '')) expect([a.same, b.same]).toEqual([true, true]);
+});
+
+test('the first and the last date there is: read, written and set as in the chosen timezone', async ({ alibi, context }) => {
+  await setup(alibi, { vpn: { type: 'none' }, persona: { timezone: 'Asia/Tokyo' } });
+  const page = await open(context);
+  expect(await page.evaluate(() => new Date(0).getHours())).toBe(9); // Tokyo it is
+  expect(await page.evaluate(() => {
+    const END = 8.64e15;
+    const d = new Date(END);
+    const back = new Date(END);
+    back.setHours(3);
+    const year = new Date(END);
+    year.setFullYear(2024);
+    const same = new Date(END);
+    same.setFullYear(275760);
+    const into = new Date(END - 36e5);
+    into.setHours(9);
+    if (+same !== END || +into !== END || +new Date('275760', '8', '13', '3') !== END - 6 * 36e5) return 'wrong at the end';
+    if (!isNaN(Date.parse('+275760-09-13T10:00:00'))) return 'reads a time there is not';
+    // 9:18:59 then. Older browsers leave the seconds out.
+    if (![-558, -(558 + 59 / 60)].includes(new Date(-3e12).getTimezoneOffset())) return `an old date is ${new Date(-3e12).getTimezoneOffset()} off`;
+    return [d.getFullYear(), d.getMonth(), d.getDate(), d.getDay(), d.getHours(), d.getTimezoneOffset(), d.toString().slice(0, 35), END - back, END - new Date(275760, 8, 13, 3), +new Date(275760, 8, 13, 10),
+      new Date(+year).toISOString(), new Date(-END).getHours(), new Date(-END).getFullYear()];
+  })).toEqual([275760, 8, 13, 6, 9, -540, 'Sat Sep 13 275760 09:00:00 GMT+0900', 6 * 36e5, 6 * 36e5, NaN, '2024-09-13T00:00:00.000Z', 9, -271821]);
+});
+
+test('frames next to a text or a comment have Alibi at once', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context);
+  const got = await page.evaluate(() => {
+    const out = [];
+    for (const make of [() => document.createTextNode('x'), () => document.createComment('x')]) {
+      for (const k of ['after', 'before', 'replaceWith']) {
+        const n = make();
+        document.body.append(n);
+        const f = document.createElement('iframe');
+        f.src = 'page.html?frame';
+        n[k](f);
+        out.push(window[0].Intl.DateTimeFormat().resolvedOptions().timeZone);
+        f.remove();
+      }
+    }
+    return out;
+  });
+  expect(got).toEqual(Array(6).fill(TZ));
+});
+
+test('an open call contacts nobody while the VPN is being checked, whatever is on Object.prototype', async ({ alibi, context }) => {
+  const exit = (ip, loc, wait) => alibi.worker.evaluate((g) => {
+    globalThis.realFetch = globalThis.realFetch || globalThis.fetch;
+    globalThis.fetch = async (u, o) => {
+      if (String(u).startsWith('chrome-extension:')) return globalThis.realFetch(u, o);
+      await new Promise((r) => { setTimeout(r, g.wait); });
+      return /ipify/.test(u) ? Response.json({ ip: g.ip }) : new Response(`ip=${g.ip}\nloc=${g.loc}\n`);
+    };
+  }, { ip, loc, wait });
+  await exit('185.94.192.217', 'BG', 0);
+  await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } });
+  await alibi.worker.evaluate(() => globalThis.alibi.refreshGeo({ force: true }));
+  await expect.poll(async () => (await alibi.state()).status.connection.block).toBe(false);
+  const page = await open(context);
+  await page.evaluate(() => {
+    window.pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:3478' }] });
+    Object.prototype.get = function () { return undefined; }; // eslint-disable-line no-extend-native
+  });
+  const conf = () => page.evaluate(() => { const c = window.pc.getConfiguration(); return [c.iceTransportPolicy, c.iceServers.length]; });
+  expect(await conf()).toEqual(['all', 1]);
+  await exit('185.94.192.217', 'BG', 4000);
+  await alibi.worker.evaluate(() => { globalThis.alibi.doubtNow('test'); });
+  await expect.poll(conf, { timeout: 3500 }).toEqual(['relay', 0]);
+  await expect.poll(conf, { timeout: 10_000 }).toEqual(['all', 1]);
+});
+
+// ---------------- found in the second review of 2.3.1 ----------------
+test('windows of the page that begin again as an empty page are covered', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context);
+  const ways = {
+    'sent to about:blank again': () => { const w = window.open('about:blank'); w.location = 'about:blank?2'; return w; },
+    'a javascript: address': () => { const w = window.open('about:blank'); w.location = "javascript:'<p>x</p>'"; return w; },
+    'a page of the site first': async () => { const w = window.open('page.html?pop'); await new Promise((r) => { setTimeout(r, 1000); }); w.location = 'about:blank'; return w; },
+    'document.open() with three arguments': () => document.open('about:blank', 'three', 'width=200'),
+    'a frame in a shadow root': async () => {
+      const host = document.createElement('div');
+      document.body.append(host);
+      const f = document.createElement('iframe');
+      host.attachShadow({ mode: 'open' }).append(f);
+      const w = f.contentWindow;
+      f.src = 'about:blank?2';
+      return w;
+    },
+  };
+  for (const [name, way] of Object.entries(ways)) {
+    const seen = await page.evaluate(`(async () => {
+      const w = await (${way})();
+      await new Promise((r) => { setTimeout(r, 1200); });
+      const gpu = (x) => { const g = x.document.createElement('canvas').getContext('webgl'); return g && g.getExtension('WEBGL_debug_renderer_info') && g.getParameter(37446); };
+      return [new w.Intl.DateTimeFormat().resolvedOptions().timeZone, w.navigator.hardwareConcurrency === navigator.hardwareConcurrency, gpu(w) === gpu(window)];
+    })()`);
+    expect([name, ...seen]).toEqual([name, TZ, true, true]);
+  }
+});
+
+test('the small window on top of the others (document picture-in-picture) is covered', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context);
+  test.skip(!await page.evaluate(() => 'documentPictureInPicture' in window), 'not in this browser');
+  await page.evaluate(() => {
+    const b = document.createElement('button');
+    b.id = 'pip';
+    b.onclick = () => {
+      const zone = (w) => [new w.Intl.DateTimeFormat().resolvedOptions().timeZone, w.navigator.hardwareConcurrency === navigator.hardwareConcurrency];
+      window.byEvent = new Promise((r) => { documentPictureInPicture.addEventListener('enter', (e) => r(zone(e.window)), { once: true }); });
+      window.byPromise = documentPictureInPicture.requestWindow({ width: 200, height: 100 }).then((w) => [zone(w), w === documentPictureInPicture.window], (e) => e.name);
+    };
+    b.textContent = 'open';
+    document.body.append(b);
+  });
+  await page.click('#pip');
+  expect(await page.evaluate(() => window.byPromise)).toEqual([[TZ, true], true]);
+  expect(await page.evaluate(() => window.byEvent)).toEqual([TZ, true]);
+  // without a click the browser refuses, and says so the usual way
+  expect(await page.evaluate(() => new Promise((r) => { setTimeout(r, 6000); }).then(() => documentPictureInPicture.requestWindow()).then(() => 'opened', (e) => e.name))).toBe('NotAllowedError');
+});
+
+test('a worker from a data: address is covered, however that is written; one the page starts without stack fails', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context);
+  const zone = 'postMessage([Intl.DateTimeFormat().resolvedOptions().timeZone, text])';
+  const shared = 'onconnect = (e) => e.ports[0].postMessage([Intl.DateTimeFormat().resolvedOptions().timeZone, 7 % 4])';
+  const seen = await page.evaluate(([z, s]) => {
+    const ask = (url) => new Promise((r) => { const w = new Worker(url); w.onmessage = (e) => r(e.data); w.onerror = () => r('error'); });
+    return Promise.all([
+      ask(`data:text/javascript,let text = 7 % 4;${z}`), ask(`data:text/javascript,/*%FF*/let text = '%41%zz%C3%A9';${z}`), ask(`data:text/javascript;base64,${encodeURIComponent(btoa(`let text = '%41';${z}`))}`),
+      ask(`data:text/javascript,let text = 'é#';${z}`), new Promise((r) => { const w = new SharedWorker(`data:text/javascript,${s}`); w.port.onmessage = (e) => r(e.data); w.onerror = () => r('error'); }),
+    ]);
+  }, [zone, shared]);
+  expect(seen).toEqual([[TZ, 3], [TZ, 'A%zzé'], [TZ, '%41'], 'error', [TZ, 3]]);
+  const deep = await page.evaluate(async (z) => {
+    document.body.append(document.createElement('iframe'));
+    const made = [];
+    for (const url of [URL.createObjectURL(new Blob([`let text = 1;${z}`])), `data:text/javascript,let text = 1;${z}`]) {
+      for (const W of [Worker, window[0].Worker]) {
+        const all = made.length + 20;
+        const dive = () => { try { dive(); } catch { /* the end */ } if (made.length < all) try { made.push(new W(url)); } catch { /* fails, like it should */ } };
+        dive();
+      }
+    }
+    const zones = await Promise.all(made.map((w) => Promise.race([new Promise((r) => { w.onmessage = (e) => r(e.data[0]); }), new Promise((r) => { setTimeout(r, 8000, 'silent'); })])));
+    return [...new Set(zones)];
+  }, zone);
+  expect(deep.filter((x) => x !== TZ && x !== 'silent')).toEqual([]);
+});
+
+test('a canvas that gets its size while the browser reads the options gives nothing', async ({ alibi, context }) => {
+  const ways = async () => {
+    const make = (off) => (off ? new OffscreenCanvas(0, 0) : Object.assign(document.createElement('canvas'), { width: 0, height: 0 }));
+    const draw = (c, s) => { c.width = 60; c.height = 40; const x = c.getContext('2d'); x.font = '20px serif'; x.fillStyle = '#123456'; x.fillText(s, 2, 25); x.fillRect(0, 28, 60, 12); };
+    const text = async (b) => (b ? [...new Uint8Array(await b.arrayBuffer())].join() : 'nothing');
+    const all = {
+      toDataURL: (s) => { const c = make(); return c.toDataURL({ toString() { draw(c, s); return 'image/png'; } }); },
+      toBlob: (s) => { const c = make(); return new Promise((r) => { c.toBlob(r, { toString() { draw(c, s); return 'image/png'; } }); }).then(text); },
+      convertToBlob: (s) => { const c = make(true); return c.convertToBlob({ get type() { draw(c, s); return 'image/png'; } }).then(text); },
+      VideoFrame: async (s) => { const c = make(); const f = new VideoFrame(c, { get timestamp() { draw(c, s); return 0; } }); const b = new Uint8Array(f.allocationSize()); await f.copyTo(b); f.close(); return b.join(); },
+      captureStream: async (s) => {
+        const c = make();
+        document.body.append(c);
+        const read = new MediaStreamTrackProcessor({ track: c.captureStream().getVideoTracks()[0] }).readable.getReader();
+        draw(c, s);
+        const got = await Promise.race([read.read(), new Promise((r) => { setTimeout(r, 1500); })]);
+        if (!got) return 'nothing';
+        const b = new Uint8Array(got.value.allocationSize());
+        await got.value.copyTo(b);
+        got.value.close();
+        return b.join();
+      },
+    };
+    const plain = document.createElement('canvas');
+    draw(plain, 'Ag');
+    const out = { plain: plain.toDataURL() };
+    for (const [k, f] of Object.entries(all)) {
+      const [a, b] = [await Promise.resolve('Ag').then(f).catch((e) => e.name), await Promise.resolve('Mz').then(f).catch((e) => e.name)];
+      out[k] = [a !== b, a];
+    }
+    // the ordinary answers for a canvas without a size, and for wrong arguments
+    const e = make();
+    out.usual = [e.toDataURL(), await new Promise((r) => { e.toBlob(r); }), await make(true).convertToBlob().catch((x) => x.name), (() => { try { return e.toBlob(); } catch (x) { return x.name; } })()];
+    return out;
+  };
+  await setup(alibi, { canvasMode: 'blank' });
+  const blank = await (await open(context)).evaluate(ways);
+  for (const k of ['toDataURL', 'toBlob', 'convertToBlob', 'VideoFrame', 'captureStream']) expect([k, blank[k][0]]).toEqual([k, false]);
+  expect(blank.usual).toEqual(['data:,', null, 'IndexSizeError', 'TypeError']);
+  await alibi.set({ canvasMode: 'pattern' }); // there: the same pattern as for any other canvas
+  const pattern = await (await open(context)).evaluate(ways);
+  expect(pattern.toDataURL).toEqual([true, pattern.plain]);
+  expect(pattern.usual).toEqual(blank.usual);
+  await alibi.set({ enabled: false });
+  const off = await (await open(context)).evaluate(ways);
+  expect(off.toDataURL[0]).toBe(true); // the trick does work without Alibi
+  expect(off.toDataURL[1]).not.toBe(pattern.toDataURL[1]);
+  expect(off.usual).toEqual(blank.usual);
+});
+
+test('the class of the processor fits the made-up number of cores, and wrong questions fail like the browser\'s', async ({ alibi, context }) => {
+  await setup(alibi, { persona: { os: 'macos' } });
+  const page = await open(context);
+  const seen = await page.evaluate(async () => {
+    const n = navigator.hardwareConcurrency;
+    const fits = !('cpuPerformance' in navigator) || navigator.cpuPerformance === (n <= 2 ? 1 : n <= 4 ? 2 : n <= 8 ? 3 : 4);
+    const ask = (x) => { try { return navigator.userAgentData.getHighEntropyValues(x).then(() => 'answered', (e) => `refused ${e instanceof TypeError}`); } catch { return 'thrown'; } };
+    return [fits, await ask({}), await ask([Symbol('x')]), await ask(null), await ask(['model'])];
+  });
+  expect(seen).toEqual([true, 'refused true', 'refused true', 'refused true', 'answered']);
+});
+
+// ---------------- found in the third review of 2.3.1 ----------------
+test('a server that asks for the memory gets no other answer than the page', async ({ alibi, context }) => {
+  await setup(alibi);
+  const seen = {};
+  const server = createServer((q, r) => { seen[q.url] = q.headers; r.writeHead(200, { 'content-type': 'text/html', 'accept-ch': 'Device-Memory, Sec-CH-Device-Memory, DPR, Sec-CH-DPR' }); r.end('<title>x</title>'); });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    const page = await context.newPage();
+    const visit = async (n) => { await page.goto(`http://localhost:${server.address().port}/${n}`); await page.evaluate((x) => fetch(`/fetch${x}`), n); return Object.keys({ ...seen[`/${n}`], ...seen[`/fetch${n}`] }).filter((h) => /device-memory/.test(h)); };
+    await visit(1);
+    expect(await visit(2)).toEqual([]);
+    await alibi.set({ enabled: false });
+    if (!/brave/i.test(process.env.ALIBI_BROWSER || '')) expect((await visit(3)).length).toBeGreaterThan(0); // the server did ask. Brave never answers
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('a blob: worker is covered with a # behind its address, and when another frame made it; its errors name the right line', async ({ alibi, context }) => {
+  await setup(alibi);
+  const server = createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "default-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self'; worker-src 'self' blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:" }); r.end('<title>x</title>'); });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    const page = await context.newPage();
+    await page.goto(`http://localhost:${server.address().port}/`);
+    await page.waitForTimeout(300); // the policy reaches the page script a moment after the start
+    const seen = await page.evaluate(async () => {
+      const code = 'const said = [Intl.DateTimeFormat().resolvedOptions().timeZone, location.hash]; self.onconnect = (e) => e.ports[0].postMessage(said); if (!self.onconnect || !self.SharedWorkerGlobalScope) postMessage(said);';
+      const make = (w = window) => w.URL.createObjectURL(new w.Blob([code], { type: 'text/javascript' }));
+      const ask = (w) => new Promise((r) => { (w.port || w).onmessage = (e) => r(e.data); w.onerror = (e) => r(`error ${e.message}`); });
+      const f = document.createElement('iframe');
+      f.src = '/frame';
+      document.body.append(f);
+      await new Promise((r) => { f.onload = r; });
+      const bad = URL.createObjectURL(new Blob(['\n\nthrow new Error("boom");']));
+      const line = await new Promise((r) => { const w = new Worker(bad); w.onerror = (e) => { e.preventDefault(); r([e.lineno, e.filename === bad]); }; });
+      return { hash: await ask(new Worker(`${make()}#name`)), module: await ask(new Worker(`${make()}#name`, { type: 'module' })), shared: await ask(new SharedWorker(`${make()}#name`)), frame: await ask(new Worker(make(f.contentWindow))), line };
+    });
+    expect(seen).toEqual({ hash: [TZ, '#name'], module: [TZ, '#name'], shared: [TZ, '#name'], frame: [TZ, ''], line: [3, true] });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+// ---------------- found in the fourth review of 2.3.1 ----------------
+test('a page can\'t have the browser send reports, and errors read like the browser\'s', async ({ alibi, context }) => {
+  await setup(alibi);
+  const server = createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html', 'reporting-endpoints': 'a="/report"', 'x-other': 'stays' }); r.end('<title>x</title>'); });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    const page = await open(context, `http://localhost:${server.address().port}/`);
+    expect(await page.evaluate(async () => { const { headers } = await fetch('/'); return [headers.get('reporting-endpoints'), headers.get('x-other')]; })).toEqual([null, 'stays']);
+    const said = await page.evaluate(async () => {
+      const say = async (f) => { try { await f(); return 'nothing'; } catch (e) { return `${e.name}: ${e.message}`; } };
+      const pc = new RTCPeerConnection();
+      const early = await say(() => pc.createAnswer());
+      pc.close();
+      return [early, await say(() => pc.createOffer()), await say(() => new FontFace())];
+    });
+    expect(said[0]).toMatch(/^InvalidStateError: Failed to execute 'createAnswer' on 'RTCPeerConnection': PeerConnection cannot/);
+    expect(said[1]).toMatch(/^InvalidStateError: Failed to execute 'createOffer' on 'RTCPeerConnection': The RTCPeerConnection's/);
+    expect(said[2]).toMatch(/^TypeError: Failed to construct 'FontFace': 2 arguments/);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('an empty window Alibi can\'t cover isn\'t shown as protected', async ({ alibi, context, extensionId }) => {
+  await setup(alibi);
+  const page = await open(context);
+  const ids = () => alibi.worker.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.id));
+  const title = async (code) => {
+    const before = await ids();
+    await page.evaluate(code);
+    let id;
+    await expect.poll(async () => { id = (await ids()).find((x) => !before.includes(x)); return id; }).toBeTruthy();
+    await page.waitForTimeout(800);
+    const popup = await context.newPage();
+    await popup.addInitScript((tabId) => { const { query } = chrome.tabs; chrome.tabs.query = async (q) => (q && q.active ? [await chrome.tabs.get(tabId)] : query.call(chrome.tabs, q)); }, id);
+    await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+    await popup.waitForTimeout(1200);
+    const text = await popup.locator('#hero-title').textContent();
+    await popup.close();
+    return text;
+  };
+  expect(await title(() => { window.open('about:blank'); })).not.toMatch(/Not protected/);
+  expect(await title(() => { const w = window.open('about:blank'); w.opener = null; w.location.href = 'about:blank'; })).toBe('Not protected here');
+});
+
+// ---------------- found in the fifth review of 2.3.1 ----------------
+test('a page the site made (blob:), opened by a plain link, never sees the real device, and then is the same device as the site', async ({ alibi, context }) => {
+  await setup(alibi, { canvasMode: 'blank' });
+  const page = await open(context);
+  const { mine, first, later, kept } = await page.evaluate(async () => {
+    const look = `(() => { const c = document.createElement('canvas'); const x = c.getContext('2d'); x.fillStyle = '#123456'; x.fillRect(0, 0, 9, 9); const g = document.createElement('canvas').getContext('webgl');
+      const d = g && g.getExtension('WEBGL_debug_renderer_info'); return { tz: Intl.DateTimeFormat().resolvedOptions().timeZone, off: new Date(0).getTimezoneOffset(), cores: navigator.hardwareConcurrency,
+        gpu: g && g.getParameter(d.UNMASKED_RENDERER_WEBGL), white: [...x.getImageData(1, 1, 1, 1).data].join() }; })`;
+    const code = `<script>const look = ${look}; const kept = Date.prototype.getTimezoneOffset; const said = { first: look() }; const ch = new BroadcastChannel('blobtab');
+      setTimeout(() => ch.postMessage({ ...said, later: look(), kept: kept.call(new Date(0)) }), 1500);<\/script>`;
+    const ch = new BroadcastChannel('blobtab');
+    const answer = new Promise((r) => { ch.onmessage = (e) => r(e.data); });
+    Object.assign(document.createElement('a'), { target: '_blank', href: URL.createObjectURL(new Blob([code], { type: 'text/html' })) }).click();
+    return { mine: (0, eval)(look)(), ...await answer }; // eslint-disable-line no-eval
+  });
+  expect(first).toMatchObject({ tz: 'UTC', off: 0, cores: 8, white: '255,255,255,255' }); // a plain device until this site's values are here
+  expect(first.gpu).toMatch(/Intel|Apple/);
+  expect(later).toEqual(mine);
+  expect(kept).toBe(mine.off);
+});
+
+test('dates made from numbers, where the clocks change, are the ones the browser itself makes', async ({ alibi, context }) => {
+  // a browser really in that place says the same: midnight that doesn't exist, an hour that doesn't, one that comes twice
+  const cases = [['Africa/Cairo', [2026, 3, 24], '2026-04-23T22:00:00.000Z', 24, 1], ['Asia/Beirut', [2026, 2, 29], '2026-03-28T22:00:00.000Z', 29, 1],
+    ['Europe/Berlin', [2026, 2, 29, 2, 30], '2026-03-29T01:30:00.000Z', 29, 3], ['Europe/Berlin', [2026, 9, 25, 2, 30], '2026-10-25T00:30:00.000Z', 25, 2],
+    ['America/New_York', [2026, 2, 8, 2, 30], '2026-03-08T07:30:00.000Z', 8, 3], ['America/New_York', [2026, 10, 1, 1, 30], '2026-11-01T05:30:00.000Z', 1, 1]];
+  const read = (a) => { const d = new Date(...a); return [d.toISOString(), d.getDate(), d.getHours()]; };
+  for (const [zone, numbers, ...want] of cases) {
+    await alibi.set({ persona: { timezone: zone } });
+    const page = await context.newPage();
+    await page.goto(PAGE);
+    expect(await page.evaluate(read, numbers), `${zone} ${numbers}`).toEqual(want);
+    await page.close();
+  }
+  // the control: the same browser without Alibi, told to be there
+  const { chromium } = await import('@playwright/test');
+  const plain = await chromium.launch(process.env.ALIBI_BROWSER ? { executablePath: process.env.ALIBI_BROWSER } : { channel: 'chromium' });
+  for (const [zone, numbers, ...want] of cases) {
+    const page = await (await plain.newContext({ timezoneId: zone })).newPage();
+    expect(await page.evaluate(read, numbers), `untouched, ${zone} ${numbers}`).toEqual(want);
+  }
+  await plain.close();
 });

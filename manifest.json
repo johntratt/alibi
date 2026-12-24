@@ -21,10 +21,10 @@
     "system.display",
     "webRequest",
     "proxy",
-    "fontSettings"
+    "fontSettings",
+    "browsingData"
   ],
   "optional_permissions": [
-    "browsingData",
     "cookies"
   ],
   "host_permissions": [

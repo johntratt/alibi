@@ -265,3 +265,23 @@ test('private windows are somebody else, and somebody new each time', async () =
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
+
+test('fonts: one the made-up system lacks isn\'t found with local(), however a script writes it', async ({ alibi, context }) => {
+  const page = await context.newPage();
+  await page.goto('http://localhost:8765/test/e2e/page.html');
+  const found = (name) => page.evaluate(async (n) => {
+    const ways = [`local("${n}")`, `LOCAL('${n}')`, `local(/* x */"${n}"/**/ )`, `local(${n})`, `local("\\${n.charCodeAt(0).toString(16)} ${n.slice(1)}")`,
+      `\\6c ocal("${n}")`, `local("${n}"`, { toString: () => `local("${n}")` }];
+    return Promise.all(ways.map((w) => new FontFace('t', w).load().then(() => 1, () => 0)));
+  }, name);
+  const [own, other, theirs] = await page.evaluate(() => (/Windows/.test(navigator.userAgent) ? ['Segoe UI', 'macos', 'Arial'] : ['DejaVu Sans', 'windows', 'Arial']));
+  await alibi.set({ enabled: false });
+  await page.reload();
+  const [before, stock] = [await found(own), await found(theirs)];
+  test.skip(!before[0], `${own} isn't installed here`);
+  expect(before).toEqual(before.map(() => 1)); // the browser understands each of these
+  await alibi.set({ enabled: true, deferToBrave: false, persona: { os: other } });
+  await page.reload();
+  expect(await found(own)).toEqual(before.map(() => 0));
+  expect(await found(theirs)).toEqual(stock); // and the others still load
+});

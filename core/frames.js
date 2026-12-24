@@ -1,6 +1,6 @@
 // Same-origin frame propagation (synchronous)
 function coverFrames(K) {
-  const { cfg, G, api, isWorker, log, hookMethod, hookAccessor } = K;
+  const { cfg, G, api, isWorker, log, hookMethod, hookAccessor, then, ErrorC } = K;
   function patchWindow(w) {
     if (!w || w === G) return;
     try {
@@ -15,6 +15,7 @@ function coverFrames(K) {
       if (alibiCore(cfg, w, c) && log) arrPush(api.realms, { __proto__: null, G: w, log: c.log });
     } catch (_) { /* cross-origin or detached */ }
   }
+  if (!isWorker && !api.patch) api.patch = patchWindow; // for windows bridge.js finds, see 'adopt'
   const lengthOf = !isWorker && rGOPD(G, 'length'); // a page can put its own `length` on the window
   function patchFrames() {
     let n;
@@ -53,9 +54,18 @@ function coverFrames(K) {
         });
       }
     }
+    // next to a text, a comment or the doctype
+    for (const C of each(['CharacterData', 'DocumentType'])) {
+      for (const k of each(['after', 'before', 'replaceWith'])) hookMethod(G[C] && G[C].prototype, k, after);
+    }
     if (DocP) {
       for (const k of each(['append', 'prepend', 'replaceChildren', 'moveBefore', 'execCommand'])) hookMethod(DocP, k, after);
-      for (const k of each(['open', 'write', 'writeln'])) hookMethod(DocP, k, after);
+      for (const k of each(['write', 'writeln'])) hookMethod(DocP, k, after);
+      hookMethod(DocP, 'open', (self, args, orig) => {
+        const r = after(self, args, orig);
+        if (args.length > 2) patchWindow(r); // then it's window.open()
+        return r;
+      });
     }
     // elements that take another one by assignment
     for (const [C, k] of each([['Document', 'body'], ['HTMLTableElement', 'caption'], ['HTMLTableElement', 'tHead'], ['HTMLTableElement', 'tFoot']])) {
@@ -104,5 +114,18 @@ function coverFrames(K) {
       patchWindow(w);
       return w;
     });
+    // the small window that stays on top of the others
+    const PIP = G.DocumentPictureInPicture && G.DocumentPictureInPicture.prototype;
+    hookMethod(PIP, 'requestWindow', (self, args, orig) => then(rApply(orig, self, args), (w) => {
+      patchWindow(w);
+      return w;
+    }, (e) => { throw scrub(e, ErrorC); }));
+    for (const P of each([PIP, G.DocumentPictureInPictureEvent && G.DocumentPictureInPictureEvent.prototype])) {
+      hookAccessor(P, 'window', (self, og) => {
+        const w = rApply(og, self, []);
+        patchWindow(w);
+        return w;
+      });
+    }
   }
 }

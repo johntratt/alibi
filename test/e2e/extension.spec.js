@@ -362,12 +362,12 @@ test('settings an older version let in are put right at the next start', async (
 
 test('new identity for one site: new canvas there, its cookies and storage gone, other sites untouched', async ({ alibi, context, extensionId }) => {
   // asked for only now, when you press the button
-  expect(await alibi.worker.evaluate(() => chrome.permissions.contains({ permissions: ['browsingData'] }))).toBe(false);
+  expect(await alibi.worker.evaluate(() => chrome.permissions.contains({ permissions: ['cookies'] }))).toBe(false);
   const ext = await context.newPage();
   await ext.goto(`chrome-extension://${extensionId}/backup.html`);
-  await ext.evaluate(() => { document.body.addEventListener('click', () => chrome.permissions.request({ permissions: ['browsingData'] }), { once: true }); });
+  await ext.evaluate(() => { document.body.addEventListener('click', () => chrome.permissions.request({ permissions: ['cookies'] }), { once: true }); });
   await ext.click('h1');
-  await expect.poll(() => alibi.worker.evaluate(() => chrome.permissions.contains({ permissions: ['browsingData'] }))).toBe(true);
+  await expect.poll(() => alibi.worker.evaluate(() => chrome.permissions.contains({ permissions: ['cookies'] }))).toBe(true);
   await ext.close();
   await alibi.set({ modules: { canvas: true }, deferToBrave: false, seed: { rotate: 'never' } });
   const page = await context.newPage();

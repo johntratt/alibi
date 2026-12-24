@@ -35,7 +35,7 @@ function cspLimits(text, was) {
 // Frames that are cut off from the page (sandboxed, data:) get their values a moment after their
 // first script. Until then they show a plain device that says nothing about the real one.
 const newLog = () => ({ __proto__: null, changes: [], hooks: [] });
-function standIn(G, { device, clock, blank }) {
+function standIn(G, { device, clock, blank, held }) {
   const ua = G.navigator.userAgent;
   const gpu = ObjCreate(null);
   const intel = 'ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)';
@@ -54,7 +54,13 @@ function standIn(G, { device, clock, blank }) {
     tzChecked: true,
     webrtc: { __proto__: null, mode: 'filter', exitIp: 'none' },
     closeOnDrop: true,
+    held,
   };
+}
+/** Sites are blocked, or no longer: calls and other requests no rule sees wait or go on. */
+function hold(api, on) {
+  api.held = on;
+  for (let i = 0; i < api.sockets.length; i++) api.sockets[i].hold(on);
 }
 /** The real values are here (null: Alibi is off here). Every hook gets them, also those a page kept. */
 function settle(was, G, log, cfg, link) {
@@ -90,13 +96,12 @@ function settle(was, G, log, cfg, link) {
   was.next = { __proto__: null, api, cfg };
   // what was started meanwhile: close it with the rest, and let it follow the VPN
   api.sockets = was.sockets;
-  api.blobs = was.blobs;
   api.dropName = was.dropName;
   api.workers = was.workers;
   api.plain += was.plain;
   api.deaf += was.deaf;
   api.worklets += was.worklets;
-  for (let i = 0; i < api.sockets.length; i++) api.sockets[i].hold(api.held);
+  hold(api, api.held);
   if (api.workers && cfg.timezone) api.tellWorkers({ __proto__: null, timezone: cfg.timezone, exitIp: cfg.webrtc && cfg.webrtc.exitIp });
 }
 
@@ -118,9 +123,6 @@ function makeApi(cfg, link, known) {
     // Fingerprinting-detector counters (module 14), shared by this instance's realms.
     counters: ObjCreate(null),
     noted: 0, // characters kept in them
-    // blob: URL -> the Blob the page made it from, so workers can be wrapped without reading
-    // the blob back (some sites' connect-src forbids fetching blob: URLs).
-    blobs: ObjCreate(null),
     // Why something couldn't be covered (read by the site check).
     diag: ObjCreate(null),
     // what the page's policy refuses (told by bridge.js, or by the page that made this worker)
@@ -128,15 +130,26 @@ function makeApi(cfg, link, known) {
     workers: 0, // started so far: they keep their clock, so the page must too
     plain: 0, // workers that had to start without Alibi: they see the real device
     dead: 0, // workers the browser refused to start with Alibi in them
+    /**
+     * This window opened a connection or started a worker. bridge.js in an empty window has to know: when
+     * the page it belongs to is gone, nobody can close them, and at a drop only a reload helps.
+     */
+    live(G) {
+      wsAdd(family.live, G);
+      const tellLive = wmGet(family.lines, G);
+      if (tellLive) tellLive();
+    },
+    patch: null, // covers a window, see frames.js
     realms: [], // frames inside a frame that still waits for its values
     next: null, // what took over from the stand-ins
     tellWorkers,
     movers: [], // change timezone and language in place, see 'move'
     paused: false, // the counter ignores Alibi's own site check
     sockets: [], // open WebSockets, see closeOnDrop
+    stopLoads: null, // in a worker: end what it is still loading
     dropName: cfg.dropName || (getRandomValues ? randomName() : ''),
     dropChannel: null,
-    held: !!cfg.held, // sites are blocked: new calls must not contact anybody
+    held: !!cfg.held || !!(link && link.held), // sites are blocked: new calls must not contact anybody
     lateHosts: [], // what workers closed: they answer a moment later
     worklets: 0, // sound worklets keep their clock too, and have no channel at all
     deaf: 0, // data: workers: no channel reaches them, so the page can't move without them
@@ -150,6 +163,7 @@ function makeApi(cfg, link, known) {
         const d = rApply(msgData, e, []);
         if (d === 'drop') {
           rApply(bcPost, api.dropChannel, [JSONstringify(closeSockets())]);
+          if (api.stopLoads) api.stopLoads();
           // started workers itself that nobody can tell: the page has to know
           if (api.plain + api.deaf + api.loose) rApply(bcPost, api.dropChannel, ['unreached']);
         }
@@ -172,18 +186,37 @@ function makeApi(cfg, link, known) {
         const data = i + 1 < d.length ? JSONparse(strSlice(d, i + 1)) : null;
         docDispatch(link.line, new CE('answer', { __proto__: null, detail: JSONstringify(answer(ask, data, G)) }));
       });
-      docAdd(link.line, 'covers', (e) => {
-        let w = null;
+      const inside = rGOPD(G.HTMLIFrameElement.prototype, 'contentWindow').get;
+      const viewOf = rGOPD(G.Document.prototype, 'defaultView').get;
+      const docOf = rGOPD(G.Node.prototype, 'ownerDocument').get;
+      const windowOf = (node) => { // a frame element, or the line of an empty window
         try {
-          w = rApply(rGOPD(G.HTMLIFrameElement.prototype, 'contentWindow').get, relatedOf(e), []);
+          return rApply(inside, node, []);
+        } catch (_) {
+          return rApply(viewOf, rApply(docOf, node, []), []);
+        }
+      };
+      const tell = (e, first) => {
+        try {
+          const w = windowOf(relatedOf(e));
+          if (w && first) first(w);
           if (w && wsHas(family.patched, w.Function.prototype)) docDispatch(link.line, new CE('covered'));
         } catch (_) { /* another kind of frame */ }
-      });
+      };
+      docAdd(link.line, 'covers', (e) => tell(e, null));
+      // An empty window or frame that began a new document: nothing in this page told us, bridge.js there did.
+      docAdd(link.line, 'adopt', (e) => tell(e, (w) => {
+        api.patch(w);
+        const line = relatedOf(e);
+        const tellLive = () => docDispatch(line, new CE('live')); // not the line itself: the family isn't out of a page's reach
+        wmSet(family.lines, w, tellLive);
+        if (wsHas(family.live, w)) tellLive();
+      }));
     },
   };
   function answer(ask, data, G) {
     switch (ask) {
-      case 'state': return bare({ ok: true, by: 'own', site: cfg.site, plain: api.plain, dead: api.dead, deaf: api.deaf + api.loose });
+      case 'state': return bare({ __proto__: null, ok: true, by: 'own', site: cfg.site, plain: api.plain, dead: api.dead, deaf: api.deaf + api.loose });
       case 'move': return move(data);
       case 'config': { // for a frame of this page that has no values of its own yet
         const own = ObjCreate(null);
@@ -199,8 +232,7 @@ function makeApi(cfg, link, known) {
         api.paused = ask === 'pause';
         return true;
       case 'hold':
-        api.held = !!data;
-        for (let i = 0; i < api.sockets.length; i++) api.sockets[i].hold(api.held);
+        hold(api, !!data);
         return true;
       case 'drop': return dropAll();
       case 'dropped': return droppedLate();

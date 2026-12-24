@@ -79,3 +79,63 @@ test('less protection is said in words; the same or more says nothing', () => {
   const home = { ...now, home: { ip: '198.51.100.9', ip2: '', countryCode: 'GR', savedAt: 1 } };
   assert.match(weakerThan(home, { ...home, home: now.home }).join(), /home connection/);
 });
+
+// One entry for every setting: a change that protects less and how it's said, or why there is none.
+// A new setting fails here until somebody has thought about it.
+test('every setting that can protect less says so when a file does that', () => {
+  const same = 'no less protection';
+  const site = { 'a.example': 'x1' };
+  const table = {
+    enabled: [true, false], masterSeed: ['ab'.repeat(16), 'cd'.repeat(16)], 'seed.rotate': ['startup', 'never'], siteSalts: [site, {}],
+    siteRules: [{}, { 'a.example': { canvas: false } }], 'persona.os': ['macos', 'auto'], 'persona.tier': same, 'persona.salt': ['x1', ''], 'persona.languages': ['de', ''], 'persona.timezone': ['', 'Europe/Paris'],
+    'tracking.badge': same, 'vpn.type': ['system', 'none'], 'vpn.syncTimezone': [true, false], 'vpn.syncLanguage': [true, false], 'vpn.geolocation': ['block', 'vpn'], 'vpn.checkMinutes': [5, 60],
+    'vpn.provider': ['offline', 'ipwhois'], 'vpn.manualCountry': ['NL', ''], 'vpn.onlineFallback': [false, true], 'vpn.seen': [true, false], 'vpn.known': [[], ['203.0.113.0/24']],
+    'vpn.zoneChoice': [{ US: 'America/New_York' }, { US: 'America/Denver' }], canvasMode: ['blank', 'pattern'], 'webrtc.policy': ['auto', 'leave'], 'webrtc.jsMode': ['relay', 'filter'],
+    deferToBrave: [false, true], excludedSites: [[], ['a.example']], 'autoCheck.mode': same, 'home.ip': ['198.51.100.9', ''], 'home.ip2': ['2001:db8::1', ''], 'home.countryCode': ['GR', ''], 'home.savedAt': same,
+    'connection.homeMatch': ['country', 'ip'], 'connection.auto': [false, true], 'connection.onDrop': ['browse', 'pause'], 'connection.onExitChange': ['all', 'mark'],
+  };
+  for (const k of Object.keys(DEFAULT_SETTINGS.modules)) table[`modules.${k}`] = k === 'detect' ? same /* it only counts */ : [true, false];
+  const paths = (rules, at = '') => Object.entries(rules).flatMap(([k, r]) => (typeof r === 'function' || r.list || r.key ? [at + k] : paths(r, `${at}${k}.`)));
+  assert.deepEqual(paths(RULES).sort(), Object.keys(table).sort());
+  const put = (s, path, v) => {
+    const out = structuredClone(s);
+    const keys = path.split('.');
+    const last = keys.pop();
+    keys.reduce((o, k) => o[k], out)[last] = v;
+    if (path === 'vpn.manualCountry') out.vpn.provider = 'manual';
+    if (/home/.test(path)) for (const [k, d] of Object.entries({ ip: '198.51.100.9', countryCode: 'GR' })) if (k !== last) out.home[k] = d;
+    return out;
+  };
+  for (const [path, change] of Object.entries(table)) {
+    if (change === same) continue;
+    const [before, after] = change.map((v) => put(now, path, v));
+    assert.equal(weakerThan(before, after).length, 1, `${path}: ${JSON.stringify(weakerThan(before, after))}`);
+    assert.deepEqual(weakerThan(before, before), [], path);
+  }
+  // following the VPN comes before what was chosen, so it's what counts when a file stops that
+  const own = (o) => { const s = structuredClone(now); Object.assign(s.vpn, o.vpn); Object.assign(s.persona, o.persona); return s; };
+  assert.deepEqual(weakerThan(own({ vpn: { syncTimezone: true }, persona: { timezone: 'Asia/Tokyo' } }), own({ vpn: { syncTimezone: false }, persona: { timezone: 'Asia/Tokyo' } })), ['The clock no longer follows the VPN']);
+  assert.deepEqual(weakerThan(own({ vpn: { syncLanguage: true } }), own({ vpn: { syncLanguage: false }, persona: { languages: 'el-GR,el' } })), ['Your languages no longer follow the VPN']);
+  // the other direction of two of them protects less as well
+  assert.equal(weakerThan(put(now, 'vpn.zoneChoice', { US: 'America/New_York' }), put(now, 'vpn.zoneChoice', {})).length, 1);
+  assert.equal(weakerThan(put(now, 'vpn.provider', 'manual'), put(now, 'vpn.provider', 'offline')).length, 1);
+});
+
+test('a file says when its settings together show the real device, also when none of them does alone', () => {
+  const set = (o) => { const s = structuredClone(DEFAULT_SETTINGS); for (const [k, v] of Object.entries(o)) Object.assign(s[k], v); return s; };
+  const home = { ip: '198.51.100.9', ip2: '', countryCode: 'GR' };
+  const real = /real device|pauses/;
+  assert.match(weakerThan(set({}), set({ vpn: { type: 'system' }, connection: { auto: true }, home })).join(), real);
+  assert.match(weakerThan(set({ connection: { onDrop: 'pause' } }), set({ vpn: { type: 'system' }, connection: { onDrop: 'pause' }, home })).join(), real);
+  assert.match(weakerThan(set({ vpn: { type: 'system' }, connection: { onDrop: 'pause' } }), set({ vpn: { type: 'system' }, connection: { onDrop: 'pause' }, home })).join(), real);
+  // another warning doesn't hide it
+  const said = weakerThan(set({}), set({ vpn: { type: 'system', known: ['203.0.113.0/24'] }, connection: { auto: true }, home }));
+  assert.match(said.join(), real);
+  assert.match(said.join(), /203\.0\.113\.0/);
+  // only an exit with two addresses, one of them at home, or a VPN network the file leaves out makes the difference
+  const pause = (o) => set({ vpn: { type: 'system', ...o.vpn }, connection: { onDrop: 'pause', homeMatch: 'ip', ...o.connection }, home });
+  assert.match(weakerThan(pause({ connection: { auto: true } }), pause({ connection: { auto: false } })).join(), real);
+  assert.match(weakerThan(pause({ vpn: { known: ['192.0.2.0/24'] } }), pause({ vpn: { known: [] } })).join(), real);
+  // turning the VPN guard on with a home connection protects more
+  assert.deepEqual(weakerThan(set({}), set({ vpn: { type: 'system' }, home })), []);
+});

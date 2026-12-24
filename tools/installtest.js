@@ -108,7 +108,7 @@ try {
   check('and the popup says "Disguised" (no VPN here)', t.title === 'Disguised' && !t.green && t.version === `v${version}`, `${t.title}, ${t.version}`);
   const seed = (await stored(b)).masterSeed;
   check('an identity of its own', /^[0-9a-f]{32}$/.test(seed));
-  check('no "clear cookies" permission at install', !(await ask(b, () => chrome.permissions.contains({ permissions: ['browsingData'] }))));
+  check('no permission to see cookies at install', !(await ask(b, () => chrome.permissions.contains({ permissions: ['cookies'] }))));
   check('no errors at the extension', !(await errorsOf(b)).length, (await errorsOf(b)).join(' | '));
   await b.c.close();
   // ---------------- browser restart ----------------

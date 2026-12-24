@@ -85,4 +85,13 @@ export async function enableUserScripts(context, id) {
   await page.close();
 }
 
+/**
+ * From now on Alibi's lookups see a VPN. Before the settings turn guarding on: the real answer could come late, and
+ * then counts as an older one without the VPN, for which sites wait until Alibi has looked again.
+ */
+export const seesVpn = (worker) => worker.evaluate(() => {
+  globalThis.realFetch = globalThis.realFetch || globalThis.fetch;
+  globalThis.fetch = async (u, o) => (/cdn-cgi\/trace|ipify/.test(u) ? new Response('ip=185.94.192.217\nloc=BG\n') : globalThis.realFetch(u, o));
+});
+
 export { expect };

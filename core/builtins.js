@@ -43,6 +43,7 @@ const strPad = uncurry(String.prototype.padStart);
 const strCharCodeAt = uncurry(String.prototype.charCodeAt);
 const strTrim = uncurry(String.prototype.trim);
 const arrJoin = uncurry(Array.prototype.join);
+const arrIndexOf = uncurry(Array.prototype.indexOf);
 // push() itself would run a setter that a page put on Array.prototype[0]
 const arrPush = (list, value) => { rawDefine(list, list.length, { __proto__: null, value, writable: true, enumerable: true, configurable: true }); };
 const ITERATOR = Symbol.iterator;
@@ -66,14 +67,21 @@ const each = (list) => ({
   },
 });
 const RegExp_ = RegExp;
+const parseHex = parseInt;
+const fromCodePoint = String.fromCodePoint;
 const reExec = uncurry(RegExp.prototype.exec);
+/** The page let us run out of stack. What it asked for must fail then, not go on without Alibi. */
+// A regular expression that finds no room says so with a SyntaxError.
+const stackErrors = (G) => [G.RangeError.prototype, G.SyntaxError.prototype];
+const ownStackErrors = stackErrors(globalThis);
+const outOfStack = (e, kinds = ownStackErrors) => e !== null && typeof e === 'object' && (rGetProto(e) === kinds[0] || rGetProto(e) === kinds[1]);
 const JSONstringify = JSON.stringify;
 const JSONparse = JSON.parse;
 const isArray = Array.isArray;
 const encodeURI_ = encodeURIComponent;
-const decodeURI_ = decodeURIComponent;
 const atob_ = typeof atob === 'undefined' ? null : atob; // this and some others: not in a worklet
 const U8 = Uint8Array;
+const u8Slice = uncurry(U8.prototype.slice);
 const TD = typeof TextDecoder === 'undefined' ? null : TextDecoder;
 const tdDecode = TD && uncurry(TD.prototype.decode);
 const CE = typeof CustomEvent === 'undefined' ? null : CustomEvent;
@@ -118,6 +126,15 @@ const MathFloor = Math.floor;
 const MathImul = Math.imul;
 const MathAbs = Math.abs;
 const isView = ArrayBuffer.isView;
+const bufferSize = rGOPD(ArrayBuffer.prototype, 'byteLength').get;
+const isBuffer = (b) => {
+  try {
+    rApply(bufferSize, b, []);
+    return true;
+  } catch (_) {
+    return false;
+  }
+};
 const viewFill = uncurry(Uint8Array.prototype.fill); // any typed array's
 // A page can give its own array another `length`, or replace the getter: ask the browser's.
 const TypedP = rGetProto(Uint8Array.prototype);
@@ -125,7 +142,8 @@ const viewLen = uncurry(rGOPD(TypedP, 'length').get);
 const viewKind = uncurry(rGOPD(TypedP, Symbol.toStringTag).get); // 'Uint8Array', undefined for no typed array
 
 const MARK = 'alibi-core';
-const MAX_NOISE_PIXELS = 1 << 20; // skip noise on huge canvases (games, editors)
+const MANY_PIXELS = 1 << 20; // from here on only every eighth row gets the pattern: games and video, many times a second
+const MAX_NOISE_PIXELS = 1 << 26; // more than that isn't copied to be saved (a quarter of a gigabyte)
 
 // Shared by every Alibi in this site's frames: the texts their hooks show, and the realms
 // (Function.prototype objects) one of them patched already.
@@ -136,6 +154,11 @@ const makeFamily = () => ({
   noisy: new WeakSet(), twoD: new WeakSet(), // canvases, see canvas.js
   synth: new WeakSet(), rendered: new WeakSet(), noised: new WeakSet(), // sounds, see audio.js
   worklets: new WeakMap(), // see worklets.js
+  // blob: URL -> the Blob the page made it from, so workers can be wrapped without reading
+  // the blob back (some sites' connect-src forbids fetching blob: URLs).
+  blobs: ObjCreate(null),
+  wrapped: ObjCreate(null), // our own URL of a worker -> the page's, and how many lines of ours come first
+  live: new WeakSet(), lines: new WeakMap(), // windows with open connections or workers; how to tell bridge.js there. See api.js
 });
 
 /** Find the object in o's prototype chain that owns `k` (worker/window globals). */

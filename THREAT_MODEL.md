@@ -25,9 +25,12 @@ While Alibi runs in the page, with *Allow User Scripts* on:
 
 While Alibi blocks, once it has recognised your VPN and with *Block sites* chosen:
 
-- None of 21 tested ways to contact a server gets a connection out of a page, in Chromium, Edge or Brave.
+- None of the tested ways to contact a server gets a connection out of a page, in Chromium, Edge or Brave: 21 in the network tests, and
+  payment checks, passkeys, the browser's own sign-in window and installing web apps, which no blocking rule sees. That also holds for a page that was on
+  its way when the VPN dropped, and for frames and tabs that begin while sites are blocked. Two exceptions: a network error report
+  sent in the moment of the drop, and the browser's own services, see below.
   That includes workers, calls (STUN and TURN) and WebTransport. See [NETWORK_TESTS.md](NETWORK_TESTS.md).
-- WebSockets, calls, event streams and responses a page is still reading (`fetch`) from before the drop are closed. A page with a worker
+- WebSockets (`WebSocketStream` too), calls, event streams and responses a page is still reading (`fetch`) from before the drop are closed. A page with a worker
   Alibi can't reach is loaded again, which ends that worker.
 
 ## Degraded: Alibi works, but not fully, and says so
@@ -51,7 +54,8 @@ An unknown always counts as bad. Alibi never shows full protection because the p
   is disguised there. The popup says so while Alibi guards.
 - Files the browser's download manager is already fetching. Alibi has no say over those.
 - Sites where you turned Alibi off, the browser's own pages, and the extension store.
-- You pressed *Allow*: lifts the block until the VPN exit changes.
+- You pressed *Allow*: lifts the block until the VPN exit changes. Alibi asks once a minute then: for so long a VPN app that comes on without a sign can stay
+  unnoticed, and pages show the timezone of home.
 - Other extensions and the browser's own traffic, such as suggestions for what you type in the address bar. They still get through while sites are blocked. A VPN
   extension needs that to connect again.
 - Somebody watching the network, your VPN provider, and anybody with access to your computer or browser profile.
@@ -71,6 +75,18 @@ Measured, and not fixable by an extension:
   doesn't wait.
 - **Edge looks up the name** of a page before asking any rule. Your DNS server sees the name. No connection follows.
 - **A network change takes a moment to be reported.** A request can leave in between.
+- **Workers on sites with a strict security policy** can lose something. To reach a worker, Alibi starts it from an address of its own, and it then
+  follows the page's policy instead of the one sent with its file. Where the page forbids WebAssembly, `eval` or other servers, so
+  does its worker. On a very busy computer a page can start a shared worker before Alibi knows the policy, and the browser refuses it: load the page again. If a site breaks because of it, turn *Workers* off there under *Broken?*; its workers then see your real device.
+- **What the browser asks for itself skips an extension's rules.** Payment checks, passkeys of another site, the browser's sign-in window and installing a web app carry your
+  real language and the real system in their headers, also with others set. That matters only if you've set another language or system. While
+  sites are blocked, Alibi refuses to start them; a sign-in window that was already open when the VPN dropped can still finish.
+- **The browser's own services** (updates, push messages, reading aloud with a voice from the cloud, loading a language for translation) talk to
+  the browser's maker, not to a site, and don't ask an extension. While sites are blocked, Alibi only stops speech recognition.
+- **Network error reports** (`NEL`): a site can have the browser tell a server about failed requests, up to a minute later. The browser sends these
+  past every rule, also while sites are blocked, and so from your real address. When Alibi starts blocking, it has the browser forget them, and whom to tell.
+  Measured in Chromium and Edge: none came in the minute after that, and some did without it. Brave sent none either way. A report that goes out in the
+  moment before Alibi notices the drop can't be stopped, and private windows weren't tested. Your VPN's kill switch covers those. Reports a page's own policy asks for (`Reporting-Endpoints`) are off.
 - Some browser-level differences can't be hidden from a script, such as timing.
 
 ## Alibi next to your VPN, not instead of it
@@ -149,37 +165,57 @@ for scripts that hash what they get, which is what the common ones do. It doesn'
   site, and it is your computer's own. A stronger pattern would be easier to notice and could be averaged away.
 - Up to 2.2.0 a short text came back unchanged on about one site in 20. The pattern is five times as dense now, but a drawing
   of a few dozen pixels can still have none in it. Half-transparent pixels never have.
-- Four ways out carry no pattern at all: `VideoFrame`, `captureStream`, WebGPU, and the buffers of WebGL2.
-- The sound pattern has the same limit: it is tiny, and a script can round it away.
+- Four ways out carry no pattern at all: `VideoFrame`, `captureStream`, WebGPU, and the buffers of WebGL2. Nor do pictures saved from a canvas with
+  more than 67 million pixels. From a million on, only every eighth row has it.
+- The pattern can get in the way of charts, maps and 3D viewers that find what you point at by its colour in a hidden picture. In our test about
+  1 in 20 of such reads was off. Turn *Canvas* or *WebGL* off for a site where clicks land on the wrong thing.
+- A script can notice the pattern in a flat area, by comparing it with the colour it drew there itself.
+- The sound pattern has the same limit: it is tiny, and a script can round it away. Sound read in an `AudioWorklet` has none at all, so a script
+  that hashes it there gets the same result on every site.
 - The pattern can't be used to find out another site's. It comes from a 64-bit key per site, made with SHA-256 from a
   secret that Alibi's script keeps out of a page's reach, and is applied with a keyed hash (HalfSipHash-2-4). Up to 2.2.0 the key had 32
   bits: we found it from one picture in 2 seconds. That gave a site its own pattern, not the secret or another site's key.
 
 **Never share** (*Protection → Advanced → Pictures sites draw*) closes this, except for a page that
-[looks into its own new frame](#known-residual-vulnerabilities) in time: every other read gives a white picture, the
+[looks into its own new frame](#known-residual-vulnerabilities) in time: every other read of a canvas gives a white picture, the
 same on every site and every computer. What a site draws stays visible to you. A test reads one text back in over 20
 ways, in pages, workers and sandboxed frames, and none gives anything of the real picture. What it costs:
 
 - Image editors, some captchas and sites that make pictures for you to save stop working. Turn *Drawing* off for those
   sites; they then get the real picture.
 - WebGPU looks as if the computer had none.
-- Few people browse like this, so a site can notice it.
+- Few people browse like this, so a site can notice it: even a plain coloured box comes back white.
 - It covers pictures, not sound. How long drawing takes can still be measured, and workers Alibi can't get into still
-  read the real picture. In Brave, a drawing of plain coloured boxes comes back with Brave's own pattern.
+  read the real picture.
 
 ## Known residual vulnerabilities
 
 - **A page can look into its own new frame before the browser starts any extension.** There it finds the real
   timezone and the real built-in functions, and with those the real pictures and the real graphics card, also with *Never share*.
   A script has to be written for this on purpose. No extension can close it: the browser starts them after that moment.
-- In that same moment it can take over the link to Alibi in **that one frame**, and lie about it to the popup. Not in the page around it.
+  Watching the frame while it loads is one way. Others need no waiting: a script or a custom element that is put into the page in the same call as the
+  frame runs before that call comes back to Alibi, and `select[0] = option` with a frame in the option can't be covered.
+- **The browser asks a list it found for a `then` before anybody gets it**, and a page can put one on `Object.prototype`. A script made for that sees
+  the sound before the pattern goes in, how many cameras and microphones there really are, the names of all installed fonts if you allowed the site to ask for them, and with another
+  system chosen as your device, the real one.
+- **The browser writes some texts in its own language** and doesn't let an extension change them, such as the hint for an empty required field
+  (`validationMessage`). They show it when you've set another language. The voices installed for reading aloud (`speechSynthesis`) give it away as well:
+  hiding them would take reading aloud from sites. So does the keyboard layout (`navigator.keyboard`), and the letters you type.
+- **The outline of text in an SVG picture** can be measured by letting other text flow around it (`shape-outside`), *Never share* or not. That takes a
+  script made for it.
+- **An empty window whose page let go of it** (`opener` set to nothing, then sent to an empty page again) isn't covered: nothing there tells Alibi
+  whose it is. That takes a script made for it, which could also look early.
+- **A worker's `XMLHttpRequest`** doesn't say which script sent it: the browser gives no way to. A site that checks this can refuse it.
+- In that same moment it can take over the link to Alibi in **that one frame**, and lie about it to the popup. In the page
+  around it, it can take the pattern off canvases and lie about which windows are covered. *Never share* and the identity seed aren't reachable that way.
 - In rare cases the browser starts `bridge.js` late. Alibi waits for it until just before the page's first
   content. If it comes even later, the page still gets the made-up device, but in a private window it may be the one of your
   normal windows. Not seen in 160 tries in Chromium since the fix.
-- **Sandboxed, `data:`, `srcdoc` and `blob:` frames get this site's values a moment later.** The browser doesn't run user scripts there, so
+- **Sandboxed and `data:` frames, and tabs a site opens with a page of its own making (`blob:`), get this site's values a moment later.** The browser doesn't run user scripts there, so
   Alibi starts with stand-ins (8 threads, 8 GB, a common graphics card, UTC, canvas noise nobody can repeat) and puts the real made-up values in
   once its background has answered. Functions a script kept from the first moment are covered as well. Not hidden in that moment: your
-  operating system, browser and language. And a script made for it can see that the values change once.
+  operating system, browser and language. And a script made for it can see that the values change once. A page that writes down the time right at its
+  start, like "printed on" in an invoice, shows it in UTC.
   There are no stand-ins for the device with *Navigator*, *Canvas* or *WebGL* turned off in the preferences, and in Brave's own mode Brave
   decides what the hardware looks like.
 - **A page can notice that Alibi is there** when its own code runs in the middle of a call Alibi covers, for example in the

@@ -1,6 +1,6 @@
 // Fonts — only a stock install's fonts (plus the page's web fonts) can be found
 function coverFonts(K) {
-  const { cfg, G, M, reader, isWorker, hookMethod, hookAccessor, hookCtor, pThen } = K;
+  const { cfg, G, M, reader, isWorker, hookMethod, hookAccessor, hookCtor, then } = K;
   // Covers canvas text (the font setter), FontFace local() sources and queryLocalFonts().
   // Text measured in the page layout still uses real fonts: hiding them there would change how
   // every page looks.
@@ -121,7 +121,7 @@ function coverFonts(K) {
       const mine = [];
       for (let i = 0; i < hide.length; i++) {
         try {
-          const ff = new FF(hide[i], 'url(data:font/woff2,x)', { unicodeRange: 'U+10FFFD' });
+          const ff = new FF(hide[i], 'url(data:font/woff2,x)', { __proto__: null, unicodeRange: 'U+10FFFD' });
           rApply(ffsAdd, fontSet, [ff]);
           wsAdd(blanks, ff);
           arrPush(mine, ff);
@@ -151,35 +151,55 @@ function coverFonts(K) {
 
     // FontFace('X', 'local("Some Installed Font")') resolves only for stock fonts.
     if (G.FontFace) {
-      const LOCAL_RE = /local\(\s*(["']?)([^"')]*)\1\s*\)/g;
-      const maskSrc = (src) => {
-        if (typeof src !== 'string') return src;
+      // as the browser reads it: any case, comments, letters written as \6c, and an end that is missing
+      const LOCAL_RE = /local\((?:\s|\/\*[^]*?\*\/)*(["']?)([^"')]*)(?:\1|$)(?:\s|\/\*[^]*?\*\/)*(?:\)|$)/gi;
+      const ESCAPE_RE = /\\(?:([0-9a-f]{1,6})\s?|([^]))/gi;
+      const COMMENT_RE = /\/\*[^]*?\*\//g;
+      const replaced = (re, s, by) => {
+        let out = '';
+        let last = 0;
+        re.lastIndex = 0;
+        for (let m; (m = reExec(re, s)); last = m.index + m[0].length) out += strSlice(s, last, m.index) + by(m);
+        return out + strSlice(s, last);
+      };
+      const letter = (m) => {
+        const n = m[1] ? parseHex(m[1], 16) : 0;
+        return m[1] ? (n > 0 && n <= 0x10ffff ? fromCodePoint(n) : '\ufffd') : m[2];
+      };
+      const maskSrc = (given) => {
+        if (given === undefined || typeof given === 'symbol' || isView(given) || isBuffer(given)) return given; // no text: the font itself, or an error
+        let src = '' + given;
+        if (strIndexOf(src, '\\') >= 0) {
+          const read = replaced(ESCAPE_RE, src, letter);
+          LOCAL_RE.lastIndex = 0;
+          if (reExec(LOCAL_RE, read)) src = read;
+        }
         let out = '';
         let last = 0;
         LOCAL_RE.lastIndex = 0;
         let m;
         while ((m = reExec(LOCAL_RE, src))) {
-          const ok = fontAllowed(m[2]) || fontAllowed(arrJoin(strSplit(m[2], '-'), ' '));
+          const name = strTrim(m[1] ? m[2] : replaced(COMMENT_RE, m[2], () => ' '));
+          const ok = fontAllowed(name) || fontAllowed(arrJoin(strSplit(name, '-'), ' '));
           out += strSlice(src, last, m.index) + (ok ? m[0] : `local(${MISSING})`);
           last = m.index + m[0].length;
         }
         return last ? out + strSlice(src, last) : src;
       };
       hookCtor(G, 'FontFace', {
-        construct: (t, args, nt) => rConstruct(t, [args[0], maskSrc(args[1]), args[2]], nt),
+        construct: (t, args, nt) => rConstruct(t, args.length < 2 ? args : [args[0], maskSrc(args[1]), args[2]], nt),
       });
     }
 
     // queryLocalFonts(): drop what a stock install wouldn't list.
     const qlfOwner = G.queryLocalFonts && findOwner(G, 'queryLocalFonts');
-    const pThen = G.Promise.prototype.then;
     const familyOf = reader('FontData', 'family');
     if (qlfOwner && familyOf) {
-      hookMethod(qlfOwner, 'queryLocalFonts', (self, args, orig) => rApply(pThen, rApply(orig, self, args), [(list) => {
+      hookMethod(qlfOwner, 'queryLocalFonts', (self, args, orig) => then(rApply(orig, self, args), (list) => {
         const out = [];
         for (let i = 0; i < list.length; i++) if (fontAllowed(familyOf(list[i]))) arrPush(out, list[i]);
         return out;
-      }]));
+      }));
     }
   }
 }

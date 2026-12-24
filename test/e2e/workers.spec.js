@@ -1,7 +1,7 @@
 // Shared and service workers, live connections, the full site check and the setup page (1.5.0).
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
-import { test, expect, ORIGIN } from './fixtures.js';
+import { test, expect, ORIGIN, seesVpn } from './fixtures.js';
 
 const PAGE = `${ORIGIN}/test/e2e/page.html`;
 const WORKER = `${ORIGIN}/test/shared-worker.js`;
@@ -43,23 +43,29 @@ test('workers still start where the page\'s security policy forbids Alibi\'s wra
   const policies = ["worker-src 'self'", "script-src 'self' 'unsafe-inline' 'unsafe-eval'", "default-src 'self'", 'worker-src *',
     "child-src 'self'", 'script-src https: http:', "default-src 'none'; worker-src 'self'", "worker-src 'self' blob:", "script-src 'nonce-a' 'strict-dynamic'"];
   let meta = false;
-  await context.route('**/csp-*', (route) => {
-    const p = policies[Number(route.request().url().split('-').pop())];
-    return route.fulfill({ contentType: 'text/html', headers: meta ? {} : { 'content-security-policy': p }, body: `<title>csp</title>${meta ? `<meta http-equiv="Content-Security-Policy" content="${p}">` : ''}` });
+  // A real server: extensions don't see the headers of answers made up in the test browser once they change headers themselves.
+  const server = createServer((q, r) => {
+    const js = { '/worker.js': 'postMessage(1)', '/shared.js': 'onconnect = (e) => e.ports[0].postMessage({})' }[q.url];
+    const p = policies[Number(q.url.split('-').pop())];
+    r.writeHead(200, { 'content-type': js ? 'text/javascript' : 'text/html', ...(js || meta || !p ? {} : { 'content-security-policy': p }) });
+    r.end(js || `<title>csp</title>${meta ? `<meta http-equiv="Content-Security-Policy" content="${p}">` : ''}`);
   });
-  await context.route('**/worker-tz.js', (route) => route.fulfill({ contentType: 'text/javascript', body: 'postMessage(1)' }));
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  const base = `http://localhost:${server.address().port}`;
   for (meta of [false, true]) {
     for (let i = 0; i < policies.length; i++) {
-      const page = await open(context, `${ORIGIN}/csp-${i}`);
-      expect((await askShared(page)).error, `shared: ${policies[i]}`).toBeUndefined();
+      const page = await open(context, `${base}/csp-${i}`);
+      expect((await askShared(page, `${base}/shared.js`)).error, `shared: ${policies[i]}`).toBeUndefined();
       expect(await page.evaluate((u) => new Promise((resolve) => {
         const w = new Worker(u);
         w.onmessage = () => resolve('runs');
         w.onerror = () => resolve('broken');
-      }), `${ORIGIN}/worker-tz.js`), policies[i]).toBe('runs');
+      }), `${base}/worker.js`), policies[i]).toBe('runs');
       await page.close();
     }
   }
+  server.closeAllConnections();
+  server.close();
 });
 
 test('workers a page makes itself run, with Alibi in them, whatever its security policy says about scripts', async ({ alibi, context }) => {
@@ -280,8 +286,12 @@ test('full check: workers match, and its own reading isn\'t counted as tracking'
   expect(off['service-worker'].status).toBe('warn');
 });
 
+/** Pages load again. The status says so a moment before: the block is lifted last, when everything else is in place. */
+const lifted = (alibi) => expect.poll(() => alibi.worker.evaluate(async () => (await chrome.declarativeNetRequest.getSessionRules()).some((r) => r.id === 3003))).toBe(true);
+
 for (const kind of ['one the site\'s rules keep Alibi out of', 'one from a data: address', 'one on a site with the workers shield off', 'one started by a worker Alibi does reach']) {
   test(`VPN drop: the WebSocket of a worker Alibi can't reach is cut too (${kind})`, async ({ alibi, context }) => {
+    await seesVpn(alibi.worker);
     await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } });
     const exit = (ip, countryCode) => alibi.worker.evaluate(async (g) => {
       globalThis.realFetch = globalThis.realFetch || globalThis.fetch;
@@ -289,7 +299,7 @@ for (const kind of ['one the site\'s rules keep Alibi out of', 'one from a data:
       await globalThis.alibi.refreshGeo({ force: true });
     }, { ip, countryCode });
     await exit('185.94.192.217', 'BG');
-    await expect.poll(async () => (await alibi.state()).status.connection.block).toBe(false);
+    await lifted(alibi);
     const data = kind.includes('data:');
     const off = kind.includes('shield off');
     const nested = kind.includes('started by a worker');
@@ -326,3 +336,95 @@ for (const kind of ['one the site\'s rules keep Alibi out of', 'one from a data:
     }
   });
 }
+
+test('VPN drop: what a worker is still loading is stopped, and it can load again afterwards', async ({ alibi, context }) => {
+  await seesVpn(alibi.worker);
+  await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } });
+  const exit = (ip, countryCode) => alibi.worker.evaluate(async (g) => {
+    globalThis.realFetch = globalThis.realFetch || globalThis.fetch;
+    globalThis.fetch = async (u, o) => (String(u).startsWith('chrome-extension:') ? globalThis.realFetch(u, o) : new Response(`ip=${g.ip}\nloc=${g.countryCode}\n`));
+    await globalThis.alibi.refreshGeo({ force: true });
+  }, { ip, countryCode });
+  await exit('185.94.192.217', 'BG');
+  await lifted(alibi);
+  const open = new Set();
+  const server = createServer((q, r) => {
+    if (q.url.startsWith('/endless')) {
+      open.add(q.url);
+      r.writeHead(200, { 'content-type': 'text/plain' });
+      const more = setInterval(() => r.write('x'.repeat(100)), 50);
+      r.on('close', () => { clearInterval(more); open.delete(q.url); });
+      return;
+    }
+    r.writeHead(200, { 'content-type': q.url === '/w.js' ? 'text/javascript' : 'text/html' });
+    r.end(q.url === '/w.js' ? `const said = {};
+      const read = async (name, p) => { try { const b = (await p).body.getReader(); while (!(await b.read()).done); said[name] = 'done'; } catch (e) { said[name] = e.name; } };
+      read('fetch', fetch('endless?fetch'));
+      read('request', fetch(new Request('/endless?request')));
+      const x = new XMLHttpRequest(); x.open('GET', 'endless?xhr'); x.onabort = () => { said.xhr = 'abort'; }; x.send();
+      onmessage = async (e) => postMessage(e.data ? await fetch('/').then((r) => r.status, (f) => f.name) : said);` : '<title>loading</title>');
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    const page = await context.newPage();
+    await page.goto(`http://localhost:${server.address().port}/`);
+    await page.evaluate(() => { window.w = new Worker('/w.js'); });
+    const ask = (what) => page.evaluate((x) => new Promise((r) => { window.w.onmessage = (e) => r(e.data); window.w.postMessage(x); }), what);
+    await expect.poll(() => open.size).toBe(3);
+    await exit('198.51.100.9', 'GR');
+    await expect.poll(() => open.size, { timeout: 5000 }).toBe(0);
+    expect(await ask(false)).toEqual({ fetch: 'AbortError', request: 'AbortError', xhr: 'abort' });
+    await exit('185.94.192.217', 'BG');
+    await lifted(alibi);
+    await expect.poll(() => ask(true)).toBe(200);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('requests of a worker say who sent them, and approved scripts load, like without Alibi', async ({ alibi, context }) => {
+  const seen = [];
+  const server = createServer((q, r) => {
+    if (q.url.startsWith('/ref')) seen.push(`${q.url} ${(q.headers.referer || 'nobody').replace(/^http:\/\/[^/]+/, '')}`);
+    const js = /\.js/.test(q.url);
+    r.writeHead(200, { 'content-type': js ? 'text/javascript' : 'text/html', ...(q.url === '/types' ? { 'content-security-policy': "require-trusted-types-for 'script'" } : {}) });
+    r.end(q.url === '/w/w.js' ? `(async () => {
+      const said = [];
+      let i = 0;
+      for (const f of [(u) => fetch(u), (u) => fetch(u, { referrer: '/some/page' }), (u) => fetch(u, { referrer: 'https://other.example/' }), (u) => fetch(u, { referrer: '' }), (u) => fetch(new Request(u)),
+        (u) => fetch(new Request(u, { referrer: '/other' })), (u) => fetch(new Request(u), { referrerPolicy: 'no-referrer' }), (u) => fetch(new Request(u, { referrerPolicy: 'no-referrer' })), (u) => fetch(u, { referrer: 'http://[' })]) {
+        try { await f('/ref' + i++); said.push('ok'); } catch (e) { said.push(e.name); }
+      }
+      postMessage(said);
+    })()` : js ? 'self.loaded = (self.loaded || 0) + 1;' : '<title>x</title>');
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  const base = `http://localhost:${server.address().port}`;
+  const run = async () => {
+    const page = await context.newPage();
+    await page.goto(`${base}/`);
+    const said = await page.evaluate(() => new Promise((r) => { const w = new Worker('/w/w.js'); w.onmessage = (e) => r(e.data); w.onerror = (e) => r(e.message); }));
+    await page.goto(`${base}/types`);
+    const loaded = await page.evaluate((b) => new Promise((r) => {
+      const policy = trustedTypes.createPolicy('page', { createScriptURL: (x) => x });
+      const code = `const p = trustedTypes.createPolicy('worker', { createScriptURL: (x) => x }); try { importScripts(p.createScriptURL('${b}/a.js'), p.createScriptURL('${b}/b.js')); postMessage(self.loaded); } catch (e) { postMessage(e.message); }`;
+      const w = new Worker(policy.createScriptURL(URL.createObjectURL(new Blob([code]))));
+      w.onmessage = (e) => r(e.data);
+      w.onerror = (e) => r(e.message);
+    }), base);
+    await page.close();
+    return { said, loaded, seen: seen.splice(0) };
+  };
+  try {
+    const on = await run();
+    await alibi.set({ enabled: false });
+    const off = await run();
+    expect(on).toEqual(off);
+    expect(on.loaded).toBe(2);
+    expect(on.seen[0]).toBe('/ref0 /w/w.js');
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});

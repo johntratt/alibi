@@ -18,7 +18,7 @@ for f in background.js background.bundle.js popup.js backup.js welcome.js lib/*.
   echo "ok (module)  $f"
 done
 # Classic scripts injected into pages (.cjs = script semantics despite package.json "type": "module")
-for f in inject.js bridge.js tie.js veil/*.js core/*.js test/*.js test/e2e/sw-fetch.js test/e2e/zone-worker.js tools/proxywatch/*.js; do
+for f in inject.js bridge.js tie.js veil/*.js core/*.js test/*.js test/e2e/sw-fetch.js test/e2e/zone-worker.js test/e2e/address-worker.js tools/proxywatch/*.js; do
   checked+=("$f")
   cp "$f" "$tmp/x.cjs"
   node --check "$tmp/x.cjs"

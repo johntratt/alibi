@@ -13,7 +13,7 @@ import { checkData } from './update-geoip.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const FILES = [
-  'manifest.json', 'background.bundle.js', 'tie.js', 'bridge.js', 'inject.js', 'veil/device.js', 'veil/clock.js', 'veil/blank.js', 'popup.html', 'popup.css', 'popup.js',
+  'manifest.json', 'background.bundle.js', 'tie.js', 'bridge.js', 'inject.js', 'veil/device.js', 'veil/clock.js', 'veil/blank.js', 'veil/held.js', 'popup.html', 'popup.css', 'popup.js',
   'backup.html', 'backup.js', 'welcome.html', 'welcome.js', 'LICENSE',
 ];
 const DATA = ['data/geoip.bin', 'data/vpn-nets.bin', 'data/geoip-meta.json']; // named: a stray file in there must not ship

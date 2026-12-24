@@ -78,3 +78,16 @@ test('device data: every line has the form the code expects', () => {
     }
   }
 });
+
+test('no device that was never sold: many threads with 4 GB, a Mac chip with cores it never had', () => {
+  const sold = { M1: [8], 'M1 Pro': [8, 10], M2: [8], 'M2 Pro': [10, 12], M3: [8], 'M3 Pro': [11, 12] };
+  for (const tier of ['auto', 'low', 'high']) {
+    for (let i = 0; i < 300; i++) {
+      const pc = build({ ...PCS.windows, hardwareConcurrency: 24, deviceMemory: 8 }, `s${i}`, { tier });
+      assert.ok(pc.nav.hardwareConcurrency < 12 || pc.nav.deviceMemory >= 8, `${pc.nav.hardwareConcurrency} threads, ${pc.nav.deviceMemory} GB`);
+      const mac = build(PCS.windows, `s${i}`, { tier, os: 'macos' });
+      const chip = /Apple (M\d(?: Pro)?),/.exec(mac.gpu.renderer)[1];
+      assert.ok(sold[chip].includes(mac.nav.hardwareConcurrency), `${chip} with ${mac.nav.hardwareConcurrency} cores`);
+    }
+  }
+});

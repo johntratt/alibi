@@ -1,7 +1,15 @@
 // Workers — bootstrap blob carrying this core + config
 function coverWorkers(K) {
-  const { cfg, G, ctx, api, reader, ErrorC, M, isWorker, site, change, hookMethod, spoofGetter, hookCtor, pThen } = K;
+  const { cfg, G, ctx, api, reader, ErrorC, M, isWorker, site, change, hookMethod, hookAccessor, spoofGetter, hookCtor, then } = K;
   const BlobC = G.Blob;
+  const { blobs, wrapped } = api.family;
+  const noHash = (url) => {
+    const hash = strIndexOf(url, '#');
+    return hash === -1 ? url : strSlice(url, 0, hash);
+  };
+  // errors of the browser's functions in here are this window's
+  const kinds = stackErrors(G);
+  const full = (e) => outOfStack(e) || outOfStack(e, kinds);
   const createURL = G.URL && G.URL.createObjectURL;
   const revokeURL = G.URL && G.URL.revokeObjectURL;
   const URLC = G.URL;
@@ -54,16 +62,34 @@ function coverWorkers(K) {
     rApply(xSend, x, []);
     return rApply(xText, x, []);
   }
+  /** Like the browser: a % that starts no code stays, and any bytes will do. The rest of an address is plain ASCII. */
+  function percentBytes(text) {
+    const hex = (i) => {
+      const c = strCharCodeAt(text, i);
+      return c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1;
+    };
+    const out = new U8(text.length);
+    let n = 0;
+    for (let i = 0; i < text.length; i++) {
+      const c = strCharCodeAt(text, i);
+      if (c === 37 && i + 2 < text.length && hex(i + 1) >= 0 && hex(i + 2) >= 0) {
+        out[n++] = hex(i + 1) * 16 + hex(i + 2);
+        i += 2;
+      } else out[n++] = c;
+    }
+    return u8Slice(out, 0, n);
+  }
   function dataUrlText(url) {
     const hash = strIndexOf(url, '#');
     if (hash !== -1) url = strSlice(url, 0, hash);
     const comma = strIndexOf(url, ',');
     if (comma === -1) return null;
-    const body = decodeURI_(strSlice(url, comma + 1));
-    if (!reExec(/;\s*base64\s*$/i, strSlice(url, 0, comma))) return body;
-    const bin = atob_(body);
-    const bytes = new U8(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = strCharCodeAt(bin, i);
+    let bytes = percentBytes(strSlice(url, comma + 1));
+    if (reExec(/;\s*base64\s*$/i, strSlice(url, 0, comma))) {
+      const bin = atob_(tdDecode(new TD(), bytes));
+      bytes = new U8(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = strCharCodeAt(bin, i);
+    }
     return tdDecode(new TD(), bytes);
   }
   function makeBlobUrl(src) {
@@ -93,14 +119,16 @@ function coverWorkers(K) {
     let bootUrl = null;
     const load = () => JSONstringify(bootUrl = makeBlobUrl(call() + '//# sourceURL=' + MARK + '.js'));
     let mainUrl;
+    let lines = 0; // of ours, in front of the page's
     if (strSlice(abs, 0, 5) === 'blob:') {
       // Loading our core from the worker is a script load of its own, which the page's policy can
       // refuse (Trusted Types, script-src without blob:), and the worker dies. So it goes in front
       // of the worker's own code. A module runs its imports first, so there only where it must.
       const head = isModule && !limits.load ? 'import ' + load() + ';\n' : inFront();
+      lines = strSplit(head, '\n').length - 1;
       // Page may revoke right after new Worker(): use the Blob it was made from if we saw it,
       // else read it back synchronously.
-      const known = api.blobs[abs];
+      const known = blobs[noHash(abs)];
       mainUrl = known
         ? rApply(createURL, URLC, [new BlobC(each([head, known]), { __proto__: null, type: 'text/javascript' })])
         : makeBlobUrl(head + readBlobSync(abs));
@@ -110,6 +138,7 @@ function coverWorkers(K) {
         ? 'import ' + load() + ';\nimport ' + own + ';'
         : limits.load ? inFront() + 'importScripts(' + own + ');' : 'importScripts(' + load() + ',' + own + ');');
     }
+    if (lines) wrapped[mainUrl] = { __proto__: null, lines, url: abs };
     if (!keep) rApply(sto, G, [() => {
       try {
         if (bootUrl) rApply(revokeURL, URLC, [bootUrl]);
@@ -122,7 +151,8 @@ function coverWorkers(K) {
     try {
       const scheme = urlPart('protocol', u, workerBase());
       return scheme === 'data:' || scheme === 'blob:' || urlPart('origin', u, workerBase()) === home;
-    } catch (_) {
+    } catch (e) {
+      if (full(e)) throw e;
       return false;
     }
   }
@@ -169,6 +199,21 @@ function coverWorkers(K) {
     docAdd(w, 'error', on);
     docAdd(w, 'message', () => { alive = true; }, { __proto__: null, once: true });
   }
+  // An error in a worker from a blob: names our address, and its line counts ours in front.
+  if (isWorker && ctx.workerUrl && cfg.ownLines) wrapped[G.location.href] = { __proto__: null, lines: cfg.ownLines, url: ctx.workerUrl };
+  if (ErrorEventP) {
+    const ours = (e) => wrapped[rApply(evFile, e, [])];
+    hookAccessor(ErrorEventP, 'lineno', (self, og) => {
+      const line = rApply(og, self, []);
+      const w = ours(self);
+      return w && line > w.lines ? line - w.lines : line;
+    });
+    hookAccessor(ErrorEventP, 'filename', (self, og) => {
+      const file = rApply(og, self, []);
+      const w = wrapped[file];
+      return w ? w.url : file;
+    });
+  }
   // Trusted Types: such a page only starts workers from addresses one of its own policies approved.
   // Ours gets its approval from the same policy, without the page's function being asked. A policy
   // of our own would be refused wherever the page names the ones it allows, and reported.
@@ -209,6 +254,7 @@ function coverWorkers(K) {
   /** Another origin's script is an error. Should the browser start one all the same, it has no Alibi. */
   function startPlain(t, args, nt) {
     const w = rConstruct(t, args, nt);
+    api.live(G);
     api.plain++;
     return w;
   }
@@ -232,6 +278,7 @@ function coverWorkers(K) {
     try {
       wrapped = wrapWorkerUrl(url.text, args[1], false, limits);
     } catch (e) {
+      if (full(e)) throw e;
       why('preparing the worker', e);
       wrapped = null;
     }
@@ -239,9 +286,11 @@ function coverWorkers(K) {
       try {
         const w = rConstruct(t, [trustedUrl(wrapped), args[1]], nt);
         api.workers++;
+        api.live(G);
         watchStart(w, moduleType(args[1]));
         return w;
       } catch (e) {
+        if (full(e)) throw e;
         /* CSP worker-src blocked blob: -> fall back to the unpatched worker */
         why('starting the worker', e);
       }
@@ -256,13 +305,13 @@ function coverWorkers(K) {
     hookMethod(URLC, 'createObjectURL', (self, args, orig) => {
       const url = rApply(orig, self, args);
       try {
-        if (args[0] && rApply(isBlob, BlobP, [args[0]])) api.blobs[url] = args[0];
+        if (args[0] && rApply(isBlob, BlobP, [args[0]])) blobs[url] = args[0];
       } catch (_) { /* ignore */ }
       return url;
     });
     hookMethod(URLC, 'revokeObjectURL', (self, args, orig) => {
       try {
-        delete api.blobs['' + args[0]];
+        delete blobs[noHash('' + args[0])];
       } catch (_) { /* ignore */ }
       return rApply(orig, self, args);
     });
@@ -286,9 +335,12 @@ function coverWorkers(K) {
           url = sharedUrls[key] || (sharedUrls[key] = wrapWorkerUrl(read.text, args[1], true, limits));
           if (url) {
             api.workers++;
+            api.live(G);
             return rConstruct(t, [trustedUrl(url), args[1]], nt);
           }
-        } catch (_) { /* can't be wrapped here: the page gets its plain worker */ }
+        } catch (e) { // can't be wrapped here: the page gets its plain worker
+          if (full(e)) throw e;
+        }
         return startPlain(t, args, nt);
       },
     });
@@ -301,6 +353,7 @@ function coverWorkers(K) {
     hookCtor(G, name, {
       construct: (t, args, nt) => {
         const w = rConstruct(t, args, nt);
+        api.live(G);
         api.loose++;
         return w;
       },
@@ -309,7 +362,7 @@ function coverWorkers(K) {
 
   /** Relay only and no relay: a call with these settings opens, and contacts nobody. */
   const mute = (conf) => ObjCreate(conf, {
-    iceTransportPolicy: { value: 'relay', enumerable: true }, iceServers: { value: [], enumerable: true },
+    iceTransportPolicy: { __proto__: null, value: 'relay', enumerable: true }, iceServers: { __proto__: null, value: [], enumerable: true },
   });
   // Live connections the page opened, so they can be closed the moment the VPN drops.
   // [name, is it still open, what to call it]
@@ -317,6 +370,7 @@ function coverWorkers(K) {
     ['WebSocket', (s, state) => state('readyState') < 2, (s, state) => urlPart('host', state('url'))],
     ['EventSource', (s, state) => state('readyState') < 2, (s, state) => urlPart('host', state('url'))],
     ['RTCPeerConnection', (s, state) => state('signalingState') !== 'closed', () => 'call'],
+    ['WebSocketStream', null, (s, state) => urlPart('host', state('url'))],
     ['WebTransport', null, (s, state, args) => urlPart('host', '' + args[0], workerBase())],
   ])) {
     if (!cfg.closeOnDrop || !WeakRef_ || typeof G[name] !== 'function') continue;
@@ -333,10 +387,11 @@ function coverWorkers(K) {
         let args = given;
         let wanted = null; // the page's own settings, while the call is muted
         if (api.held && isCall) { // blocking rules don't reach calls
-          wanted = args[0] && typeof args[0] === 'object' ? args[0] : {};
+          wanted = args[0] && typeof args[0] === 'object' ? args[0] : ObjCreate(null);
           args = [mute(wanted), args[1]];
         }
         const made = rConstruct(t, args, nt);
+        api.live(G);
         const old = api.sockets;
         const live = [];
         for (let i = 0; i < old.length; i++) if (old[i].open()) arrPush(live, old[i]);
@@ -402,7 +457,7 @@ function coverWorkers(K) {
     const PromiseC = G.Promise;
     const promiseReject = PromiseC.reject;
     // Native rejections created from inside our hook carry our frame in their stack: scrub it.
-    const scrubRejection = (p) => rApply(pThen, p, [undefined, (e) => { throw scrub(e, ErrorC); }]);
+    const scrubRejection = (p) => then(p, undefined, (e) => { throw scrub(e, ErrorC); });
     // One installed before Alibi would keep seeing the real device: remove it. The page itself loads
     // without it from the next visit on; its cookies and other storage stay.
     let swc = null;
@@ -412,10 +467,10 @@ function coverWorkers(K) {
     const SWR = G.ServiceWorkerRegistration && G.ServiceWorkerRegistration.prototype;
     if (swc && SWR) {
       const unregister = SWR.unregister;
-      rApply(pThen, rApply(SWC.getRegistrations, swc, []), [(list) => {
+      then(rApply(SWC.getRegistrations, swc, []), (list) => {
         for (let i = 0; i < list.length; i++) rApply(unregister, list[i], []);
         if (list.length) api.diag.swRemoved = list.length;
-      }, () => {}]);
+      }, () => {});
     }
     hookMethod(SWC, 'register', (self, args, orig) => {
       if (!args.length || !isContainer(self)) return scrubRejection(rApply(orig, self, args));
@@ -444,7 +499,125 @@ function coverWorkers(K) {
     });
   }
 
+  const requestPart = ObjCreate(null);
+  for (const k of each(['signal', 'referrer', 'referrerPolicy'])) requestPart[k] = reader('Request', k);
+  /**
+   * The options of a fetch, with `change(name, value)` for its signal and sender. null when they are no
+   * options (the browser's own error). Each is read once, when the browser asks.
+   */
+  function fetchOptions(input, init, change) {
+    const none = init === undefined || init === null;
+    if (!none && typeof init !== 'object' && typeof init !== 'function') return null;
+    const own = ObjCreate(null); // of a Request: options of any kind put the sender back to its default
+    if (input !== null && typeof input === 'object') {
+      try {
+        for (const k of each(['signal', 'referrer', 'referrerPolicy'])) own[k] = requestPart[k](input);
+      } catch (_) { /* an address */ }
+    }
+    return new Proxy(ObjCreate(null), {
+      __proto__: null,
+      get(_, k) {
+        const v = none ? undefined : rGet(init, k);
+        if (k === 'signal') return change(k, v === undefined ? own.signal : v);
+        if (k === 'referrer' || k === 'referrerPolicy') return change(k, none ? own[k] : v);
+        return v;
+      },
+    });
+  }
+
+  /** What the browser answers where it promises something: a promise that fails. */
+  const PromiseAll = G.Promise;
+  const rejecting = PromiseAll.reject;
+  const refused = (e) => rApply(rejecting, PromiseAll, [scrub(e, ErrorC)]);
+
+  if (isWorker && cfg.closeOnDrop) stopLoads();
   if (isWorker) api.hear();
+
+  /**
+   * What this worker is still loading, so that it can be stopped when the VPN drops. In a page the
+   * extension does that (self.stop() in bridge.js), but that leaves the page's workers alone.
+   */
+  function stopLoads() {
+    const ACC = G.AbortController;
+    const any = G.AbortSignal && G.AbortSignal.any;
+    const signalOf = reader('AbortController', 'signal');
+    const isSignal = reader('AbortSignal', 'aborted');
+    if (!ACC || !any || !signalOf || !isSignal || !WeakRef_) return;
+    const abort = ACC.prototype.abort;
+    let stop = new ACC();
+    let open = []; // XMLHttpRequests
+    hookMethod(findOwner(G, 'fetch'), 'fetch', (self, args, orig) => {
+      if (!args.length) return rApply(orig, self, args);
+      const ours = signalOf(stop);
+      const options = fetchOptions(args[0], args[1], (k, s) => {
+        if (k !== 'signal') return s;
+        if (s === undefined || s === null) return ours;
+        try {
+          isSignal(s);
+        } catch (_) {
+          return s; // the browser's own error
+        }
+        return rApply(any, G.AbortSignal, [each([s, ours])]);
+      });
+      return rApply(orig, self, options ? [args[0], options] : args);
+    });
+    // What goes straight into a cache is a load too: as a request that can be stopped.
+    const RequestC = G.Request;
+    const CacheP = G.Cache && G.Cache.prototype;
+    const stoppable = (u) => {
+      const ours = signalOf(stop);
+      let was = null;
+      try {
+        was = requestPart.signal(u);
+      } catch (_) { /* an address */ }
+      return new RequestC(u, { __proto__: null, signal: was ? rApply(any, G.AbortSignal, [each([was, ours])]) : ours });
+    };
+    hookMethod(CacheP, 'add', (self, args, orig) => {
+      if (!args.length) return rApply(orig, self, args);
+      try {
+        args[0] = stoppable(args[0]);
+      } catch (e) {
+        return refused(e);
+      }
+      return rApply(orig, self, args);
+    });
+    hookMethod(CacheP, 'addAll', (self, args, orig) => {
+      if (args[0] === null || typeof args[0] !== 'object') return rApply(orig, self, args); // the browser's own error
+      const list = [];
+      try {
+        for (const u of args[0]) arrPush(list, stoppable(u));
+      } catch (e) {
+        return refused(e);
+      }
+      return rApply(orig, self, [each(list)]);
+    });
+    const xAbort = XHR && XHR.prototype.abort;
+    const xState = reader('XMLHttpRequest', 'readyState');
+    if (XHR) {
+      hookMethod(XHR.prototype, 'send', (self, args, orig) => {
+        const r = rApply(orig, self, args);
+        const still = [];
+        for (let i = 0; i < open.length; i++) {
+          const x = deref(open[i]);
+          if (x && x !== self && xState(x) !== 4) arrPush(still, open[i]);
+        }
+        if (xState(self) !== 4) arrPush(still, new WeakRef_(self));
+        open = still;
+        return r;
+      });
+    }
+    api.stopLoads = () => {
+      const now = stop;
+      const xs = open;
+      stop = new ACC();
+      open = [];
+      rApply(abort, now, []);
+      for (let i = 0; i < xs.length; i++) {
+        const x = deref(xs[i]);
+        if (x) rApply(xAbort, x, []);
+      }
+    };
+  }
 
   // Inside a wrapped worker: make location / relative URLs behave as in the original script.
   if (isWorker && ctx.workerUrl) {
@@ -459,22 +632,95 @@ function coverWorkers(K) {
         return real.href;
       });
     }
-    const abs = (u) => {
+    const abs = (given) => {
+      const u = '' + given;
       try {
-        return new URLC('' + u, real.href).href;
+        return urlPart('href', u, real.href);
       } catch (_) {
         return u;
       }
     };
+    const isRequest = reader('Request', 'url');
+    /** An address in any form, made complete; a Request has a complete one. */
+    const absOrRequest = (u) => {
+      if (isRequest && u !== null && typeof u === 'object') {
+        try {
+          isRequest(u);
+          return u;
+        } catch (_) { /* a URL, or an object with a text */ }
+      }
+      return abs(u);
+    };
     hookMethod(findOwner(G, 'importScripts'), 'importScripts', (self, args, orig) => {
       const a = [];
-      for (let i = 0; i < args.length; i++) arrPush(a, abs(args[i]));
+      for (let i = 0; i < args.length; i++) {
+        const u = readUrl(args[i]);
+        const full = abs(u.text);
+        // approved by the page's policy: a relative one needs its approval again, made complete
+        arrPush(a, u.pass === u.text ? full : full === u.text ? u.pass : trustedUrl(full));
+      }
       return rApply(orig, self, a);
     });
+    // everything else that takes an address: what it is relative to is the blob, for the browser
+    for (const name of each(['EventSource', 'WebSocket', 'WebSocketStream'])) {
+      hookCtor(G, name, {
+        construct: (t, args, nt) => {
+          if (args.length) args[0] = abs(args[0]);
+          return rConstruct(t, args, nt);
+        },
+      });
+    }
+    const first = (self, args, orig) => {
+      if (args.length) args[0] = absOrRequest(args[0]);
+      return rApply(orig, self, args);
+    };
+    // The browser takes the wrapper for the sender, and names no sender for a blob. Say who it is, like without Alibi.
+    const web = strSlice(real.protocol, 0, 4) === 'http';
+    const sender = (r) => {
+      if (!web || r === '') return r;
+      if (r === undefined || r === 'about:client') return real.href;
+      const full = abs(r);
+      try {
+        return urlPart('origin', full) === home ? full : real.href; // another site: the browser puts itself there
+      } catch (_) {
+        return r; // the browser's own error
+      }
+    };
+    hookCtor(G, 'Request', {
+      construct: (t, args, nt) => {
+        if (args.length) args[0] = absOrRequest(args[0]);
+        const init = args[1];
+        if (init !== null && (typeof init === 'object' || typeof init === 'function')) {
+          args[1] = new Proxy(ObjCreate(null), { __proto__: null, get: (_, k) => {
+            const v = rGet(init, k);
+            return k === 'referrer' && v !== undefined ? sender('' + v) : v;
+          } });
+        }
+        return rConstruct(t, args, nt);
+      },
+    });
     hookMethod(findOwner(G, 'fetch'), 'fetch', (self, args, orig) => {
-      const a = [args[0], args[1]];
-      if (typeof a[0] === 'string') a[0] = abs(a[0]);
-      return rApply(orig, self, args.length > 1 ? a : [a[0]]);
+      if (!args.length) return rApply(orig, self, args);
+      args[0] = absOrRequest(args[0]);
+      const options = fetchOptions(args[0], args[1], (k, v) => (k === 'referrer' ? sender(v === undefined ? v : '' + v) : v));
+      return rApply(orig, self, options ? [args[0], options] : args);
+    });
+    hookMethod(G.Response, 'redirect', first);
+    const CacheP = G.Cache && G.Cache.prototype;
+    for (const k of each(['add', 'match', 'put', 'delete'])) hookMethod(CacheP, k, first);
+    hookMethod(G.CacheStorage && G.CacheStorage.prototype, 'match', first);
+    for (const k of each(['matchAll', 'keys'])) { // here the address may be left out
+      hookMethod(CacheP, k, (self, args, orig) => (args[0] === undefined ? rApply(orig, self, args) : first(self, args, orig)));
+    }
+    hookMethod(CacheP, 'addAll', (self, args, orig) => {
+      if (args[0] === null || typeof args[0] !== 'object') return rApply(orig, self, args); // the browser's own error
+      const list = [];
+      try {
+        for (const u of args[0]) arrPush(list, absOrRequest(u)); // once, the way the browser does it
+      } catch (e) {
+        return refused(e);
+      }
+      return rApply(orig, self, [each(list)]);
     });
     if (XHR) {
       hookMethod(XHR.prototype, 'open', (self, args, orig) => {

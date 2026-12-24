@@ -143,6 +143,7 @@ function guardText(s, conn) {
 
 /** True when the tab itself answered that no Alibi is running there, though it should be. */
 function uncovered() {
+  if (emptyWindow()) return !!covered && !covered.page;
   const host = tabHost();
   return !!host && !!covered && !covered.page && !state.settings.excludedSites.includes(siteOf(host));
 }
@@ -217,7 +218,7 @@ function render() {
     + (status.closed && status.closed.length ? ` Closed ${status.closed.length} open connection${status.closed.length === 1 ? '' : 's'}: ${[...new Set(status.closed)].slice(0, 3).join(', ')}.` : '');
   else if (s.enabled && conn.dropped) alertText = dropAction === 'pause' ? 'Your VPN is off, so Alibi is off too.' : 'Your VPN is off: sites see your real IP.';
   else if (s.enabled && mode === 'needsUserScripts') alertText = `Turn on ${userScriptsSwitch()}. Without it Alibi can’t start before a page does, so it does nothing.`;
-  else if (s.enabled && mode === 'userScripts' && uncovered()) alertText = 'Alibi isn’t running in this tab. Reload it.';
+  else if (s.enabled && mode === 'userScripts' && uncovered()) alertText = emptyWindow() ? 'A site opened this window, and Alibi isn’t running in it. Close it if you don’t need it.' : 'Alibi isn’t running in this tab. Reload it.';
   else if (s.enabled && mode === 'userScripts' && gaps()) alertText = `${gaps()} on this page can see your real device.`;
   else if (s.enabled && mode === 'userScripts' && covered && covered.dead) alertText = `Part of this page may not work: the browser refused to start ${covered.dead} background worker${covered.dead === 1 ? '' : 's'} with Alibi in ${covered.dead === 1 ? 'it' : 'them'}. Reload it, or turn off Workers under “Site broken?”.`;
   else if (s.enabled && braveConflict()) alertText = 'Brave’s fingerprint blocking is on for this site.';
@@ -241,7 +242,7 @@ function render() {
   $('alert').hidden = !alertText;
   $('alert').classList.toggle('long', alertText.length > 110);
   $('persona-label').textContent = alertText;
-  let fix = !s.enabled ? null : mode === 'needsUserScripts' ? 'details' : mode === 'userScripts' && uncovered() ? 'reload' : mode === 'userScripts' && braveConflict() ? 'shields' : null;
+  let fix = !s.enabled ? null : mode === 'needsUserScripts' ? 'details' : mode === 'userScripts' && uncovered() && !emptyWindow() ? 'reload' : mode === 'userScripts' && braveConflict() ? 'shields' : null;
   if (s.enabled && conn.block) fix = 'allow';
   $('confirm-vpn').hidden = !(s.enabled && !errs.length && ['unproven', 'unguarded'].includes(conn.state) && !conn.leak && mode !== 'needsUserScripts' && geo && geo.ip && !geo.stale);
   $('open-details').hidden = !fix;
@@ -298,7 +299,7 @@ function render() {
   else { rtc.textContent = s.webrtc.jsMode === 'relay' ? 'Relay only' : 'No leaks'; setTone(rtc, 'ok'); }
   const g = $('fact-geo');
   const gm = !running || !s.modules.geolocation ? 'real' : vpnOn ? s.vpn.geolocation : s.vpn.geolocation === 'block' ? 'block' : 'real';
-  g.textContent = { vpn: atHome ? 'Near your home' : conn.state === 'novpn' ? 'Near you' : good === 'ok' ? 'Near your VPN' : 'Near your last VPN', block: 'Blocked', real: 'Real' }[gm];
+  g.textContent = { vpn: status && status.lastVpn ? 'Near your last VPN' : atHome ? 'Near your home' : conn.state === 'novpn' ? 'Near you' : good === 'ok' ? 'Near your VPN' : 'Near your last VPN', block: 'Blocked', real: 'Real' }[gm];
   setTone(g, gm === 'real' ? null : gm === 'vpn' ? good : 'ok');
 
   // this site
@@ -530,6 +531,10 @@ function openPrefs(tabName) {
 }
 
 // ---------------- this site: consistency check (P2) ----------------
+/** No address to see: the browser's own page, or an empty window a site opened and writes into. Only the last one answers. */
+function emptyWindow() {
+  return !!tab && !tabHost() && (!tab.url || tab.url.startsWith('about:blank'));
+}
 function tabHost() {
   try {
     return tab && /^https?:/.test(tab.url || '') ? new URL(tab.url).hostname : '';
@@ -871,7 +876,7 @@ function bind() {
     idArmed = false;
     $('site-identity').disabled = true;
     try {
-      if (!await chrome.permissions.request({ permissions: ['browsingData', 'cookies'] })) throw new Error('Needs permission to clear this site’s cookies.');
+      if (!await chrome.permissions.request({ permissions: ['cookies'] })) throw new Error('Needs permission to clear this site’s cookies.');
       await send('newSiteIdentity', { site });
       $('site-id-note').textContent = 'Done: new identity, tabs reloaded. What it stored inside other sites stays.';
     } catch (e) {
@@ -1019,8 +1024,8 @@ function bind() {
 
 /** Ask the tab whether Alibi runs in it. A busy page answers later, so ask again for a while. */
 async function askTab() {
-  if (!tab || !tabHost()) return;
-  for (let i = 0; i < 10 && !covered; i++) {
+  if (!tab || !(tabHost() || emptyWindow())) return;
+  for (let i = 0; i < (tabHost() ? 10 : 1) && !covered; i++) {
     if (i) await new Promise((r) => { setTimeout(r, 1500); });
     covered = await tabProtection(tab.id).catch(() => null);
     render();

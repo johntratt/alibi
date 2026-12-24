@@ -2,22 +2,74 @@
 
 ## 2.3.1
 
-Security fixes. A review that attacked 2.3.0 on purpose found ways past it. All of these are closed, and each has a test that fails on 2.3.0:
+Security fixes. Reviews that attacked Alibi on purpose found ways past it. These are closed, each with a test that fails without the fix:
 
 - **The real timezone** came out with odd options for `Intl.DateTimeFormat`, in sound worklets, in workers started from an empty frame or with an address
   that changes while it's read, and in a frame of the page's own HTML that a script right behind it looks into. The last one needed no trick.
+  Also in dates written in an odd form, like `new Date('12345')`: a test now compares over 25,000 of them with the browser's own answer.
 - **The real name of the graphics card** came out when a page asked for it with text instead of a number.
 - **The real location**, on sites you allowed to have it, was in `JSON.stringify(position)`.
-- ***Never share*** could be passed with the functions of another frame, or by replacing a property of the browser's.
+- ***Never share*** could be passed with the functions of another frame or of a popup, or by replacing a property of the browser's. Now every picture a page
+  reads back is white, also one with only plain colours in it.
+- **What the browser promises** (a sound, a call's addresses, a graphics card) could reach the page before Alibi had cleaned it.
+- **The browser's real language**, with another one set, came out for an empty or unknown language, and in the name of the timezone.
+- The pattern in pictures left out those with more than a million pixels. They have it now, in every eighth row.
 - **A VPN app that drops was noticed late** when the browser had stopped Alibi's background before: at the next full check, after up to 5 minutes
   by default. Now the 15-second check goes on as soon as the background runs again.
+- Location set to *Block* also covers the browser's new `<geolocation>` element. While Alibi doesn't know where the VPN is, sites get no location instead of the real one.
 - Location set to *Block*, and the refusal of service workers, also hold for a page that uses the functions of an empty frame.
 - WebRTC's filter also covers the old way to ask for an offer, and pages that replace its getters. *Relay only* can't be switched off by the page.
-- Importing a settings file also warns when it replaces your identity, checks the VPN less often, or lets calls go around a VPN extension.
+- **Windows a page opens empty** (also the small one that stays on top of the others) showed the real device once they began a new document.
+- **Workers from a `data:` address** with a plain `%` in their code ran without Alibi. So did those from a `blob:` address with a `#` behind it, on sites
+  with a common security policy.
+- **The real memory size** went out in a request header to servers that ask for it.
+- **Links in Alibi's own pages** opened while sites were blocked. They wait now, like every other page.
+- **A page a site made itself and opened with a plain link** (`blob:`, like some invoices and reports) saw the real device at its start, and could read
+  its pictures with *Never share*. No trick was needed.
+- **Pages that waited while the VPN was away** loaded with your real timezone when it came back, together with the VPN's address. So did the first page after
+  a browser start, if the VPN was off when the browser was closed. And a page that stayed open could see the timezone change to yours and back.
+  Pages now keep the VPN's place while sites are blocked, and load only once everything fits the new exit. If the VPN is gone again by then, they keep
+  waiting. A page that waits is no longer forgotten when the browser stops Alibi's background at that moment.
+- **A page that was on its way when the VPN dropped** still opened and could make calls around the block. So could frames that began while sites were
+  blocked. Now everything that begins then starts out blocked.
+- **A tab opened before sites were set to be blocked without the VPN**, for example before you chose your VPN, kept its calls and WebSockets when the
+  VPN dropped, and could start new calls. They are closed and refused there too.
+- **A page opened while the VPN changed servers and changed back** could keep the timezone of the server in between, if another tab was slow to answer.
+  When Alibi follows the VPN on and off, that could be your real timezone.
+- **Blocking no longer waits** for other work Alibi has under way, for a tab that is too busy to answer, or for the answer about your second address (IPv6).
+  When a VPN went on and off quickly, or on some networks, requests could leave from home for seconds after Alibi had noticed.
+- **A page opened while Alibi was off** kept the real timezone after you turned it on, and nothing said so. It's marked *OLD* now, or loaded again if that is
+  what you chose. The same goes for a page opened at home in auto mode, when the address stays the same.
+- After *Allow for now*, Alibi notices within about a minute that the VPN is back. A page that was blocked right before the browser stopped Alibi's background is no longer forgotten.
+- The first and the last date there is, and the timezone names of Morocco, Western Sahara and Troll, are written as the browser does it.
+- **Dates on the day the clocks change** were up to a day off for places east of Greenwich: midnight of the change in Cairo or Beirut was read as the evening before.
+  Old dates have the parts of a minute again that the browser gives them in `getTimezoneOffset()`.
+- **Sound read with a `ScriptProcessor`** had no pattern, so its fingerprint was the same on every site.
+- **Added fonts** could be found with `FontFace` when a script wrote `local()` in another way, for example in capitals.
+- **Pictures saved from a canvas** with wide colours or 16 bits per colour lost them.
+- Some made-up devices didn't exist: 12 or more threads with 4 GB of memory, and Macs with a number of cores their chip never had.
+- **Payment checks, passkeys and the browser's sign-in window** contacted servers from a page that was still open while sites were blocked, with your
+  real address. So did installing a web app and speech recognition. They are refused until the VPN is back. Pages can't have the browser send reports any more.
+- **Reports about failed requests**, which the browser sends to a site by itself up to a minute later, left from your real address after a drop. No blocking
+  rule sees them. Alibi now has the browser forget them when it starts blocking. That needs the *clear browsing data* permission from the start,
+  no longer only for *New identity here*. Cookies, logins, history and saved files stay. What is left is in [THREAT_MODEL.md](THREAT_MODEL.md#browser-limitations).
+- A shield turned off for one site no longer changes the headers of requests other sites make to it, and a link from a site
+  Alibi is off on no longer sends the real ones along.
+- The popup says so when a site opened an empty window that Alibi can't cover.
+- **When the VPN drops**, more is closed: `WebSocketStream` connections, what a worker is still loading, also straight into a cache, and downloads in
+  empty windows. When the browser stops Alibi's background in the middle of that, it's finished as soon as the background runs again. The same
+  goes for bringing open tabs to a new exit, and for a check that was under way.
+- The rough class of the processor (`navigator.cpuPerformance`) fits the made-up number of cores.
+- Importing a settings file warns about every setting that would protect less. Some said nothing before, like *Relay only* turned into *Filter*, another system for your device, or your identity replaced.
+  Alibi also compares what the settings do together, so a file can't show your real device with several that look harmless alone.
 - An exit check whose answer never finishes is given up after its time limit. An IPv4 address written as IPv6 counts as that IPv4 address.
 
 Also new:
 
+- Relative addresses work everywhere in workers. Some ways of loading failed there and could break a site. Requests with `fetch` say again which
+  script sent them, and workers on pages with *Trusted Types* can load approved scripts.
+- Reading a WebGL picture no longer changes bytes next to it.
+- The name of the timezone in a written date, like *Japan Standard Time*, is always the one the browser itself would use, also for old dates.
 - **Fewer questions about your address without a VPN.** With *Block sites without VPN* off and no VPN on, Alibi asked for your address
   every 15 seconds, and the service that answers saw your real one. Now it's about once a minute. A VPN app that comes on is noticed that much later.
   With the VPN on, nothing changes.

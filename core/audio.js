@@ -57,8 +57,7 @@ function coverAudio(K) {
     const OAC = G.OfflineAudioContext && G.OfflineAudioContext.prototype;
     if (OAC) {
       hookMethod(OAC, 'startRendering', (self, args, orig) => {
-        const p = rApply(orig, self, args);
-        return p && typeof p.then === 'function' ? then(p, (b) => markRendered(self, b)) : p;
+        return then(rApply(orig, self, args), (b) => markRendered(self, b));
       });
     }
     function ensureNoised(buf) {
@@ -77,6 +76,26 @@ function coverAudio(K) {
       ensureNoised(self);
       return rApply(orig, self, args);
     });
+    // What a script processor hears. The browser uses its buffers again for the next moment, so each event is done once.
+    const APE = G.AudioProcessingEvent && G.AudioProcessingEvent.prototype;
+    const nodeOwner = G.AudioNode && rGOPD(G.AudioNode.prototype, 'context').get;
+    if (APE && nodeOwner) {
+      const heard = new WeakSet();
+      hookAccessor(APE, 'inputBuffer', (self, og) => {
+        const b = rApply(og, self, []);
+        const target = rApply(evTarget, self, []);
+        if (!target || wsHas(heard, self)) return b;
+        let synthetic = false;
+        try {
+          synthetic = wsHas(synth, rApply(nodeOwner, target, []));
+        } catch (_) { /* an event the page made */ }
+        if (!synthetic) return b;
+        wsAdd(heard, self);
+        const ch = rApply(abChannels, b, []);
+        for (let c = 0; c < ch; c++) noiseSamples(rApply(abGetChannelData, b, [c]));
+        return b;
+      });
+    }
     const AN = G.AnalyserNode && G.AnalyserNode.prototype;
     const nodeContext = G.AudioNode && rGOPD(G.AudioNode.prototype, 'context').get;
     if (AN && nodeContext) {

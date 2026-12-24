@@ -7,7 +7,7 @@
  * delivers at once. Every page load has its own.
  *
  * Frames of one site share a family, so each knows what the others already patched. `kin` is a
- * second node for that. It gives access to nothing else.
+ * second node for that. It also reaches what they share: which windows are covered and which canvases have the pattern.
  *
  * A page can get into its own same-origin frame before any extension script and take that frame's
  * line. It then controls the Alibi of that one frame, never of the page above it.
@@ -60,28 +60,41 @@
     line.removeEventListener('answer', on);
     return out;
   }
-  /** Is the window inside this frame element patched by our core? */
-  function covers(element) {
+  /**
+   * 'covers': is the window inside this frame element, or of the bridge with this line, patched by our core? 'adopt': patch it.
+   * Without a core here, ask the page this window belongs to.
+   */
+  function about(question, node) {
     let yes = false;
     const on = () => { yes = true; };
     line.addEventListener('covered', on, { once: true });
-    line.dispatchEvent(new FocusEvent('covers', { relatedTarget: element }));
+    line.dispatchEvent(new FocusEvent(question, { relatedTarget: node }));
     line.removeEventListener('covered', on);
-    return yes;
+    return yes || !!(owner && owner.about(question, node));
   }
+  /** Not with a timer: the browser slows those down in tabs nobody sees. */
+  function stopSoon() {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => { port1.close(); self.stop(); };
+    port2.postMessage(0);
+  }
+  // For an empty window. The page it belongs to can go away; what it covered stays covered.
+  let covered = false;
+  let live = false; // it has connections or workers, see `live` in core/api.js
   const alibi = Object.freeze({
     kin,
-    covers,
+    about,
     ask(question, data) {
       const out = raw(question, data);
-      if (question === 'drop') setTimeout(() => self.stop(), 0); // downloads and streams that are still running; after answering
+      if (question === 'drop') stopSoon(); // downloads and streams that are still running; after answering
       if (out !== undefined) return out;
       // No core of its own: an empty frame, or one the page above patched first.
       if (!owner) return null;
       if (question === 'config') return owner.ask(question); // for a frame inside this one
+      if (question === 'state' && self.parent === self) return { ok: covered || owner.about('covers', line), by: 'opener', deaf: live && !owner.about('covers', line) ? 1 : 0 };
       if (question === 'state') {
         const by = self.frameElement && alibiOf(self.parent);
-        return by && by.covers(self.frameElement) ? { ok: true, by: 'parent' } : owner.ask('state') ? { ok: false } : null;
+        return by && by.about('covers', self.frameElement) ? { ok: true, by: 'parent' } : owner.ask('state') ? { ok: false } : null;
       }
       if (self.parent === self) return owner.ask(question, data); // a window the opener patched
       return question === 'move' ? alibi.ask('state').ok : null; // the page above answers for both
@@ -92,8 +105,13 @@
   // ---------------- hand over ----------------
   const opaque = self.origin === 'null';
   const web = /^https?:$/.test(location.protocol);
-  // An empty frame gets no core of its own, and the page above could ask in its place.
-  if (location.href.startsWith('about:blank') && !opaque) return;
+  // An empty window gets no core of its own, and the page it belongs to could ask in its place. That
+  // page's core covers it. Mostly it has already; not when the window was sent to an empty page again.
+  if (location.href.startsWith('about:blank') && !opaque) {
+    line.addEventListener('live', () => { live = true; });
+    if (owner) covered = owner.about('adopt', line);
+    return;
+  }
   const onHello = (e) => {
     if (e.relatedTarget) return; // ours, below
     e.stopImmediatePropagation();
@@ -107,6 +125,7 @@
     if (Object.hasOwn(self, 'alibiVeilDevice')) line.dispatchEvent(new Event('device'));
     if (Object.hasOwn(self, 'alibiVeilClock')) line.dispatchEvent(new Event('clock'));
     if (Object.hasOwn(self, 'alibiVeilBlank')) line.dispatchEvent(new Event('blank'));
+    if (Object.hasOwn(self, 'alibiVeilHeld')) line.dispatchEvent(new Event('held'));
   };
   const watcher = new MutationObserver(() => close()); // the page's first script is next
   const close = () => {
@@ -122,7 +141,12 @@
   // ---------------- what only the background knows ----------------
   const message = (type) => chrome.runtime.sendMessage({ type }).then((r) => (r && r.result) || null, () => null);
   // The page's security policy, from its response headers: some forbid the way workers are wrapped.
-  message('csp').then((list) => { if (list && list.length) alibi.ask('csp', list.join('\n')); });
+  // And whether sites are blocked, in case that changed while this page began.
+  message('begin').then((r) => {
+    if (!r) return;
+    if (r.csp.length) alibi.ask('csp', r.csp.join('\n'));
+    if (r.held !== Object.hasOwn(self, 'alibiVeilHeld')) alibi.ask('hold', r.held);
+  });
   // User scripts can't reach sandboxed, data:, blob: and srcdoc frames. The core there asks for its
   // config. A frame of the same site gets the page's, at once. For the others the background works out
   // this site's values, and nothing else comes near the frame; until then the core uses stand-ins.
