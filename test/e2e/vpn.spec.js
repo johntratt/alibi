@@ -1803,11 +1803,12 @@ test('after Allow, Alibi still looks whether the VPN is back', async ({ alibi, c
     await chrome.storage.session.set({ exitConfirmed });
   });
   await expect.poll(async () => (await alibi.state()).status.connection, { timeout: 20_000 }).toMatchObject({ state: 'vpn', block: false });
-  // it began with the timezone of home, so it can't be moved: it says so
-  await expect.poll(() => alibi.worker.evaluate(async () => {
+  // The page is brought to the VPN's timezone. Where it began without a made-up one (the computer's own is the same as at home), it can't be: it says so.
+  const badgeOf = () => alibi.worker.evaluate(async () => {
     const t = (await chrome.tabs.query({})).find((x) => (x.url || '').includes('page.html'));
     return chrome.action.getBadgeText({ tabId: t.id });
-  })).toBe('OLD');
+  });
+  await expect.poll(async () => `${await zoneOf(page) === 'Europe/Sofia' ? 'moved' : 'left behind'}, ${await badgeOf()}`).toMatch(/^(moved, BG|left behind, OLD)$/);
 });
 
 test('the browser stops the background before a blocked page is written down: it still loads once the VPN is back', async ({ alibi, context, extensionId }) => {
