@@ -57,7 +57,7 @@ away your location (timezone, language, WebRTC, geolocation) follow wherever you
 
 ## New in 2.1
 
-- **Alibi recognises your VPN by itself.** Nothing to set up any more: connect, and the icon turns green.
+- **Alibi recognises your VPN by itself.** You only say whether it is an app or a browser extension: connect, and the icon turns green.
 - **Green means your VPN is on.** A hotel's Wi-Fi or your phone's hotspot isn't taken for it any longer.
 - **A VPN app that drops is noticed in about 15 to 20 seconds**, not minutes. Your VPN's own kill switch is still
   what stops everything, so turn it on too.
@@ -73,7 +73,7 @@ Alibi works next to your VPN. It isn't a VPN or a kill switch, and it can't stop
 ## What it does
 
 - Finds your VPN exit and matches `Date`, `Intl` and `Temporal` to its timezone. Optionally it
-  also matches the language. Geolocation is set near the exit, and WebRTC can't leak your real IP.
+  also matches the language. Geolocation is set to the main city of that timezone, and WebRTC can't leak your real IP.
   Works with VPN apps and VPN browser extensions, and never touches your proxy or routing.
 - Swaps your GPU only for another model from the same family (another Ryzen iGPU, another RTX 30
   card…), so WebGL and WebGPU still add up. A card Alibi has no family for keeps its real name. CPU threads and memory never go above what you
@@ -196,19 +196,23 @@ Open **What this site sees → Broken?**. **Try a fix** turns off the shield mos
 problem *for this site only* (service-worker blocking first, then shared workers, canvas, WebGL, WebRTC, media
 devices, geolocation…) and reloads the tab. Still broken? Press it again for the next one. Each shield
 can also be switched by hand; *Reset this site* puts everything back, and *Turn Alibi off here* is
-the last resort. Everywhere else keeps the full protection. Turning off *Browser details* for a
-site also stops Alibi's language header there; the browser-wide WebRTC policy can't be changed per
+the last resort. Everywhere else keeps the full protection: also this same
+site when it is inside another one, like a video or a payment form. Off goes by the site in the address bar, and counts for all that is in its pages. Turning off *Browser details* for a
+site also stops Alibi's language and system headers there; the browser-wide WebRTC policy can't be changed per
 site.
 
 **Kind of site** at the top of the list applies a ready-made set for the whole site:
 
 | Preset | Turned off on that site | Why |
 |---|---|---|
-| Bank or payments | Canvas, WebGL, audio, client rects, screen, browser details, all workers, service-worker blocking | The bank sees the same real device every visit, so fewer extra checks. Timezone and language still follow the VPN |
-| Maps | WebGL, canvas, all workers, service-worker blocking | Smooth map rendering; location stays near the exit |
+| Bank or payments | Canvas, WebGL, audio, client rects, screen, browser details, service-worker blocking | The bank sees the same real device every visit, so fewer extra checks. The timezone still follows the VPN; the language is your browser's own |
+| Maps | WebGL, canvas, service-worker blocking | Smooth map rendering; location stays near the exit |
 | Delivery or store finder | Geolocation, service-worker blocking | Your real location (when you allow it) for nearby results |
 | Video calls | WebRTC, media devices, audio | Real cameras, microphones and direct connections |
-| Web app | Service-worker blocking, all workers | Offline mode and notifications |
+| Web app | Service-worker blocking | Offline mode and notifications |
+
+No extension can cover a service worker. Where a preset allows them, one the site installs sees your real timezone and device.
+If a site needs its other workers uncovered too, turn *Workers* off there by hand.
 
 ## Fonts
 
@@ -391,8 +395,8 @@ Alibi 2.3.1 on Windows:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 174/174 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 231/231 pass |
+| Unit tests (`npm test`) | 183/183 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 258/258 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |

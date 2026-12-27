@@ -1,13 +1,13 @@
 // WebRTC — VPN-aware candidate / SDP / stats filtering
 function coverWebrtc(K) {
-  const { cfg, G, api, ErrorC, M, reader, change, hookMethod, hookAccessor, hookCtor, then } = K;
+  const { cfg, G, onMove, api, ErrorC, M, reader, change, hookMethod, hookAccessor, hookCtor, then } = K;
   const PromiseC = G.Promise;
   const W = cfg.webrtc || ObjCreate(null);
   if (M.webrtc && W.mode && W.mode !== 'off' && G.RTCPeerConnection) {
     const PC = G.RTCPeerConnection;
     const PCP = PC.prototype;
     let exitIp = W.exitIp ? strToLower(W.exitIp) : null;
-    arrPush(api.movers, (to) => { exitIp = to.exitIp ? strToLower(to.exitIp) : null; });
+    onMove((to) => { exitIp = to.exitIp ? strToLower(to.exitIp) : null; });
     const relayOnly = W.mode === 'relay';
     const etAdd = G.EventTarget.prototype.addEventListener;
     const evStop = G.Event.prototype.stopImmediatePropagation;

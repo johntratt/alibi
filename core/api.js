@@ -92,6 +92,7 @@ function settle(was, G, log, cfg, link) {
       for (let i = kept.length - 1; i >= 0; i--) rDefine(kept[i].target, kept[i].key, kept[i].now);
     } catch (_) { /* the frame is gone */ }
   }
+  if (!cfg) was.off = true; // frames made later stay as they are
   if (!api) return;
   was.next = { __proto__: null, api, cfg };
   // what was started meanwhile: close it with the rest, and let it follow the VPN
@@ -115,7 +116,7 @@ function makeApi(cfg, link, known) {
   }
   if (!family) family = makeFamily();
   const registry = new WeakMap();
-  arrPush(family.registries, registry);
+  family.registries.add(registry);
   const api = {
     __proto__: null,
     family,
@@ -143,7 +144,10 @@ function makeApi(cfg, link, known) {
     realms: [], // frames inside a frame that still waits for its values
     next: null, // what took over from the stand-ins
     tellWorkers,
-    movers: [], // change timezone and language in place, see 'move'
+    // What changes timezone and language in place, see 'move'. It goes with its realm: `follow` has it per
+    // realm (its Function.prototype), `movers` only knows which realms there are.
+    follow: new WeakMap(),
+    movers: weakList(),
     paused: false, // the counter ignores Alibi's own site check
     sockets: [], // open WebSockets, see closeOnDrop
     stopLoads: null, // in a worker: end what it is still loading
@@ -273,13 +277,16 @@ function makeApi(cfg, link, known) {
   /** Follow the VPN without a reload. True when this page now says exactly what a reloaded one would. */
   function move(to) {
     let ok = !api.deaf && !api.worklets;
-    for (let i = 0; i < api.movers.length; i++) {
-      try {
-        api.movers[i](to);
-      } catch (_) {
-        ok = false; // a zone this browser doesn't know: keep the old one
+    api.movers.find((realm) => {
+      const own = wmGet(api.follow, realm);
+      for (let i = 0; i < own.length; i++) {
+        try {
+          own[i](to);
+        } catch (_) {
+          ok = false; // a zone this browser doesn't know: keep the old one
+        }
       }
-    }
+    });
     const can = api.can;
     if (!can.timezone && to.timezone !== can.nativeZone) ok = false;
     if (!can.locale !== !to.locale || !can.languages !== !to.languages) ok = false;
@@ -313,7 +320,7 @@ function makeApi(cfg, link, known) {
     const out = ObjCreate(null);
     out.alibi = true;
     out.workerHooked = false;
-    for (let i = 0; i < family.registries.length; i++) if (wmHas(family.registries[i], W)) out.workerHooked = true;
+    if (family.registries.find((texts) => wmHas(texts, W) || undefined)) out.workerHooked = true;
     out.workerSrc = null;
     try {
       if (!out.workerHooked) out.workerSrc = strSlice(rApply(OUR_TOSTRING, W, []), 0, 100);

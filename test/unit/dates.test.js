@@ -38,7 +38,7 @@ else if (process.argv[2] === 'ours') {
   const { readFileSync } = await import('node:fs');
   const text = (f) => readFileSync(new URL(`../../core/${f}.js`, import.meta.url), 'utf8');
   // only what the clock asks of the core: put a function in place of the browser's
-  const K = `{ cfg: { timezone: ${JSON.stringify(process.argv[3])}, tzChecked: true }, G: globalThis, api: { can: {}, movers: [] }, M: { timezone: true }, isWorker: true,
+  const K = `{ cfg: { timezone: ${JSON.stringify(process.argv[3])}, tzChecked: true }, G: globalThis, api: { can: {} }, onMove() {}, M: { timezone: true }, isWorker: true,
     hookMethod: (o, k, f) => { const orig = o[k]; o[k] = function (...a) { return f(this, a, orig); }; }, hookAccessor() {}, hookCtor() {} }`;
   new Function(`${text('builtins')}\n${text('clock')}\ncoverClock(${K});`)();
   answer();

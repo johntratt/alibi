@@ -428,3 +428,58 @@ test('requests of a worker say who sent them, and approved scripts load, like wi
     server.close();
   }
 });
+
+test('a worker from data: stays strict, and onerror gets its own address and line', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const page = await context.newPage();
+  await page.goto(`${ORIGIN}/test/e2e/page.html`);
+  expect(await page.evaluate(async () => {
+    const ask = (url) => new Promise((r) => { const w = new Worker(url); w.onmessage = (e) => r(e.data); w.onerror = (e) => r(e.message); });
+    const strict = await ask('data:text/javascript,"use strict";postMessage(function () { return this === undefined; }())');
+    const bad = URL.createObjectURL(new Blob(['self.onerror = (m, f, l) => { postMessage([f, l]); return true; };\nthrow new Error("x");']));
+    const [file, line] = await ask(bad);
+    const loose = await ask('data:text/javascript,/* not "use strict" */ var x = "use strict"; postMessage(function () { return this === undefined; }())');
+    const say = 'postMessage(function () { return this === undefined; }())';
+    const from = (src) => ask(`data:text/javascript,${encodeURIComponent(src)}`);
+    const many = '/* one */ // two\n'.repeat(3000);
+    const forms = [];
+    for (const src of [`${many}'use strict'\n${say}`, `${many}${say}`, `'use strict'.length;${say}`, `'use strict' /* x */;${say}`, `\ufeff"use strict";${say}`, `"use strict"\n+1;${say}`,
+      `"use strict"/*x*/+1;${say}`, `"use strict"\ninstanceof Object;${say}`, `"use strict"\n/2;${say}`, `"use strict" // x\n${say}`, `"other";\n"use strict";${say}`, `#!x\n"use strict";${say}`, `#!x\n${say}`]) forms.push(await from(src));
+    // in the page too
+    const wrong = `data:text/javascript,${encodeURIComponent('var a;\nthrow new Error("x");')}`;
+    const seen = await new Promise((r) => { new Worker(wrong).onerror = (e) => { e.preventDefault(); r([e.filename === wrong, e.lineno].join()); }; });
+    const kept = await ask(URL.createObjectURL(new Blob(['const f = () => {}; self.onerror = f; const a = self.onerror === f; self.onerror = null; postMessage([a, self.onerror]);'])));
+    return [strict, file === bad, line, loose, ...kept, forms.join(), seen];
+  })).toEqual([true, true, 2, false, true, null, 'true,false,false,true,true,false,false,false,false,true,true,true,false', 'true,2']);
+});
+
+test('a sound worklet where the page\'s policy forbids Alibi\'s script: nothing is reported to the site', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  let reports = 0;
+  const server = createServer((q, r) => {
+    const js = q.url === '/w.js';
+    if (q.url === '/report') reports++;
+    r.writeHead(200, { 'content-type': js ? 'text/javascript' : 'text/html', ...(js || q.url === '/free' ? {} : { 'content-security-policy': "script-src 'self'; report-uri /report" }) });
+    r.end(js ? 'registerProcessor("zone", class extends AudioWorkletProcessor { constructor() { super(); this.port.postMessage(new Date(0).getHours()); } process() { return false; } });' : '<title>worklet</title>');
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    const look = async (path) => {
+      const page = await context.newPage();
+      await page.goto(`http://localhost:${server.address().port}${path}`);
+      await page.waitForTimeout(300); // the policy reaches the page script a moment after the start
+      return page.evaluate(async () => {
+        let reported = 0;
+        document.addEventListener('securitypolicyviolation', () => { reported++; });
+        const ac = new OfflineAudioContext(1, 128, 44100);
+        await ac.audioWorklet.addModule('/w.js');
+        const hours = await new Promise((r) => { new AudioWorkletNode(ac, 'zone').port.onmessage = (e) => r(e.data); ac.startRendering(); });
+        await new Promise((r) => { setTimeout(r, 200); });
+        return { reported, hours };
+      });
+    };
+    expect(await look('/free')).toEqual({ reported: 0, hours: 9 });
+    const strict = await look('/');
+    expect({ ...strict, reports }).toEqual({ reported: 0, hours: expect.any(Number), reports: 0 });
+  } finally { server.closeAllConnections(); server.close(); }
+});

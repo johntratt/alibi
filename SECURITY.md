@@ -47,7 +47,7 @@ test page is enough.
 
 - An answer within **7 days**
 - A fix, or an explanation of why something can't be fixed in a browser extension (see the
-  *Known limitations* in [ROADMAP.md](ROADMAP.md))
+  *Known residual vulnerabilities* in [THREAT_MODEL.md](THREAT_MODEL.md))
 - Credit in the release notes if you'd like it
 
 ## Supported versions

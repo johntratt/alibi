@@ -21,7 +21,11 @@ function coverFonts(K) {
       'semibold', 'demibold', 'demi', 'bold', 'extrabold', 'ultrabold', 'heavy', 'black', 'italic', 'oblique', 'narrow',
       'condensed', 'semicondensed', 'extended', 'small', 'text', 'subheading', 'heading', 'display', 'banner', 'variable',
       'caption', 'mono', 'ui'])) STYLE[w] = 1;
-    const MISSING = '"alibi-missing-font"';
+    // One stand-in for each hidden name. The browser keeps the font through save() and restore(), so what it says
+    // then has to lead back to the name the page set.
+    const standIns = ObjCreate(null);
+    let standInCount = 0;
+    const missing = (name) => standIns[name] || (standIns[name] = `"alibi-missing-font-${++standInCount}"`);
     const FFS = G.FontFaceSet && G.FontFaceSet.prototype;
     const ffsForEach = FFS && FFS.forEach;
     const familyGet = G.FontFace && rGOPD(G.FontFace.prototype, 'family');
@@ -79,7 +83,7 @@ function coverFonts(K) {
       let changed = false;
       for (let i = 0; i < fams.length; i++) {
         if (!fontAllowed(fams[i])) {
-          fams[i] = MISSING;
+          fams[i] = missing(fams[i]);
           changed = true;
         }
       }
@@ -181,7 +185,7 @@ function coverFonts(K) {
         while ((m = reExec(LOCAL_RE, src))) {
           const name = strTrim(m[1] ? m[2] : replaced(COMMENT_RE, m[2], () => ' '));
           const ok = fontAllowed(name) || fontAllowed(arrJoin(strSplit(name, '-'), ' '));
-          out += strSlice(src, last, m.index) + (ok ? m[0] : `local(${MISSING})`);
+          out += strSlice(src, last, m.index) + (ok ? m[0] : 'local("alibi-missing-font")');
           last = m.index + m[0].length;
         }
         return last ? out + strSlice(src, last) : src;

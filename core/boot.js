@@ -23,6 +23,7 @@ function boot() {
     link.clock = false;
     link.blank = false;
     link.held = false; // sites are blocked right now
+    link.off = false; // Alibi is turned off for the site in the address bar
     if (typeof document === 'undefined' || !FE) return link;
     const on = (e) => {
       const node = relatedOf(e);
@@ -36,14 +37,19 @@ function boot() {
       docAdd(node, 'clock', () => { link.clock = true; });
       docAdd(node, 'blank', () => { link.blank = true; });
       docAdd(node, 'held', () => { link.held = true; });
+      docAdd(node, 'off', () => { link.off = true; });
     };
     docAdd(document, 'load', on);
     docDispatch(document, new FE('load')); // no related node: that's the question
     docRemove(document, 'load', on);
     return link;
   };
-  if (typeof BOOT_CFG === 'function') {
-    const begin = (link) => start(BOOT_CFG(link.isPrivate), link);
+  const off = BOOT_CFG === 'off'; // nothing is covered here: bridge.js only hears why
+  if (off || typeof BOOT_CFG === 'function') {
+    const begin = (link) => {
+      if (!off) return start(BOOT_CFG(link.isPrivate), link);
+      if (link.line) docDispatch(link.line, new FE('off'));
+    };
     const link = connect();
     if (link.line || !FE || document.documentElement?.firstChild) return begin(link);
     // Now and then the browser runs this script before bridge.js. Without the line Alibi couldn't follow
@@ -90,6 +96,7 @@ function boot() {
     docAdd(document, 'load', onReady);
   }
   function wait(link) {
+    if (link.off) return;
     let started = false;
     let waiting = null; // the stand-ins
     docAdd(link.line, 'ask', (e) => {

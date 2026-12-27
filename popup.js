@@ -477,7 +477,7 @@ function renderDevice(s, persona, real) {
     set('dev-cpu', 'Brave'); set('dev-mem', 'Brave');
   } else {
     const g = persona && persona.gpu ? persona.gpu.renderer : real && real.gpu ? real.gpu.renderer : '';
-    set('dev-gpu', g ? gpuName(g) + (persona && persona.gpu ? '' : ' (real)') : '—', g);
+    set('dev-gpu', g ? gpuName(g) + (persona && persona.gpu && !persona.gpu.real ? '' : ' (real)') : '—', g);
     set('dev-cpu', nav.hardwareConcurrency ? String(nav.hardwareConcurrency) : real && real.hardwareConcurrency ? real.hardwareConcurrency + ' (real)' : '—');
     set('dev-mem', nav.deviceMemory ? nav.deviceMemory + ' GB' : real && real.deviceMemory ? real.deviceMemory + ' GB (real)' : '—');
   }

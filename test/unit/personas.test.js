@@ -87,7 +87,37 @@ test('no device that was never sold: many threads with 4 GB, a Mac chip with cor
       assert.ok(pc.nav.hardwareConcurrency < 12 || pc.nav.deviceMemory >= 8, `${pc.nav.hardwareConcurrency} threads, ${pc.nav.deviceMemory} GB`);
       const mac = build(PCS.windows, `s${i}`, { tier, os: 'macos' });
       const chip = /Apple (M\d(?: Pro)?),/.exec(mac.gpu.renderer)[1];
+      assert.ok(mac.nav.deviceMemory >= 8, `${chip} with ${mac.nav.deviceMemory} GB`);
       assert.ok(sold[chip].includes(mac.nav.hardwareConcurrency), `${chip} with ${mac.nav.hardwareConcurrency} cores`);
     }
   }
+});
+
+test('on a Mac itself: no chip with a number of cores it never had', () => {
+  const sold = { M1: [8], 'M1 Pro': [8, 10], M2: [8], 'M2 Pro': [10, 12], M3: [8], 'M3 Pro': [11, 12] };
+  let changed = 0;
+  for (const [chip, cores] of [['M1', 8], ['M2', 8], ['M2 Pro', 12], ['M3', 8], ['M3 Pro', 11], ['M1 Max', 10], ['M4', 10]]) {
+    const real = realPc('macos', `ANGLE (Apple, ANGLE Metal Renderer: Apple ${chip}, Unspecified Version)`, { hardwareConcurrency: cores });
+    for (let i = 0; i < 100; i++) {
+      const p = build(real, `m${i}`);
+      assert.ok(build({ ...real, deviceMemory: 8 }, `m${i}`).nav.deviceMemory >= 8);
+      const said = /Apple (M\d(?: Pro| Max)?),/.exec(p.gpu.renderer)[1];
+      assert.equal(!!p.gpu.real, said === chip); // the popup says when it is the real one
+      const n = p.nav.hardwareConcurrency;
+      if (said !== chip) changed++;
+      assert.ok(said === chip ? n === cores : sold[said].includes(n) && n <= cores, `real ${chip}/${cores}: ${said}/${n}`);
+    }
+  }
+  assert.ok(changed > 0);
+});
+
+test('a made-up system: no 12 threads with 4 GB', () => {
+  for (const os of ['windows', 'linux', 'macos']) for (let i = 0; i < 300; i++) {
+    const p = build(PCS.macos, `x${i}`, { os, tier: i % 2 ? 'high' : 'auto' });
+    assert.ok(p.nav.hardwareConcurrency < 12 || p.nav.deviceMemory >= 8, `${os} ${p.nav.hardwareConcurrency}/${p.nav.deviceMemory}`);
+  }
+});
+
+test('chosen languages reach pages the way a browser writes them, each once', () => {
+  assert.deepEqual(build(PCS.windows, 'a', { languages: 'EN-us, de-de,de-DE' }).nav.languages, ['en-US', 'de-DE']);
 });

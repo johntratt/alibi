@@ -246,6 +246,35 @@ test('icon: shows that something failed, and above all that blocking failed', as
   expect(await icon()).toBe('err');
 });
 
+test('a block that could not be set: no tab is loaded again, and it is done once it can', async ({ alibi, context }) => {
+  await seesVpn(alibi.worker);
+  await alibi.set({ home: { ip: '198.51.100.9', countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' }, excludedSites: ['127.0.0.1'] });
+  await alibi.worker.evaluate(() => globalThis.alibi.refreshGeo({ force: true }));
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'vpn', block: false });
+  const page = await context.newPage();
+  await page.goto('http://127.0.0.1:8765/test/e2e/page.html'); // Alibi is off there, so it can't be told
+  await alibi.worker.evaluate(async () => {
+    globalThis.reloads = [];
+    const reload = chrome.tabs.reload.bind(chrome.tabs);
+    chrome.tabs.reload = (id, o) => { globalThis.reloads.push(id); return reload(id, o); };
+    globalThis.realSession = chrome.declarativeNetRequest.updateSessionRules.bind(chrome.declarativeNetRequest);
+    chrome.declarativeNetRequest.updateSessionRules = async () => { throw new Error('refused'); };
+    const real = globalThis.fetch;
+    globalThis.fetch = async (u, o) => (String(u).startsWith('chrome-extension:') ? real(u, o) : new Response('ip=198.51.100.9\nloc=GR\n'));
+    await globalThis.alibi.refreshGeo({ force: true });
+  });
+  expect((await alibi.state()).status.errors.join()).toContain('block: refused');
+  expect(await alibi.worker.evaluate(() => globalThis.reloads)).toEqual([]);
+  // the next check does it, once the browser takes the rule again
+  expect(await alibi.worker.evaluate(() => chrome.alarms.get('alibi-retry').then((a) => !!a))).toBe(true);
+  const [id] = await alibi.worker.evaluate(async () => (await chrome.tabs.query({ url: 'http://127.0.0.1/*' })).map((t) => t.id));
+  await alibi.worker.evaluate(async () => {
+    chrome.declarativeNetRequest.updateSessionRules = globalThis.realSession;
+    await globalThis.alibi.refreshGeo();
+  });
+  await expect.poll(() => alibi.worker.evaluate(() => globalThis.reloads)).toContain(id);
+});
+
 test('popup: a status that changes while the popup is still reading it is shown, not lost', async ({ alibi, context, extensionId }) => {
   await alibi.set({ enabled: true });
   const good = await alibi.worker.evaluate(() => chrome.storage.local.get('status').then((r) => r.status));
@@ -273,4 +302,19 @@ test('popup: a status that changes while the popup is still reading it is shown,
     await expect(popup.locator('#hero-title'), slow).not.toHaveText(/^(…|Starting)$/, { timeout: 3000 });
     await popup.close();
   }
+});
+
+test('popup: an empty tab you opened yourself isn\'t called a site\'s window', async ({ alibi, context, extensionId }) => {
+  await alibi.set({ enabled: true });
+  const own = await context.newPage();
+  await own.goto('about:blank');
+  const texts = async () => {
+    const popup = await popupFor(context, alibi.worker, extensionId, ''); // the only tab: the browser doesn't tell its address
+    await popup.waitForTimeout(1500);
+    const text = await popup.evaluate(() => document.body.innerText);
+    await popup.close();
+    return text;
+  };
+  for (const p of context.pages()) if (p !== own) await p.close();
+  expect(await texts()).not.toContain('A site opened this window');
 });

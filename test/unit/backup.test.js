@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeBackup, readBackup } from '../../lib/backup.js';
-import { presetRule, matchPreset, PRESETS } from '../../lib/presets.js';
+import { DEFAULT_SETTINGS } from '../../lib/settings.js';
+import { presetRule, matchPreset, renewRules, PRESETS } from '../../lib/presets.js';
 import { SUSPECTS } from '../../lib/siterules.js';
 
 const current = {
@@ -59,6 +60,18 @@ test('presets only use real shields and are recognized again', () => {
   }
   assert.equal(matchPreset({ canvas: false }), 'custom');
   assert.equal(matchPreset({}), '');
+});
+
+test('no preset leaves workers uncovered, and rules from the old ones are brought up to date', () => {
+  for (const id of Object.keys(PRESETS)) for (const k of ['workers', 'sharedWorkers', 'timezone']) assert.ok(!(k in presetRule(id)), `${id}: ${k}`);
+  const old = (id) => ({ ...presetRule(id), workers: false, sharedWorkers: false });
+  const byHand = { 'x.example': { workers: false }, 'y.example': { ...old('maps'), fonts: false }, 'z.example': presetRule('calls') };
+  assert.deepEqual(renewRules({ 'a.example': old('bank'), 'b.example': old('maps'), 'c.example': old('webapp'), ...byHand }),
+    { 'a.example': presetRule('bank'), 'b.example': presetRule('maps'), 'c.example': presetRule('webapp'), ...byHand });
+  const file = (settingsVersion) => JSON.stringify({ kind: 'alibi-settings', settings: { settingsVersion, siteRules: { 'a.example': old('bank') } } });
+  const now = { ...current, siteRules: {}, modules: DEFAULT_SETTINGS.modules };
+  assert.deepEqual(readBackup(file(6), now).settings.siteRules, { 'a.example': presetRule('bank') });
+  assert.deepEqual(readBackup(file(7), now).settings.siteRules, { 'a.example': old('bank') }); // chosen by hand since
 });
 
 test('a backup from before 1.5.0 does not turn the new shields off', () => {

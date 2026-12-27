@@ -243,8 +243,10 @@ function coverCanvas(K) {
       if (!blank && (!cv || !wsHas(noisy, cv))) return id;
       const px = idData(id);
       const bytes = viewKind(px) === 'Uint8ClampedArray'; // else numbers from 0 to 1
+      // A negative size goes left and up from there.
+      const corner = (at, size) => (at | 0) + ((size | 0) < 0 ? size | 0 : 0);
       if (blank) viewFill(px, bytes ? 255 : 1);
-      else (bytes ? noisePixels : noiseFloatPixels)(px, idWidth(id), args[0] | 0, args[1] | 0, isBig(widthOf(cv), heightOf(cv)));
+      else (bytes ? noisePixels : noiseFloatPixels)(px, idWidth(id), corner(args[0], args[2]), corner(args[1], args[3]), isBig(widthOf(cv), heightOf(cv)));
       return id;
     };
     if (C2D) hookMethod(C2D, 'getImageData', gidHook);

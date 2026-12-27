@@ -2,7 +2,7 @@
 function coverFrames(K) {
   const { cfg, G, api, isWorker, log, hookMethod, hookAccessor, then, ErrorC } = K;
   function patchWindow(w) {
-    if (!w || w === G) return;
+    if (!w || w === G || api.off) return;
     try {
       const c = ObjCreate(null);
       c.api = api;

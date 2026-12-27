@@ -40,9 +40,11 @@ function countReads(K) {
       }
       c.keys[key]++;
     };
-    const passMethod = (P, k, cat, label, valueOf) => {
+    /** `number`: the first argument is one. Turned into it once, here: an object asked again could give another. */
+    const passMethod = (P, k, cat, label, valueOf, number) => {
       if (P && rGOPD(P, k) && typeof rGOPD(P, k).value === 'function') {
         hookMethod(P, k, (self, args, orig) => {
+          if (number && args.length) args[0] = args[0] >>> 0;
           const r = rApply(orig, self, args);
           note(cat, label ? label(self, args, r) : k, valueOf ? valueOf(self, args, r) : undefined);
           return r;
@@ -72,9 +74,9 @@ function countReads(K) {
     for (const name of each(['WebGLRenderingContext', 'WebGL2RenderingContext'])) {
       const P = CP(name);
       passMethod(P, 'getParameter', 'webgl', (self, args) => {
-        const p = args[0] >>> 0;
+        const p = args[0];
         return p === 0x9245 ? 'UNMASKED_VENDOR' : p === 0x9246 ? 'UNMASKED_RENDERER' : '0x' + numToString(p, 16);
-      }, (self, args, r) => ((args[0] >>> 0) === 0x9246 || (args[0] >>> 0) === 0x9245 ? r : undefined));
+      }, (self, args, r) => (args[0] === 0x9246 || args[0] === 0x9245 ? r : undefined), true);
       passMethod(P, 'getSupportedExtensions', 'webgl');
       passMethod(P, 'getShaderPrecisionFormat', 'webgl');
     }

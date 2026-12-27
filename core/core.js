@@ -47,12 +47,8 @@ function alibiCore(cfg, G, ctx) {
 
   function nativeSrc(fn) {
     // A function we already wrapped (hooks can stack): report the original native source.
-    const regs = api.family.registries;
-    for (let i = 0; i < regs.length; i++) {
-      const s = wmGet(regs[i], fn);
-      if (s !== undefined) return s;
-    }
-    return rApply(realmToString, fn, []);
+    const s = api.family.registries.find((texts) => wmGet(texts, fn));
+    return s !== undefined ? s : rApply(realmToString, fn, []);
   }
   function finalize(wrapper, orig) {
     wmSet(registry, wrapper, nativeSrc(orig));
@@ -246,10 +242,20 @@ function alibiCore(cfg, G, ctx) {
     return d && d.get ? (o) => rApply(d.get, o, []) : null;
   };
 
+  /** `follow` changes the timezone or language of this realm in place, see 'move' in api.js. */
+  const onMove = (follow) => {
+    let own = wmGet(api.follow, FP);
+    if (!own) {
+      wmSet(api.follow, FP, own = []);
+      api.movers.add(FP);
+    }
+    arrPush(own, follow);
+  };
+
   const NAVP = (G.Navigator || G.WorkerNavigator || ObjCreate(null)).prototype;
 
   // What the parts get. No prototype: a getter a page put on Object.prototype must not see it.
-  const K = { __proto__: null, FP, api, reader, hookMethod, cfg, G, M, toRealm, realmFreeze, hookAccessor, spoofGetter, then, keyed, ctx, hookCtor, isWorker, change, log, ErrorC, site, NAVP };
+  const K = { __proto__: null, FP, api, reader, hookMethod, cfg, G, M, toRealm, realmFreeze, hookAccessor, spoofGetter, then, keyed, ctx, hookCtor, onMove, isWorker, change, log, ErrorC, site, NAVP };
   // The order counts: the function texts first, and the counter last, so that it sees what the page got.
   coverToString(K);
   coverNavigator(K);

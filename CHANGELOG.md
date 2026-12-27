@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+Fixes from five more reviews. Nearly all have a test that fails on 2.3.1:
+
+- **A long-open tab no longer fills up memory.** Frames a page had removed stayed in memory, about 0.9 MB each.
+- **When the VPN drops and the browser refuses the blocking rule**, Alibi no longer reloads pages: they would have loaded without the VPN. It says so, and tries again after 30 seconds. Connections a page opens until then are closed as soon as the block is in; before, they stayed open.
+- **Frames in a page a site makes itself (`blob:`)** had the same picture pattern on every site. They have the one of their site now.
+- **The presets *Bank*, *Maps* and *Web app*** showed your real timezone and processor in workers. Workers stay covered there now. Sites that already have
+  one of these presets get the new one. Service workers can't be covered; the presets say so.
+- **A site you turn Alibi off for** is only off in its own pages. Before, it also saw your real device wherever another site had it inside its pages. What other sites put into *its* pages
+  isn't changed any longer either: off goes by the site in the address bar.
+- **WebGL pictures** could be read without the pattern with one extra argument, from a second framebuffer, or with a changed array. The first two came with 2.3.1. A read that doesn't fit the page's array, or while a buffer waits for it, no longer changes that array.
+- A canvas read with a negative size has the same pattern as read the normal way.
+- **With *Processor, RAM* turned off, the request headers say your real language and system**, like the page's scripts do. Before, the two contradicted each other.
+- **On a Mac**, the made-up chip always comes with a number of cores it was sold with. Where there is no such relative, like for an M2 or M3, the real chip and its cores stay visible.
+- A made-up device with 12 threads or more has at least 8 GB, and so has every made-up Mac. Languages you type are written the way browsers do.
+- **Location set to *Block*** answers wrong calls and refusals exactly like the browser.
+- A page could get at the real ids behind its made-up camera, microphone and speaker ids.
+- Errors in workers name the site's own file and line, also in `self.onerror`. Workers from a `data:` address keep `"use strict"`, and can start with `#!`.
+- `ctx.font` is right after `restore()`. Wrong calls on dates give the browser's own errors. Screen sizes in `em` are counted right.
+- `toLocaleString()` on dates is about as fast as without Alibi.
+- Importing a settings file always says so when it ends the blocking, and refuses site names the browser can't use, or that are only part of a site (`www.` in front).
+- The [threat model](THREAT_MODEL.md) names more of what Alibi can't hide, among it one line of code that shows an extension like this is there.
+
 ## 2.3.1
 
 Security fixes. Reviews that attacked Alibi on purpose found ways past it. These are closed, each with a test that fails without the fix:

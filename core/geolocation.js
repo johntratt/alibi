@@ -1,6 +1,6 @@
 // Geolocation (VPN-coherent coordinates or block)
 function coverGeolocation(K) {
-  const { cfg, G, api, M, reader, keyed, toRealm, hookMethod, hookAccessor, spoofGetter } = K;
+  const { cfg, G, onMove, api, M, reader, keyed, toRealm, hookMethod, hookAccessor, spoofGetter } = K;
   const geo = cfg.geo || ObjCreate(null);
   if (M.geolocation && G.Geolocation && geo.mode && geo.mode !== 'real') {
     if (geo.mode === 'vpn' && typeof geo.lat === 'number' && typeof geo.lon === 'number') {
@@ -10,7 +10,7 @@ function coverGeolocation(K) {
       let lon = geo.lon + jitter(2);
       if (GC) {
         if (api.can.spot === undefined) api.can.spot = true;
-        arrPush(api.movers, (to) => {
+        onMove((to) => {
           if (!to.geo || typeof to.geo.lat !== 'number' || typeof to.geo.lon !== 'number') return;
           lat = to.geo.lat + jitter(1);
           lon = to.geo.lon + jitter(2);
@@ -63,16 +63,52 @@ function coverGeolocation(K) {
         }
       };
       const st = G.setTimeout;
-      const denied = () => toRealm({ __proto__: null, code: later ? 2 : 1, message: later ? '' : 'User denied Geolocation', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
+      const code = later ? 2 : 1;
+      const message = later ? '' : 'User denied Geolocation';
+      const EP = G.GeolocationPositionError && G.GeolocationPositionError.prototype;
+      const errors = new WeakSet(); // made here: the browser's getters don't know them
+      if (EP) {
+        hookAccessor(EP, 'code', (self, og) => (wsHas(errors, self) ? code : rApply(og, self, [])));
+        hookAccessor(EP, 'message', (self, og) => (wsHas(errors, self) ? message : rApply(og, self, [])));
+      }
+      const denied = () => {
+        if (!EP) return toRealm({ __proto__: null, code, message, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
+        const e = ObjCreate(EP);
+        wsAdd(errors, e);
+        return e;
+      };
+      const nothing = () => {};
+      // document.all says it is 'undefined', but the browser takes it as a function and as an object
+      const isAll = (v) => typeof v === 'undefined' && v !== undefined;
+      const canCall = (v) => typeof v === 'function' || isAll(v);
+      /**
+       * Arguments the browser refuses before it does anything get its own error. Only those reach it, and never
+       * the page's own object: one it would accept is a question for the real location.
+       */
+      const checked = (self, args, orig) => {
+        const [done, err, options] = each([args[0], args[1], args[2]]);
+        if (!canCall(done)) rApply(orig, self, args.length ? [null] : []);
+        if (!canCall(err) && err !== undefined && err !== null) rApply(orig, self, [nothing, 0]);
+        if (options === undefined || options === null) return;
+        if (typeof options !== 'object' && !canCall(options)) rApply(orig, self, [nothing, nothing, 0]);
+        for (const k of each(['enableHighAccuracy', 'maximumAge', 'timeout'])) { // it reads them, in this order
+          const v = rGet(options, k);
+          if (v === undefined || k === 'enableHighAccuracy') continue;
+          if (typeof v === 'symbol' || typeof v === 'bigint') rApply(orig, self, [nothing, nothing, { __proto__: null, [k]: v }]);
+          void +v;
+        }
+      };
       let ids = 0;
       hookMethod(GP, 'getCurrentPosition', (self, args, orig) => {
         if (!isGeo(self)) return rApply(orig, self, args);
+        checked(self, args, orig);
         const err = args[1];
         if (typeof err === 'function') rApply(st, G, [() => err(denied()), 0]);
         return undefined;
       });
       hookMethod(GP, 'watchPosition', (self, args, orig) => {
         if (!isGeo(self)) return rApply(orig, self, args);
+        checked(self, args, orig);
         const err = args[1];
         if (typeof err === 'function') rApply(st, G, [() => err(denied()), 0]);
         return ++ids;

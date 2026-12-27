@@ -1,6 +1,6 @@
 // Navigator & UA-CH
 function coverNavigator(K) {
-  const { cfg, G, api, M, toRealm, realmFreeze, hookMethod, hookAccessor, spoofGetter, then, NAVP, ErrorC } = K;
+  const { cfg, G, onMove, api, M, toRealm, realmFreeze, hookMethod, hookAccessor, spoofGetter, then, NAVP, ErrorC } = K;
   const nav = cfg.nav || ObjCreate(null);
   if (M.navigator && NAVP) {
     if (nav.userAgent) spoofGetter(NAVP, 'userAgent', nav.userAgent);
@@ -26,7 +26,7 @@ function coverNavigator(K) {
         return langs[0];
       });
       api.can.languages = true;
-      arrPush(api.movers, (to) => { if (to.languages && to.languages.length) langs = realmFreeze(toRealm(to.languages)); });
+      onMove((to) => { if (to.languages && to.languages.length) langs = realmFreeze(toRealm(to.languages)); });
     }
 
     const UAD = G.NavigatorUAData && G.NavigatorUAData.prototype;

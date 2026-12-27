@@ -843,3 +843,277 @@ test('dates made from numbers, where the clocks change, are the ones the browser
   }
   await plain.close();
 });
+
+test('WebGL: no argument and no binding takes the pattern away', async ({ alibi, context }) => {
+  await setup(alibi, { canvasMode: 'pattern' });
+  const page = await open(context);
+  const got = await page.evaluate(() => {
+    const make = (kind, size) => { const c = document.createElement('canvas'); c.width = c.height = size; return c.getContext(kind); };
+    const paint = (g) => { g.clearColor(0.2, 0.4, 0.6, 1); g.clear(g.COLOR_BUFFER_BIT); };
+    const read = (g, ...more) => { const px = new Uint8Array(64 * 64 * 4); g.readPixels(0, 0, 64, 64, g.RGBA, g.UNSIGNED_BYTE, px, ...more); return px; };
+    const changed = (px) => px.reduce((n, v, i) => n + (i % 4 < 3 && v !== [51, 102, 153][i % 4]), 0);
+    const one = make('webgl', 64); const two = make('webgl2', 64);
+    paint(one); paint(two);
+    let asked = 0;
+    const same = (a, b) => a.every((v, i) => v === b[i]);
+    const odd = [same(read(one, 1e9), read(one)), same(read(two, { valueOf: () => (asked++ ? 1e9 : 0) }), read(two)),
+      ...[Infinity, -Infinity, 2 ** 64, -(2 ** 64), 1e300, NaN, -0.5].map((n) => same(read(two, n), read(two)))]; // the browser begins at 0 for all of these
+    const g = make('webgl2', 1);
+    const tex = g.createTexture();
+    g.bindTexture(g.TEXTURE_2D, tex);
+    g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, 64, 64);
+    const fb = g.createFramebuffer();
+    g.bindFramebuffer(g.FRAMEBUFFER, fb);
+    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tex, 0);
+    paint(g);
+    g.bindFramebuffer(g.FRAMEBUFFER, null);
+    g.bindFramebuffer(g.READ_FRAMEBUFFER, fb);
+    return { odd, pattern: changed(read(one)) > 20, readOnly: changed(read(g)) > 20 };
+  });
+  expect(got).toEqual({ odd: Array(9).fill(true), pattern: true, readOnly: true });
+});
+
+for (const canvasMode of ['pattern', 'blank']) test(`WebGL: another prototype on the array changes nothing (${canvasMode})`, async ({ alibi, context }) => {
+  await setup(alibi, { canvasMode });
+  const page = await open(context);
+  expect(await page.evaluate((white) => ['webgl', 'webgl2'].map((kind) => {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext(kind);
+    g.clearColor(0.2, 0.4, 0.6, 1); g.clear(g.COLOR_BUFFER_BIT);
+    const read = (proto, C = Uint8Array) => {
+      const px = new C(64 * 64 * 4);
+      if (proto !== undefined) Object.setPrototypeOf(px, proto);
+      g.readPixels(0, 0, 64, 64, g.RGBA, g.UNSIGNED_BYTE, px);
+      return Array.from({ length: 64 * 64 * 4 }, (_, i) => px[i]).join();
+    };
+    const plain = read();
+    const good = white ? /^255(,255)*$/.test(plain) : plain !== Array(64 * 64).fill('51,102,153,255').join();
+    return good && [read(null), read({ BYTES_PER_ELEMENT: 1e-9 }), read({ BYTES_PER_ELEMENT: 1e9 }), read(undefined, Uint8ClampedArray)].every((x) => x === plain);
+  }), canvasMode === 'blank')).toEqual([true, true]);
+});
+
+test('Never share: WebGL gives white wherever the page asks to begin', async ({ alibi, context }) => {
+  await setup(alibi, { canvasMode: 'blank' });
+  const page = await open(context);
+  expect(await page.evaluate(() => {
+    const g = document.createElement('canvas').getContext('webgl2');
+    g.clearColor(0.2, 0.4, 0.6, 1); g.clear(g.COLOR_BUFFER_BIT);
+    return [0, Infinity, 2 ** 64, -0.5].map((n) => { const px = new Uint8Array(400); g.readPixels(0, 0, 10, 10, g.RGBA, g.UNSIGNED_BYTE, px, n); return px.every((v) => v === 255); });
+  })).toEqual([true, true, true, true]);
+});
+
+test('a picture read backwards is the same picture', async ({ alibi, context }) => {
+  await setup(alibi, { canvasMode: 'pattern' });
+  const page = await open(context);
+  expect(await page.evaluate(() => {
+    const x = document.createElement('canvas').getContext('2d');
+    x.font = '30px serif'; x.fillStyle = '#456'; x.fillRect(0, 0, 100, 60); x.fillText('backwards', 2, 40);
+    const get = (...a) => x.getImageData(...a).data.join();
+    const want = get(0, 0, 100, 60);
+    return [get(100, 0, -100, 60) === want, get(0, 60, 100, -60) === want, get(100, 60, -100, -60) === want];
+  })).toEqual([true, true, true]);
+});
+
+for (const os of ['auto', 'linux']) test(`replacing array methods gets nothing of the device ids (${os})`, async ({ alibi, context }) => { // Windows alone has "communications" devices
+  await setup(alibi, os === 'auto' ? {} : { persona: { os } });
+  const page = await open(context);
+  expect(await page.evaluate(async () => {
+    const got = [];
+    const { map, filter } = Array.prototype;
+    Array.prototype.map = function (f) { got.push('map'); return map.call(this, f); };
+    Array.prototype.filter = function (f) { got.push('filter'); return filter.call(this, f); };
+    await navigator.mediaDevices.getUserMedia({ audio: { deviceId: ['x'] } }).then((s) => s.getTracks().forEach((t) => t.stop()), () => {});
+    await navigator.mediaDevices.enumerateDevices();
+    Object.assign(Array.prototype, { map, filter });
+    return got;
+  })).toEqual([]);
+});
+
+test('WebGL: a read the browser refuses changes nothing, and one that just fits has the pattern', async ({ alibi, context }) => {
+  await setup(alibi, { canvasMode: 'pattern' });
+  const page = await open(context);
+  expect(await page.evaluate(() => {
+    const make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('webgl2'); };
+    const paint = (g) => { g.clearColor(0.2, 0.4, 0.6, 1); g.clear(g.COLOR_BUFFER_BIT); };
+    const all = (g, w, h, px, ...more) => { g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, px, ...more); return px; };
+    const filled = (n) => new Uint8Array(n).fill(255);
+    const is255 = (px) => px.every((v) => v === 255);
+    const g = make(300, 150);
+    paint(g);
+    const short = is255(all(g, 100, 100, filled(400)));
+    const past = is255(all(g, 10, 10, filled(400), 1)) && is255(all(g, 10, 10, filled(400), -1));
+    g.bindBuffer(g.PIXEL_PACK_BUFFER, g.createBuffer());
+    g.bufferData(g.PIXEL_PACK_BUFFER, 40000, g.STREAM_READ);
+    const packed = is255(all(g, 100, 100, filled(40000)));
+    g.bindBuffer(g.PIXEL_PACK_BUFFER, null);
+    g.pixelStorei(g.PACK_ALIGNMENT, 8);
+    g.pixelStorei(g.PACK_ROW_LENGTH, 101);
+    g.pixelStorei(g.PACK_SKIP_ROWS, 1);
+    const stride = 408;
+    const px = all(g, 99, 64, new Uint8Array(stride * 64 + 99 * 4));
+    let off = 0;
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 99; x++) for (let c = 0; c < 3; c++) off += px[stride * (y + 1) + x * 4 + c] !== [51, 102, 153][c];
+    const f = make(4, 4);
+    f.bindTexture(f.TEXTURE_2D, f.createTexture());
+    f.texStorage2D(f.TEXTURE_2D, 1, f.RGBA8, 2048, 1024);
+    f.bindFramebuffer(f.FRAMEBUFFER, f.createFramebuffer());
+    f.framebufferTexture2D(f.FRAMEBUFFER, f.COLOR_ATTACHMENT0, f.TEXTURE_2D, f.getParameter(f.TEXTURE_BINDING_2D), 0);
+    paint(f);
+    const full = all(f, 2048, 1024, new Uint8Array(2048 * 1024 * 4));
+    const part = all(f, 2048, 4, new Uint8Array(2048 * 4 * 4));
+    let asked = 0;
+    g.getParameter({ valueOf() { asked++; return 0x1F00; } });
+    return { short, past, packed, exact: off > 20, agree: part.every((v, i) => v === full[i]), asked };
+  })).toEqual({ short: true, past: true, packed: true, exact: true, agree: true, asked: 1 });
+});
+
+test('a saved device id still opens its device, also in a list', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context);
+  expect(await page.evaluate(async () => {
+    const list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId.length === 64);
+    const out = [];
+    for (const d of list) {
+      for (const deviceId of [{ exact: d.deviceId }, { exact: [d.deviceId] }, { exact: ['x', d.deviceId] }]) {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId } });
+        out.push(s.getTracks()[0].getSettings().deviceId === d.deviceId);
+        s.getTracks().forEach((t) => t.stop());
+      }
+    }
+    const seen = [];
+    Object.defineProperty(Object.prototype, 'exact', { configurable: true, get() { seen.push(JSON.stringify(this)); return undefined; } });
+    const step = Array.prototype[Symbol.iterator];
+    Array.prototype[Symbol.iterator] = function () { if (typeof this[0] === 'string') seen.push(this[0]); return step.call(this); };
+    await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { ideal: [list[0].deviceId] } } }).then((s) => s.getTracks().forEach((t) => t.stop()));
+    Array.prototype[Symbol.iterator] = step;
+    delete Object.prototype.exact;
+    const ids = list.map((d) => d.deviceId);
+    return { n: out.length > 0, all: out.every(Boolean), leaked: seen.filter((x) => /[0-9a-f]{64}/.test(x) && !ids.some((id) => x.includes(id))) };
+  })).toEqual({ n: true, all: true, leaked: [] });
+});
+
+test('device ids: the page gets back the ones it used', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context);
+  expect(await page.evaluate(async () => {
+    (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); // for the names of the speakers
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.deviceId.length === 64);
+    const mic = all.find((d) => d.kind === 'audioinput').deviceId;
+    const speaker = all.find((d) => d.kind === 'audiooutput').deviceId;
+    const out = [];
+    for (const x of [new Audio(), new AudioContext()]) { await x.setSinkId(speaker); out.push(x.sinkId === speaker, (await x.setSinkId(''), x.sinkId)); }
+    for (const deviceId of [mic, { exact: mic }, { exact: ['x', mic] }]) {
+      const [t] = (await navigator.mediaDevices.getUserMedia({ audio: { deviceId } })).getTracks();
+      out.push(JSON.stringify(t.getConstraints().deviceId) === JSON.stringify(deviceId));
+      t.stop();
+    }
+    return out;
+  })).toEqual([true, '', true, '', true, true, true]);
+});
+
+test('blocked location behaves like the browser\'s own refusal', async ({ alibi, context }) => {
+  await setup(alibi, { vpn: { type: 'none', geolocation: 'block' } });
+  const page = await open(context);
+  expect(await page.evaluate(async () => {
+    const G = navigator.geolocation;
+    const name = (f) => { try { f(); return 'no error'; } catch (e) { return e.name; } };
+    const words = (v) => { try { G.getCurrentPosition(() => {}, null, { timeout: v }); return ''; } catch (e) { return e.message.replace(/: [^:]*$/, ''); } };
+    const e = await new Promise((r) => G.getCurrentPosition(() => r(null), r));
+    return [name(() => G.getCurrentPosition()), name(() => G.watchPosition(1)), name(() => G.getCurrentPosition(() => {}, null, 5)),
+      e instanceof GeolocationPositionError, Object.prototype.toString.call(e), Object.keys(e).length, e.code, e.message, e.PERMISSION_DENIED, words(Symbol('x')), words(1n)];
+  })).toEqual(['TypeError', 'TypeError', 'TypeError', true, '[object GeolocationPositionError]', 0, 1, 'User denied Geolocation', 1,
+    ...Array(2).fill('Failed to execute \'getCurrentPosition\' on \'Geolocation\': Failed to read the \'timeout\' property from \'PositionOptions\'')]);
+});
+
+test('blocked location: with the permission given, still nothing gets through', async ({ alibi, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 37.98, longitude: 23.72 });
+  await setup(alibi, { vpn: { type: 'none', geolocation: 'block' } });
+  const page = await open(context);
+  expect(await page.evaluate(async () => {
+    const G = navigator.geolocation;
+    let got = 0;
+    let refused = 0;
+    const yes = () => { got++; };
+    const no = () => { refused++; };
+    const threw = [];
+    let calls = 0;
+    GeolocationPosition.prototype.toString = () => { got++; return ''; }; // document.all, called with a position, asks for its text
+    for (const f of ['getCurrentPosition', 'watchPosition']) {
+      for (const args of [[yes], [yes, no], [yes, null], [yes, undefined, {}], [yes, no, null], [yes, no, { timeout: 5e3, maximumAge: Infinity, enableHighAccuracy: 1 }], [yes, no, () => {}],
+        [yes, no, []], [yes, no, 'x'], [yes, no, { timeout: Symbol('x') }], [yes, 1], [{ handleEvent: yes }, no], [undefined, no], [null], [new Proxy(yes, {}), no], [document.all, no], [yes, document.all], [yes, no, document.all]]) {
+        try { G[f](...args); calls++; } catch (e) { threw.push(e.name); }
+      }
+    }
+    await new Promise((r) => { setTimeout(r, 1500); });
+    return { got, refused, calls, threw };
+  })).toEqual({ got: 0, refused: 16, calls: 24, threw: Array(12).fill('TypeError') });
+});
+
+test('the font read back after restore() is the one that was set', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context);
+  expect(await page.evaluate(() => [document.createElement('canvas').getContext('2d'), new OffscreenCanvas(10, 10).getContext('2d')].map((x) => {
+    x.font = '12px NopeA'; x.save(); x.font = '12px NopeB'; x.restore();
+    const first = x.font;
+    x.font = '12px NopeB';
+    return [first, x.font];
+  }))).toEqual([['12px NopeA', '12px NopeB'], ['12px NopeA', '12px NopeB']]);
+});
+
+test('dates in words are the browser\'s own, with and without options, and follow the browser\'s errors', async ({ alibi, context }) => {
+  await setup(alibi, { persona: { timezone: 'America/New_York' } });
+  const read = () => {
+    const out = {};
+    const say = (k, f) => { try { out[k] = f(); } catch (e) { out[k] = `${e.name}: ${e.message}`; } };
+    const D = Date.prototype;
+    for (const t of [0, 1773000000000, 1793500000000, -5e12, 8.64e15, NaN]) {
+      for (const k of ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']) {
+        for (const l of [undefined, 'en-US', 'de', 'ar-EG', 'ja-JP-u-ca-japanese', 'fa', 'en-GB-u-hc-h12', 'x', '', 'el']) {
+          say(`${k} ${t} ${l}`, () => new Date(t)[k](l));
+          say(`${k} ${t} ${l} again`, () => new Date(t)[k](l, undefined));
+        }
+        say(`${k} ${t} {}`, () => new Date(t)[k]('en-US', {}));
+        say(`${k} ${t} null`, () => new Date(t)[k]('en-US', null));
+        say(`${k} ${t} list`, () => new Date(t)[k](['de', 'fr']));
+        say(`${k} ${t} style`, () => new Date(t)[k]('fr', k === 'toLocaleString' ? { dateStyle: 'full' } : { weekday: 'long' }));
+      }
+    }
+    for (const k of Object.getOwnPropertyNames(D)) if (k !== 'constructor') for (const o of [{}, 1, null, undefined, D]) say(`${k} on ${o === D ? 'the prototype' : JSON.stringify(o)}`, () => String(D[k].call(o, 1)));
+    for (const k of Object.getOwnPropertyNames(D)) if (k !== 'constructor') for (const o of [{}, 1, null]) say(`${k} on ${JSON.stringify(o)}, no arguments`, () => String(D[k].call(o)));
+    say('odd toPrimitive', () => new Date({ [Symbol.toPrimitive]: 1 }) + '');
+    say('symbol', () => new Date(Symbol('x')) + '');
+    return out;
+  };
+  const page = await open(context);
+  const got = await page.evaluate(read);
+  const { chromium } = await import('@playwright/test');
+  const plain = await chromium.launch(process.env.ALIBI_BROWSER ? { executablePath: process.env.ALIBI_BROWSER } : { channel: 'chromium' });
+  const want = await (await (await plain.newContext({ timezoneId: 'America/New_York' })).newPage()).evaluate(read);
+  await plain.close();
+  expect(Object.keys(want).length).toBeGreaterThan(400);
+  expect(got).toEqual(want);
+});
+
+test('dates in words don\'t take much longer than without Alibi', async ({ alibi, context }) => {
+  await setup(alibi);
+  const page = await open(context);
+  // Making a formatter for each takes over 50 µs. Compared with that in the same page, so a busy computer counts for both.
+  const [plain, made] = await page.evaluate(() => {
+    const time = (f) => { let best = Infinity; for (let r = 0; r < 5; r++) { const t = performance.now(); for (let i = 0; i < 2000; i++) f(new Date(i * 1e9)); best = Math.min(best, performance.now() - t); } return best; };
+    return [time((d) => d.toLocaleString()), time((d) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tokyo' }).format(d))];
+  });
+  expect(plain).toBeLessThan(made / 4);
+});
+
+test('screen sizes in em, like the browser counts them', async ({ alibi, context }) => {
+  await setup(alibi, { persona: { os: 'linux' }, modules: { screen: true } });
+  const page = await open(context);
+  expect(await page.evaluate(() => {
+    const m = (q) => matchMedia(q).matches;
+    return ['width', 'height'].flatMap((s) => ['em', 'rem', 'px', 'in', 'pt'].map((u) => {
+      const n = screen[s] / { em: 16, rem: 16, px: 1, in: 96, pt: 4 / 3 }[u];
+      return [m(`(min-device-${s}: ${n - 1}${u})`), m(`(min-device-${s}: ${n + 1}${u})`), m(`(max-device-${s}: ${n - 1}${u})`)].join();
+    }));
+  })).toEqual(Array(10).fill('true,false,false'));
+});

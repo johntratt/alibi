@@ -1,6 +1,6 @@
 // Timezone (Date, Intl, Temporal) — only if it differs from the real zone
 function coverClock(K) {
-  const { cfg, G, api, M, isWorker, hookMethod, hookAccessor, hookCtor } = K;
+  const { cfg, G, onMove, api, M, isWorker, hookMethod, hookAccessor, hookCtor } = K;
   const NDTF = G.Intl && G.Intl.DateTimeFormat; // original, captured before Intl hooks
   let T = M.timezone ? cfg.timezone : null;
   // The background already drops T when it equals the real zone. Only fall back to asking the
@@ -72,7 +72,7 @@ function coverClock(K) {
   };
   if (L) {
     api.can.locale = true;
-    arrPush(api.movers, (to) => { if (to.locale) L = to.locale; });
+    onMove((to) => { if (to.locale) L = to.locale; });
   }
   if (T) api.can.timezone = true;
   else {
@@ -99,10 +99,21 @@ function coverClock(K) {
     });
   }
 
+  const dGetTime = G.Date.prototype.getTime;
+  const getTime = (d) => rApply(dGetTime, d, []);
+  /** The time of what a page called `orig` on. If that is no Date, the browser's own function says so: each has its own words for it. */
+  const timeOf = (self, orig) => {
+    try {
+      return getTime(self);
+    } catch (_) {
+      rApply(orig, self, []);
+      throw _;
+    }
+  };
+
   if (T) {
     const ND = G.Date;
     const DP = ND.prototype;
-    const dGetTime = DP.getTime;
     const dSetTime = DP.setTime;
     const dGetTZO = DP.getTimezoneOffset;
     const dUTC = ND.UTC;
@@ -115,7 +126,6 @@ function coverClock(K) {
     }
     const fFormatToParts = NDTF.prototype.formatToParts;
     const fResolved = NDTF.prototype.resolvedOptions;
-    const getTime = (d) => rApply(dGetTime, d, []);
     const tmp = new ND(0);
     const cache = new Map();
     // Old clocks were off by seconds. Older browsers leave those out of getTimezoneOffset(): this one, too?
@@ -185,8 +195,8 @@ function coverClock(K) {
       const t2 = w - after * 60000;
       return offsetAt(inRange(t2)) === after ? t2 : t;
     }
-    function wallField(self, utcGetter) {
-      const t = getTime(self); // validates receiver
+    function wallField(self, utcGetter, orig) {
+      const t = timeOf(self, orig);
       if (t !== t) return NaN;
       const years = setWall(toWall(t));
       const v = rApply(utcGetter, tmp, []);
@@ -196,14 +206,14 @@ function coverClock(K) {
     // getters
     for (const k of each(['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds'])) {
       const ug = U['get' + k];
-      hookMethod(DP, 'get' + k, (self) => wallField(self, ug));
+      hookMethod(DP, 'get' + k, (self, args, orig) => wallField(self, ug, orig));
     }
-    if (DP.getYear) hookMethod(DP, 'getYear', (self) => {
-      const y = wallField(self, U.getFullYear);
+    if (DP.getYear) hookMethod(DP, 'getYear', (self, args, orig) => {
+      const y = wallField(self, U.getFullYear, orig);
       return y !== y ? NaN : y - 1900;
     });
-    hookMethod(DP, 'getTimezoneOffset', (self) => {
-      const t = getTime(self);
+    hookMethod(DP, 'getTimezoneOffset', (self, args, orig) => {
+      const t = timeOf(self, orig);
       if (t !== t) return NaN;
       const r = -offsetAt(t);
       return (!wholeMinutes ? r : r < 0 ? -MathFloor(-r) : MathFloor(r)) || 0;
@@ -220,8 +230,8 @@ function coverClock(K) {
 
     // setters
     function makeSetter(us, nanToZero) {
-      return (self, args) => {
-        const t = getTime(self);
+      return (self, args, orig) => {
+        const t = timeOf(self, orig);
         const w = t !== t ? (nanToZero ? 0 : NaN) : toWall(t);
         // Near the ends of what a Date can hold, all this is done 400 years away, where there is room.
         let n = w > END - ROOM ? 1 : w < ROOM - END ? -1 : 0;
@@ -240,10 +250,11 @@ function coverClock(K) {
     for (const k of each(['FullYear', 'Month', 'Date', 'Hours', 'Minutes', 'Seconds', 'Milliseconds'])) {
       hookMethod(DP, 'set' + k, makeSetter(U['set' + k], k === 'FullYear'));
     }
-    if (DP.setYear) hookMethod(DP, 'setYear', (self, args) => {
+    if (DP.setYear) hookMethod(DP, 'setYear', (self, args, orig) => {
+      timeOf(self, orig);
       let y = +args[0];
       if (y === y && y >= 0 && y <= 99) y += 1900;
-      return makeSetter(U.setFullYear, true)(self, [y]);
+      return makeSetter(U.setFullYear, true)(self, [y], orig);
     });
 
     // string forms
@@ -305,7 +316,7 @@ function coverClock(K) {
       return name;
     }
     // The VPN moved: the clock of an open page follows, as it does when a computer's timezone changes.
-    arrPush(api.movers, (to) => {
+    onMove((to) => {
       if (!to.timezone) return;
       const f = fieldsIn(to.timezone); // throws before anything changed if the zone is unknown here
       nameFmt = namesIn(to.timezone);
@@ -333,13 +344,13 @@ function coverClock(K) {
       const p = pieces(t);
       return p.date + ' ' + p.time;
     };
-    hookMethod(DP, 'toString', (self) => toStr(getTime(self)));
-    hookMethod(DP, 'toDateString', (self) => {
-      const t = getTime(self);
+    hookMethod(DP, 'toString', (self, args, orig) => toStr(timeOf(self, orig)));
+    hookMethod(DP, 'toDateString', (self, args, orig) => {
+      const t = timeOf(self, orig);
       return t !== t ? 'Invalid Date' : pieces(t).date;
     });
-    hookMethod(DP, 'toTimeString', (self) => {
-      const t = getTime(self);
+    hookMethod(DP, 'toTimeString', (self, args, orig) => {
+      const t = timeOf(self, orig);
       return t !== t ? 'Invalid Date' : pieces(t).time;
     });
 
@@ -390,6 +401,7 @@ function coverClock(K) {
       } catch (_) { /* not a Date */ }
       const exotic = o[TO_PRIM];
       if (exotic !== undefined && exotic !== null) {
+        if (typeof exotic !== 'function') new ND({ [TO_PRIM]: exotic }); // eslint-disable-line no-new -- the browser's own error
         const v = rApply(exotic, o, ['default']);
         if (isPrim(v)) return v;
       } else {
@@ -460,8 +472,31 @@ function coverClock(K) {
   if (T || L) {
     const DP = G.Date.prototype;
     const dateLocale = localeFor('DateTimeFormat');
+    // Without options the browser keeps one formatter. Given a timezone it makes a new one each time, which
+    // takes 30 times as long. So for these calls we keep ours: the same parts, as the language spec lists them.
+    const DAY = { __proto__: null, year: 'numeric', month: 'numeric', day: 'numeric' };
+    const TIME = { __proto__: null, hour: 'numeric', minute: 'numeric', second: 'numeric' };
+    const PARTS = { __proto__: null, toLocaleString: [DAY, TIME], toLocaleDateString: [DAY], toLocaleTimeString: [TIME] };
+    const formatOf = NDTF && rGOPD(NDTF.prototype, 'format').get;
+    let kept = new Map();
+    const formatter = (k, lang) => {
+      const key = k + '|' + T + '|' + lang;
+      let f = mapGet(kept, key);
+      if (f === undefined) {
+        const o = { __proto__: null, timeZone: T };
+        for (let i = 0; i < PARTS[k].length; i++) for (const p in PARTS[k][i]) o[p] = PARTS[k][i][p];
+        f = rApply(formatOf, new NDTF(lang, o), []);
+        if (mapSizeGet(kept) >= 50) kept = new Map();
+        mapSet(kept, key, f);
+      }
+      return f;
+    };
     for (const k of each(['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'])) {
       hookMethod(DP, k, (self, args, orig) => {
+        if (T && formatOf && args[1] === undefined && (args[0] === undefined || typeof args[0] === 'string')) {
+          const t = timeOf(self, orig);
+          return t !== t ? 'Invalid Date' : formatter(k, dateLocale(args[0]))(t);
+        }
         return rApply(orig, self, [dateLocale(args[0]), withTz(args[1])]);
       });
     }

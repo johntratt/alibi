@@ -1,6 +1,6 @@
 // Media devices — stable per-site ids, OS-coherent labels
 function coverMedia(K) {
-  const { cfg, G, M, keyed, toRealm, hookMethod, hookAccessor, then } = K;
+  const { cfg, G, M, keyed, hookMethod, hookAccessor, then } = K;
   const MD = cfg.media || ObjCreate(null);
   if (M.media && G.MediaDeviceInfo && G.MediaDevices) {
     const MDI = G.MediaDeviceInfo.prototype;
@@ -54,18 +54,24 @@ function coverMedia(K) {
     if (MD.labels === 'generic' && MD.os !== 'windows') {
       hookMethod(G.MediaDevices.prototype, 'enumerateDevices', (self, args, orig) =>
         then(rApply(orig, self, args), (list) =>
-          rApply(G.Array.prototype.filter, list, [(d) => rApply(mGetId, d, []) !== 'communications'])));
+          arrFilter(list, (d) => rApply(mGetId, d, []) !== 'communications')));
     }
 
-    // Map spoofed ids back to real ones in constraints, and real->spoofed in track info.
+    // Map spoofed ids back to real ones in constraints, and real->spoofed in track info. What the browser gets
+    // has no prototype, and lists bring their own way to be read: a page's Array.prototype or Object.prototype
+    // would be handed the real ids.
     function unmapConstraint(v) {
       if (typeof v === 'string') return mapGet(fakeToReal, v) || v;
       if (v && typeof v === 'object') {
-        if (G.Array.isArray(v)) return rApply(G.Array.prototype.map, v, [unmapConstraint]);
+        if (isArray(v)) {
+          const list = [];
+          for (let i = 0; i < v.length; i++) arrPush(list, unmapConstraint(v[i]));
+          return each(list);
+        }
         const o = ObjCreate(null);
         const ks = ObjKeys(v);
         for (let i = 0; i < ks.length; i++) o[ks[i]] = unmapConstraint(v[ks[i]]);
-        return toRealm(o);
+        return o;
       }
       return v;
     }
@@ -86,7 +92,7 @@ function coverMedia(K) {
           out[k] = tv;
         } else out[k] = v;
       }
-      return toRealm(out);
+      return out;
     }
     // A page may use an id it saved on an earlier visit, before this page has listed any
     // device: list them first (natively, unseen) so the id can be mapped back.
@@ -130,14 +136,19 @@ function coverMedia(K) {
     const plainId = (v) => [typeof v === 'string' ? v : null];
     const unmapId = (v) => (typeof v === 'string' ? unmapConstraint(v) : v);
     for (const P of each([G.HTMLMediaElement && G.HTMLMediaElement.prototype, G.AudioContext && G.AudioContext.prototype])) {
-      if (P) hookMethod(P, 'setSinkId', (self, args, orig) => withRealIds(self, args, orig, unmapId, plainId));
+      if (!P) continue;
+      hookMethod(P, 'setSinkId', (self, args, orig) => withRealIds(self, args, orig, unmapId, plainId));
+      hookAccessor(P, 'sinkId', (self, og) => {
+        const id = rApply(og, self, []);
+        return typeof id === 'string' ? fakeId(id, 'audiooutput') : id;
+      });
     }
     const unmapTop = (c) => {
       if (!c || typeof c !== 'object' || c.deviceId === undefined) return c;
       const out = ObjCreate(null);
       const ks = ObjKeys(c);
       for (let i = 0; i < ks.length; i++) out[ks[i]] = ks[i] === 'deviceId' ? unmapConstraint(c.deviceId) : c[ks[i]];
-      return toRealm(out);
+      return out;
     };
     hookMethod(G.MediaDevices.prototype, 'selectAudioOutput', (self, args, orig) =>
       withRealIds(self, args, orig, unmapTop, deviceIds));
@@ -151,6 +162,20 @@ function coverMedia(K) {
         if (r && typeof r.groupId === 'string') r.groupId = hex64(keyed, FOR_GROUP, origin + '|' + r.groupId);
         return r;
       };
+      /** What the page asked for, given back: with the ids it used. */
+      const asAsked = (v) => {
+        if (typeof v === 'string') return mapGet(realToFake, v) || v;
+        if (v && typeof v === 'object') {
+          const ks = ObjKeys(v);
+          for (let i = 0; i < ks.length; i++) v[ks[i]] = asAsked(v[ks[i]]);
+        }
+        return v;
+      };
+      hookMethod(MST, 'getConstraints', (self, args, orig) => {
+        const r = rApply(orig, self, args);
+        if (r && r.deviceId !== undefined) r.deviceId = asAsked(r.deviceId);
+        return r;
+      });
       hookMethod(MST, 'getSettings', (self, args, orig) => fix(self, rApply(orig, self, args)));
       hookMethod(MST, 'getCapabilities', (self, args, orig) => fix(self, rApply(orig, self, args)));
       // the same list, from the device itself

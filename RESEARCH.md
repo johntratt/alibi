@@ -112,7 +112,8 @@ Known gaps (documented in the popup and README):
   `SecurityError` and falls back to the unpatched worker, which a CSP report may
   also record.
 * `SharedWorker` instances are keyed by URL. Wrapping gives every page a private
-  instance, which breaks cross-tab sharing, so it's **off by default**.
+  instance, which breaks cross-tab sharing. It was off by default at first; since 1.5.0 it is **on**,
+  because an uncovered one showed the real device. It can be turned off per site.
 * **Service workers cannot be wrapped** (blob URLs are not allowed). CreepJS's
   service-worker check will see real values. This is the main structural leak of
   any MV3 extension.

@@ -21,6 +21,7 @@ import { connectionState, isGuarded, browsesFreely, expectsVpn, isVpn, isHome, n
 import { mergeCounters, classifyTracking } from './lib/tracking.js';
 import { readGpu } from './lib/gpu.js';
 import { setRule } from './lib/siterules.js';
+import { renewRules } from './lib/presets.js';
 import { DEFAULT_SETTINGS, takeSettings, weakerThan } from './lib/settings.js';
 import { readBackup } from './lib/backup.js';
 import { addedFonts, fontConfig } from './lib/fonts.js';
@@ -134,6 +135,11 @@ async function prepareSettings() {
     s = { ...rest, settingsVersion: 6, masterSeed: '' };
     await chrome.storage.local.remove('injectCfg');
   }
+  // v7 (2.3.2): three presets no longer show the real device in workers.
+  if (settings && (s.settingsVersion || 1) < 7) {
+    s = { ...s, settingsVersion: 7, siteRules: renewRules(s.siteRules) };
+    await chrome.storage.local.set({ settings: s });
+  }
   // What an import before 2.3.0 let in, or a damaged profile: values that mean nothing protect nothing.
   const checked = settingsOnly(s);
   if (settings && checked.refused.length) {
@@ -228,16 +234,6 @@ async function userScriptsAvailable() {
   }
 }
 
-function excludeMatchesFor(sites) {
-  const out = [];
-  for (const d of sites || []) {
-    // one invalid pattern would make Chrome reject the whole registration, on every site
-    if (/^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/i.test(d) && !/^[\d.]+$/.test(d)) out.push(`*://${d}/*`, `*://*.${d}/*`);
-    else if (/^[\d.]+$|^\[[0-9a-f:.]+\]$/i.test(d || '')) out.push(`*://${d}/*`); // IP addresses have no subdomains
-  }
-  return out;
-}
-
 async function unregisterAll() {
   try {
     if (await userScriptsAvailable()) {
@@ -274,12 +270,15 @@ async function putScripts(api, get, update, scripts) {
 const putUserScripts = (scripts) => putScripts(chrome.userScripts, 'getScripts', 'update', scripts);
 const putContentScripts = (scripts) => putScripts(chrome.scripting, 'getRegisteredContentScripts', 'updateContentScripts', scripts);
 
-async function registerInjection(cfg, settings) {
+/**
+ * On every site, also those Alibi is turned off for: only the script itself can see which site is in the
+ * address bar. It goes by that one and does nothing there, but covers the same site inside others.
+ */
+async function registerInjection(cfg) {
   if (!await userScriptsAvailable()) {
     await unregisterAll();
     return 'needsUserScripts';
   }
-  const excludeMatches = excludeMatchesFor(settings.excludedSites);
   await chrome.storage.session.set({ injectCfg: cfg }); // in memory only: it holds the private windows' identity
   const common = {
     matches: ['<all_urls>'],
@@ -287,7 +286,7 @@ async function registerInjection(cfg, settings) {
     allFrames: true,
     matchOriginAsFallback: true,
     persistAcrossSessions: true,
-    excludeMatches, // also when empty: an update keeps what it isn't told
+    excludeMatches: [], // said each time: an update keeps what it isn't told, and before 2.3.2 this had sites in it
   };
 
   // Registered first, because scripts run in that order: the core asks the bridge for its line.
@@ -308,7 +307,7 @@ async function registerInjection(cfg, settings) {
     runAt: 'document_start',
     allFrames: true,
     world: 'MAIN',
-    excludeMatches,
+    excludeMatches: [],
   }]);
   return 'userScripts';
 }
@@ -339,6 +338,9 @@ async function applyWebRtcPolicy(settings, blocked = false) {
 }
 
 // ---------------- config for the MAIN-world core ----------------
+/** What pages get as the graphics card: not whether it is the real one. */
+const cardOf = ({ gpu }) => gpu && { vendor: gpu.vendor, renderer: gpu.renderer };
+
 function braveDeferral(settings, real) {
   return !!(real && real.browser === 'brave' && settings.deferToBrave !== false);
 }
@@ -391,10 +393,11 @@ function makeInjectConfig(settings, persona, geo, real, added = []) {
     rotate: settings.seed.rotate === 'load' ? 'load' : null,
     siteSalts: settings.siteSalts || {},
     siteRules: settings.siteRules || {},
+    excludedSites: settings.excludedSites,
     modules: { ...m, timezone: m.timezone && !!persona.timezone, intl: m.intl && !!persona.locale },
     blank,
     nav: persona.nav,
-    gpu: persona.gpu,
+    gpu: cardOf(persona),
     screen: persona.screen,
     timezone: persona.timezone,
     tzChecked: !!(real && real.timezone), // buildPersona compared it with the real zone already
@@ -530,7 +533,10 @@ async function rebuildNow(reason) {
   status.lastVpn = place !== geo;
   // Blocking comes first. Lifting comes last, when the page scripts and headers fit this exit: pages that waited load at once.
   // The connection can change until then. Whoever noticed waits for this rebuild, so it starts over itself.
-  const setBlock = () => applyDropBlock(conn.block).catch((e) => status.errors.push(`block: ${e.message}`));
+  const setBlock = () => applyDropBlock(conn.block).catch(async (e) => {
+    status.errors.push(`block: ${e.message}`);
+    await chrome.alarms.create(RETRY_ALARM, { delayInMinutes: 0.5 }); // the next check finds the rules don't fit, and tries again
+  });
   const changed = async () => !conn.block && (await connectionNow()).block;
   if (conn.block) await setBlock();
   // Asleep, the background needs to start before it hears that the VPN let go of the proxy: with a
@@ -546,7 +552,7 @@ async function rebuildNow(reason) {
   watchExit(mustWatch(settings, geo));
   // for a background that the browser stopped anyway: the first thing it reads after waking
   if ((await chrome.storage.session.get('guarded')).guarded !== guardedNow) await chrome.storage.session.set({ guarded: guardedNow });
-  tiePages(guardedNow, settings.excludedSites);
+  tiePages(guardedNow);
   if (update.problem) status.errors.push(update.problem);
   updateWhenSafe(isGuarded(settings), conn).catch((e) => console.warn('update', e));
   await applyNoGuessing(isGuarded(settings)).catch((e) => status.errors.push(`preconnect: ${e.message}`));
@@ -554,7 +560,12 @@ async function rebuildNow(reason) {
   if (!conn.block) await chrome.storage.session.remove('dropClosed');
   else if (conn.state !== 'unknown') { // a moment of checking is no reason to cut calls and chats
     let { dropClosed } = await chrome.storage.session.get('dropClosed');
-    if (!dropClosed) await chrome.storage.session.set({ dropClosed: dropClosed = await closeConnections() });
+    if (!dropClosed) {
+      const { hosts, left } = await closeConnections();
+      dropClosed = hosts;
+      // Else the next rebuild does it again: without the block a page connects anew at once.
+      if (!left && await safeToReload()) await chrome.storage.session.set({ dropClosed });
+    }
     status.closed = dropClosed;
   }
   if (!conn.spoof) {
@@ -588,7 +599,7 @@ async function rebuildNow(reason) {
 
   await pagesMoveTo(placeKey(place));
   try {
-    status.mode = await registerInjection(cfg, settings);
+    status.mode = await registerInjection(cfg);
   } catch (e) {
     status.errors.push(`injection: ${e.message}`);
     status.mode = 'error';
@@ -676,15 +687,14 @@ chrome.runtime.onConnect.addListener((port) => {
   chrome.storage.session.get('guarded').then(({ guarded }) => port.postMessage(!!guarded)).catch(() => {});
 });
 /** Tell the pages whether to wake Alibi. Pages from before (an update, guarding just turned on) get a line too. */
-function tiePages(on, excluded = []) {
+function tiePages(on) {
   if (on === tied) return;
   tied = on;
   for (const port of ties) try { port.postMessage(on); } catch { /* closed meanwhile */ }
   if (!on) return;
   chrome.tabs.query({}).then((tabs) => {
     for (const t of tabs) {
-      const host = hostOf(t.url);
-      if (host && !excluded.includes(siteOf(host))) chrome.scripting.executeScript({ target: { tabId: t.id }, injectImmediately: true, files: ['tie.js'] }).catch(() => {});
+      if (hostOf(t.url)) chrome.scripting.executeScript({ target: { tabId: t.id }, injectImmediately: true, files: ['tie.js'] }).catch(() => {});
     }
   }).catch(() => {});
 }
@@ -721,7 +731,33 @@ async function holdPages(on) {
   await chrome.storage.session.set({ pagesHeld: on }); // now they know
 }
 
-/** Close the WebSockets open tabs still have from before the drop (new ones are blocked already). Returns their hosts. */
+/**
+ * Whether a page may be loaded again: nothing has to be blocked, or the block is really in. A tab whose
+ * block failed would load past the VPN, and that is worse than one that goes on with its old connections.
+ */
+async function safeToReload() {
+  try {
+    if (!(await connectionNow()).block) return true;
+    const ids = (await chrome.declarativeNetRequest.getSessionRules()).map((r) => r.id);
+    return DROP_BLOCK.every((b) => ids.includes(b.id)) && !ids.includes(CONFIRMED_RULE);
+  } catch {
+    return false;
+  }
+}
+/** Load a tab again, if that is safe. Says whether it did. Rejects when the tab is gone. */
+async function reloadTab(tabId, options) {
+  if (!await safeToReload()) {
+    mark('tab not reloaded: the block isn\'t in');
+    return false;
+  }
+  await chrome.tabs.reload(tabId, options);
+  return true;
+}
+
+/**
+ * Close the WebSockets open tabs still have from before the drop (new ones are blocked already). Gives their hosts,
+ * and whether a tab was left as it is, because the block isn't in.
+ */
 async function closeConnections() {
   mark('closing connections');
   const tabs = await chrome.tabs.query({});
@@ -729,6 +765,7 @@ async function closeConnections() {
   // Each tab by itself: one that is too busy to answer doesn't keep the others waiting.
   // Nobody could tell a page without Alibi (too early, or turned off for that site), or a worker Alibi
   // doesn't reach, and blocking rules don't end calls and open WebSockets. Load the page again: it is blocked then, and comes back with the VPN.
+  let left = false;
   const closed = await Promise.all(tabs.map(async (t) => {
     if (!maybeSite(t)) return [];
     const its = await ask(t, 'drop');
@@ -736,11 +773,15 @@ async function closeConnections() {
     its.push(...await ask(t, 'dropped'));
     if (await pageStart(t.id) === null) return its; // blocked already
     const p = await tabProtection(t.id);
-    if (!p || p.covered < p.frames || p.plain || p.deaf) await chrome.tabs.reload(t.id).then(() => mark('page Alibi couldn\'t tell reloaded'), () => {});
+    if (!p || p.covered < p.frames || p.plain || p.deaf) {
+      await reloadTab(t.id).then((done) => {
+        if (done) mark('page Alibi couldn\'t tell reloaded'); else left = true;
+      }, () => {});
+    }
     return its;
   }));
   mark('connections closed');
-  return closed.flat();
+  return { hosts: closed.flat(), left };
 }
 
 // A confirmation names the exit it's about. A rebuild reads the exit first and the confirmation a moment
@@ -856,6 +897,7 @@ async function loadAgain(tabId) {
     await new Promise((r) => { setTimeout(r, 50); });
   }
   // Off the list only now: stopped before this, the next start loads it. Blocked once more, it's put back after this.
+  if (!await safeToReload()) return; // it stays on the list
   await Promise.all([chrome.tabs.reload(tabId), editHeld((tabs) => tabs.filter((t) => t !== tabId))]);
 }
 
@@ -931,7 +973,7 @@ async function reloadIfStale(tabId) {
     func: () => [...document.querySelectorAll('input, textarea')].some((e) => !['hidden', 'checkbox', 'radio', 'submit', 'button'].includes(e.type) && e.value !== e.defaultValue) ||
       !!(document.activeElement && document.activeElement.isContentEditable && document.activeElement.textContent.trim()),
   }).catch(() => []);
-  if (!frames.some((f) => f.result)) await chrome.tabs.reload(tabId);
+  if (!frames.some((f) => f.result)) await reloadTab(tabId);
 }
 
 /**
@@ -956,7 +998,7 @@ async function resyncTabs(settings) {
   const tabs = await chrome.tabs.query({});
   const [persona, cfg, real] = await Promise.all([getLocal('persona'), getSession('injectCfg'), getLocal('real')]);
   const old = tabs.filter((t) => hostOf(t.url) && (tabGen[t.id] || 0) < gen);
-  // Alibi isn't in the sites it is turned off for, and nothing changed for them.
+  // Alibi does nothing on the sites it is turned off for, and nothing changed for them.
   const moved = await Promise.all(old.map((t) => settings.excludedSites.includes(siteOf(hostOf(t.url))) || (persona && cfg ? moveTab(t, settings, cfg, real).catch(() => false) : false)));
   // Empty windows and blob: pages move as well, but the browser doesn't tell enough about them to mark or reload them.
   if (persona && cfg) await Promise.all(tabs.filter((t) => !hostOf(t.url) && maybeSite(t)).map(async (t) => moveTab({ ...t, url: `https://${await getSession(blobKey(t.id)) || ''}` }, settings, cfg, real).catch(() => {})));
@@ -970,7 +1012,7 @@ async function resyncTabs(settings) {
     }
     const mode = settings.connection.onExitChange;
     if (mode !== 'mark' && !t.active && !t.audible) {
-      chrome.tabs.reload(t.id).catch(() => {});
+      reloadTab(t.id).catch(() => {});
     } else {
       if (mode === 'all' && !t.audible) setTimeout(() => reloadIfStale(t.id).catch(() => {}), RELOAD_GRACE_MS);
       chrome.action.setBadgeText({ tabId: t.id, text: 'OLD' }).catch(() => {});
@@ -1211,7 +1253,7 @@ async function newSiteIdentity(site) {
   delete checks[site];
   await chrome.storage.session.set({ checks });
   const r = await rebuild('new site identity');
-  for (const t of tabs) chrome.tabs.reload(t.id, { bypassCache: true }).catch(() => {});
+  for (const t of tabs) reloadTab(t.id, { bypassCache: true }).catch(() => {});
   return { ...r, cleared: [...origins], reloaded: tabs.length };
 }
 
@@ -1936,7 +1978,8 @@ async function frameConfig(sender) {
   const own = siteOf(hostOf(sender.tab.url)) || siteOf(hostOf(sender.origin));
   const key = blobKey(sender.tab.id); // for the cut-off frames in there
   if (own && !hostOf(sender.tab.url) && sender.frameId === 0) await chrome.storage.session.set({ [key]: own });
-  return configFor(cfg, own || await getSession(key) || 'unknown', sender.tab.incognito);
+  const site = own || await getSession(key) || 'unknown';
+  return cfg.excludedSites.includes(site) ? null : configFor(cfg, site, sender.tab.incognito);
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {

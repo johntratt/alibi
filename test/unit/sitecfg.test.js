@@ -45,6 +45,22 @@ test('a site gets nothing that belongs to the install or to another site', () =>
   assert.equal(c.tzChecked, true);
 });
 
+test('a site Alibi is turned off for gets no values at all, also inside its frames; the same site inside another one does', () => {
+  const all = { ...ALL, excludedSites: ['off.example'] };
+  const core = 'globalThis.out = typeof __ALIBI_CFG__ === "function" ? __ALIBI_CFG__(false).site : __ALIBI_CFG__;';
+  const run = (location) => {
+    const ctx = vm.createContext({ crypto: webcrypto });
+    vm.runInContext(`var location = ${JSON.stringify(location)}; var window = { top: { location } };`, ctx);
+    if (location.hostname === undefined) vm.runInContext('window.top = { get location() { throw new Error("cross-origin"); } };', ctx);
+    return vm.runInContext(pageScript(all, core) + '; out', ctx);
+  };
+  assert.equal(run({ hostname: 'www.off.example' }), 'off');
+  assert.equal(run({ ancestorOrigins: { 0: 'https://x.example', 1: 'https://off.example' } }), 'off');
+  assert.equal(run({ ancestorOrigins: { 0: 'https://off.example', 1: 'https://x.example' } }), 'x.example');
+  assert.equal(run({ ancestorOrigins: {} }), 'unknown');
+  assert.ok(!pageScript(all, '').includes('off.example'));
+});
+
 test('the script for pages names no other site and no real timezone', () => {
   const script = pageScript(ALL, '');
   for (const s of ['bank.example', 'b.example', 'a.example', 'realTimezone', 'token']) assert.ok(!script.includes(s), s);

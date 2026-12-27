@@ -37,13 +37,16 @@ test('header rules: a shield turned off for a site is off in its own pages only'
   assert.equal(changed(old, 'Accept-Language', 'main_frame', 'x.test', 'a.test'), true);
 });
 
-test('header rules: a site turned off entirely gets the real values, and passes them on to nobody\'s page', () => {
+test('header rules: a site turned off entirely gets the real values in its own pages, and nowhere else', () => {
   const rules = buildHeaderRules(persona, settings({ excludedSites: ['off.test'] }));
   const is = (type, to, from) => changed(rules, 'Accept-Language', type, to, from);
   assert.equal(is('main_frame', 'off.test', 'x.test'), false);
-  assert.equal(is('sub_frame', 'off.test', 'x.test'), false);
   assert.equal(is('main_frame', 'x.test', 'off.test'), true);
-  assert.equal(is('sub_frame', 'x.test', 'off.test'), true);
+  assert.equal(is('sub_frame', 'off.test', 'x.test'), true); // inside another site it is covered, and its requests say so
+  assert.equal(is('image', 'off.test', 'x.test'), true);
+  assert.equal(changed(rules, 'Accept-Language', 'image', 'x.test', 'off.test', 'x.test'), true);
+  assert.equal(is('sub_frame', 'x.test', 'off.test'), false); // no script is changed in its pages, whoever's frame it is
+  assert.equal(is('image', 'x.test', 'off.test'), false);
 });
 
 test('header rules: a site can\'t ask the browser to report to it', () => {
@@ -73,4 +76,17 @@ test('header rules: a browser that doesn\'t know the site in the address bar sti
   assert.equal(set.length, 1);
   assert.equal(changed(set[0], 'Accept-Language', 'image', 'x.test', 'y.test'), true);
   assert.equal(changed(set[0], 'Accept-Language', 'image', 'x.test', 'a.test'), false);
+});
+
+test('header rules: with the shield off, the headers say what scripts say', () => {
+  const p = { nav: { ...persona.nav, userAgent: 'Mozilla/5.0 (X)', uaData: { platform: 'Linux', platformVersion: '', architecture: 'x86', bitness: '64' } } };
+  const names = (navigator) => buildHeaderRules(p, settings({ modules: { screen: true, navigator } })).flatMap((r) => r.action.requestHeaders || []).map((h) => `${h.operation} ${h.header}`);
+  assert.deepEqual(names(false), ['remove Device-Memory', 'remove Sec-CH-Device-Memory']);
+  assert.ok(names(true).includes('set User-Agent') && names(true).includes('set Accept-Language'));
+});
+
+test('header rules: only sites the browser can take go into them', () => {
+  for (const r of buildHeaderRules(persona, settings({ excludedSites: ['m\u00fcnchen.de', 'off.test'] }))) {
+    for (const k of ['excludedRequestDomains', 'excludedTopDomains']) assert.ok(!r.condition[k] || r.condition[k].join() === 'off.test');
+  }
 });

@@ -1,16 +1,17 @@
 // With cfg.blank, every other way a picture gets from the computer to the page: WebGL, WebGPU, video
 // frames and streams of a canvas. What is drawn stays visible; only what a page can read is white.
 function blankPictures(K) {
-  const { cfg, G, reader, hookMethod, hookCtor, blankOf, emptyOf, packed } = K;
+  const { cfg, G, reader, hookMethod, hookCtor, blankOf, emptyOf, packed, readArgs, isTwo } = K;
   if (!cfg.blank || !blankOf) return;
 
-  const white = (view) => (strSlice(viewKind(view), 0, 5) === 'Float' ? 1 : -1); // -1: all bits, in every size of number
+  // -1: all bits, in every size of number. Only a "clamped" array makes 0 of that.
+  const white = (view) => (strSlice(viewKind(view), 0, 5) === 'Float' ? 1 : viewKind(view) === 'Uint8ClampedArray' ? 255 : -1);
   for (const name of each(['WebGLRenderingContext', 'WebGL2RenderingContext'])) {
     const P = G[name] && G[name].prototype;
     if (!P) continue;
     const placeOf = packed(P, P.getParameter);
     hookMethod(P, 'readPixels', (self, args, orig) => {
-      for (let i = 0; i < 6 && i < args.length; i++) args[i] = i < 4 ? args[i] | 0 : args[i] >>> 0;
+      readArgs(args, isTwo(P));
       const out = args[6];
       const seen = isView(out) && !!viewKind(out);
       const box = seen ? placeOf(self, args, out) : null;
@@ -35,7 +36,7 @@ function blankPictures(K) {
       const out = args[2];
       if (args.length < 3 || !isView(out)) return rApply(orig, self, args); // the browser's own error
       const typed = !!viewKind(out);
-      const one = typed ? rGet(rGetProto(out), 'BYTES_PER_ELEMENT') : 1;
+      const one = typed ? viewUnit(out) : 1;
       const from = args[3] >>> 0;
       const all = typed ? viewLen(out) : out.byteLength;
       const n = (args[4] >>> 0) || all - from;

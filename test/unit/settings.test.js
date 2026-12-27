@@ -139,3 +139,16 @@ test('a file says when its settings together show the real device, also when non
   // turning the VPN guard on with a home connection protects more
   assert.deepEqual(weakerThan(set({}), set({ vpn: { type: 'system' }, home })), []);
 });
+
+test('a file that ends the blocking says so, also next to another line', () => {
+  const guarded = { ...now, vpn: { ...now.vpn, type: 'system', seen: false }, home: { ...now.home, ip: '198.51.100.9', countryCode: 'GR', savedAt: 1 } };
+  const said = weakerThan(guarded, { ...guarded, home: structuredClone(DEFAULT_SETTINGS.home) }).join();
+  assert.match(said, /home connection/);
+  assert.match(said, /no longer blocked/);
+});
+
+test('a site the browser can\'t take in a rule is refused', () => {
+  const { settings, refused } = takeSettings(now, { excludedSites: ['m\u00fcnchen.de', 'www.a.example', 'xn--mnchen-3ya.de'] });
+  assert.deepEqual(settings.excludedSites, ['xn--mnchen-3ya.de']);
+  assert.deepEqual(refused, ['excludedSites']);
+});

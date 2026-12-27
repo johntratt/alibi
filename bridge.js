@@ -80,11 +80,14 @@
   }
   // For an empty window. The page it belongs to can go away; what it covered stays covered.
   let covered = false;
+  let off = false; // Alibi is turned off for the site in the address bar: the core says so and does nothing
+  line.addEventListener('off', () => { off = true; });
   let live = false; // it has connections or workers, see `live` in core/api.js
   const alibi = Object.freeze({
     kin,
     about,
     ask(question, data) {
+      if (question === 'off') return off || (blank && !!owner && owner.ask('off'));
       const out = raw(question, data);
       if (question === 'drop') stopSoon(); // downloads and streams that are still running; after answering
       if (out !== undefined) return out;
@@ -104,10 +107,11 @@
 
   // ---------------- hand over ----------------
   const opaque = self.origin === 'null';
+  const blank = location.href.startsWith('about:blank') && !opaque;
   const web = /^https?:$/.test(location.protocol);
   // An empty window gets no core of its own, and the page it belongs to could ask in its place. That
   // page's core covers it. Mostly it has already; not when the window was sent to an empty page again.
-  if (location.href.startsWith('about:blank') && !opaque) {
+  if (blank) {
     line.addEventListener('live', () => { live = true; });
     if (owner) covered = owner.about('adopt', line);
     return;
@@ -120,6 +124,7 @@
     document.dispatchEvent(new FocusEvent('load', { relatedTarget: line }));
     give('kin', kin);
     if (owner) give('owner', owner.kin);
+    if (!web && owner && owner.ask('off')) line.dispatchEvent(new Event('off')); // a frame or window of a page without Alibi
     if (inPrivate) line.dispatchEvent(new Event('private'));
     // what has to be hidden from the first script on (the files in veil/)
     if (Object.hasOwn(self, 'alibiVeilDevice')) line.dispatchEvent(new Event('device'));

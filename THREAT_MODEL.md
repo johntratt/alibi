@@ -32,6 +32,8 @@ While Alibi blocks, once it has recognised your VPN and with *Block sites* chose
   That includes workers, calls (STUN and TURN) and WebTransport. See [NETWORK_TESTS.md](NETWORK_TESTS.md).
 - WebSockets (`WebSocketStream` too), calls, event streams and responses a page is still reading (`fetch`) from before the drop are closed. A page with a worker
   Alibi can't reach is loaded again, which ends that worker.
+  The page gets nothing more from a download that was stopped. Its connection, from before the drop, can stay open for up to 5 more seconds: Chrome does that with any
+  extension that watches requests, and an extension can't end it.
 
 ## Degraded: Alibi works, but not fully, and says so
 
@@ -42,7 +44,7 @@ While Alibi blocks, once it has recognised your VPN and with *Block sites* chose
 | A page loaded before Alibi did, at browser start | Alibi reloads it and the popup names it for 10 minutes |
 | The connection isn't home, and nothing says it's a VPN | *No VPN recognised*. Sites wait until the VPN is back or you press *This is my VPN* |
 | The VPN can't be confirmed: browser start, network or proxy change, failed check | Sites wait. Alibi tries again every 30 seconds |
-| A page without Alibi is open when the VPN drops | It can't be told to stop its calls, so Alibi reloads it, and it's blocked |
+| A page without Alibi is open when the VPN drops | It can't be told to stop its calls, so Alibi reloads it, and it's blocked. Only once the block is really in: if the browser refuses the rule, the page stays as it is, the popup says so, and Alibi tries again after 30 seconds |
 
 An unknown always counts as bad. Alibi never shows full protection because the page alone answered: it asks every frame.
 
@@ -53,7 +55,10 @@ An unknown always counts as bad. Alibi never shows full protection because the p
 - **Private windows, unless you allowed Alibi in them.** Browsers don't by default. They aren't blocked when the VPN drops, and nothing
   is disguised there. The popup says so while Alibi guards.
 - Files the browser's download manager is already fetching. Alibi has no say over those.
-- Sites where you turned Alibi off, the browser's own pages, and the extension store.
+- Sites where you turned Alibi off, with everything inside their pages, while they are in the address bar. Inside another site the same site is covered. In a
+  sandboxed or `data:` frame on a turned-off site, and in a `blob:` page it opens in a new tab, the made-up values show for a moment before the real ones come back.
+- The browser's own pages, and the extension store.
+- **Service workers on sites with a preset that allows them** (*Bank*, *Maps*, *Delivery*, *Web app*): they see your real timezone and device.
 - You pressed *Allow*: lifts the block until the VPN exit changes. Alibi asks once a minute then: for so long a VPN app that comes on without a sign can stay
   unnoticed, and pages show the timezone of home.
 - Other extensions and the browser's own traffic, such as suggestions for what you type in the address bar. They still get through while sites are blocked. A VPN
@@ -78,6 +83,7 @@ Measured, and not fixable by an extension:
 - **Workers on sites with a strict security policy** can lose something. To reach a worker, Alibi starts it from an address of its own, and it then
   follows the page's policy instead of the one sent with its file. Where the page forbids WebAssembly, `eval` or other servers, so
   does its worker. On a very busy computer a page can start a shared worker before Alibi knows the policy, and the browser refuses it: load the page again. If a site breaks because of it, turn *Workers* off there under *Broken?*; its workers then see your real device.
+  A worker made from a `Blob` that starts with `"use strict"` runs without it, and `error.stack` in a worker counts Alibi's lines as well.
 - **What the browser asks for itself skips an extension's rules.** Payment checks, passkeys of another site, the browser's sign-in window and installing a web app carry your
   real language and the real system in their headers, also with others set. That matters only if you've set another language or system. While
   sites are blocked, Alibi refuses to start them; a sign-in window that was already open when the VPN dropped can still finish.
@@ -165,13 +171,14 @@ for scripts that hash what they get, which is what the common ones do. It doesn'
   site, and it is your computer's own. A stronger pattern would be easier to notice and could be averaged away.
 - Up to 2.2.0 a short text came back unchanged on about one site in 20. The pattern is five times as dense now, but a drawing
   of a few dozen pixels can still have none in it. Half-transparent pixels never have.
-- Four ways out carry no pattern at all: `VideoFrame`, `captureStream`, WebGPU, and the buffers of WebGL2. Nor do pictures saved from a canvas with
+- These ways out carry no pattern at all: `VideoFrame`, `captureStream`, WebGPU, the buffers of WebGL2, and `readPixels` into anything but 8-bit RGBA. Nor does a canvas with only
+  plain rectangles on it, also where they end between two pixels. Nor do pictures saved from a canvas with
   more than 67 million pixels. From a million on, only every eighth row has it.
 - The pattern can get in the way of charts, maps and 3D viewers that find what you point at by its colour in a hidden picture. In our test about
   1 in 20 of such reads was off. Turn *Canvas* or *WebGL* off for a site where clicks land on the wrong thing.
 - A script can notice the pattern in a flat area, by comparing it with the colour it drew there itself.
-- The sound pattern has the same limit: it is tiny, and a script can round it away. Sound read in an `AudioWorklet` has none at all, so a script
-  that hashes it there gets the same result on every site.
+- The sound pattern has the same limit: it is tiny, and a script can round it away. Sound read in an `AudioWorklet` has none at all, nor has a page's own sound
+  sent through a filter, an echo (`ConvolverNode`) or 3D sound (`PannerNode`). A script that hashes those gets the same result on every site.
 - The pattern can't be used to find out another site's. It comes from a 64-bit key per site, made with SHA-256 from a
   secret that Alibi's script keeps out of a page's reach, and is applied with a keyed hash (HalfSipHash-2-4). Up to 2.2.0 the key had 32
   bits: we found it from one picture in 2 seconds. That gave a site its own pattern, not the secret or another site's key.
@@ -198,6 +205,9 @@ ways, in pages, workers and sandboxed frames, and none gives anything of the rea
 - **The browser asks a list it found for a `then` before anybody gets it**, and a page can put one on `Object.prototype`. A script made for that sees
   the sound before the pattern goes in, how many cameras and microphones there really are, the names of all installed fonts if you allowed the site to ask for them, and with another
   system chosen as your device, the real one.
+- **One line of code shows that an extension like this is there.** A browser refuses `Object.setPrototypeOf(Date, Object.create(Date))`; with Alibi it goes
+  through. The same with `Worker`, `WebSocket`, `RTCPeerConnection` and a few more. It gives away that Alibi runs, none of the real values. The ways to close it that we
+  tried each open another such test.
 - **The browser writes some texts in its own language** and doesn't let an extension change them, such as the hint for an empty required field
   (`validationMessage`). They show it when you've set another language. The voices installed for reading aloud (`speechSynthesis`) give it away as well:
   hiding them would take reading aloud from sites. So does the keyboard layout (`navigator.keyboard`), and the letters you type.

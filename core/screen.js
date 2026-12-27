@@ -36,10 +36,16 @@ function coverScreen(K) {
       const FALSE_Q = '(max-width: 0.001px)';
       const DEV_RE = /\(\s*(min-|max-)?(-webkit-)?(min-|max-)?(device-width|device-height|device-pixel-ratio|resolution|device-aspect-ratio)\s*:\s*([^)]+)\)/gi;
       const cmp = (pref, a, b) => (pref === 'min-' ? a >= b - 1e-6 : pref === 'max-' ? a <= b + 1e-6 : MathAbs(a - b) < 1e-6);
+      // In a media query, em and rem are the browser's own font size, whatever the page sets.
+      const UNITS = { __proto__: null, px: 1, em: 16, rem: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, pt: 4 / 3, pc: 16 };
+      const lengthOf = (raw) => {
+        const m = reExec(/^([-+]?[\d.]+(?:e[-+]?\d+)?)([a-z]*)$/, raw);
+        return m && (UNITS[m[2]] || +m[1] === 0) ? +m[1] * (UNITS[m[2]] || 1) : NaN;
+      };
       function evalFeature(pref, feat, raw) {
         raw = strToLower(strTrim(raw));
-        if (feat === 'device-width') return cmp(pref, S.width, parseFloat(raw));
-        if (feat === 'device-height') return cmp(pref, S.height, parseFloat(raw));
+        if (feat === 'device-width') return cmp(pref, S.width, lengthOf(raw));
+        if (feat === 'device-height') return cmp(pref, S.height, lengthOf(raw));
         if (feat === 'device-pixel-ratio') return cmp(pref, S.dpr, parseFloat(raw));
         if (feat === 'resolution') {
           const v = parseFloat(raw);

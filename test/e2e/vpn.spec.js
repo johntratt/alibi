@@ -1244,7 +1244,8 @@ async function listener() {
   const web = http.createServer((q, r) => {
     if (!q.url.startsWith('/endless')) return r.writeHead(200, { 'content-type': 'text/html' }).end('<title>x</title>');
     r.writeHead(200);
-    const more = setInterval(() => { r.write('x'.repeat(100)); got[q.url] = (got[q.url] || 0) + 1; }, 50);
+    // Much at a time: with any extension that watches requests, Chrome sometimes reads on for 5 seconds after a download was stopped, if little comes.
+    const more = setInterval(() => { r.write('x'.repeat(q.url.includes('slowly') ? 100 : 4000)); got[q.url] = (got[q.url] || 0) + 1; }, 50);
     r.on('close', () => clearInterval(more));
   });
   web.on('upgrade', (q, s) => {
@@ -1277,10 +1278,43 @@ test('VPN drop: a WebSocketStream is closed too, and downloads into a cache or i
     }
     await page.evaluate((b) => { window.w2 = new Worker(URL.createObjectURL(new Blob([`caches.open('x').then((c) => c.add('${b}/endless')).catch(() => {})`]))); }, `http://localhost:${s.port}`);
     // the browser tells extensions no address for such a window
-    await page.evaluate((u) => { window.open('about:blank').fetch(u); const w = window.open('about:blank'); w.fetch(u); w.opener = null; }, `http://localhost:${s.port}/endless-in-a-window`);
-    await expect.poll(() => Object.keys(s.got).length).toBe(streams ? 5 : 3);
+    await page.evaluate((u) => { window.open('about:blank').fetch(u); const w = window.open('about:blank'); w.fetch(u); w.opener = null; window.open('about:blank').fetch(u + '-slowly'); }, `http://localhost:${s.port}/endless-in-a-window`);
+    await expect.poll(() => Object.keys(s.got).length).toBe(streams ? 6 : 4);
     expect(Object.values(await s.during(1000)).every((n) => n > 2)).toBe(true); // the test itself works
     await exit(alibi.worker, HOME);
+    await recheck(alibi);
+    await s.during(500);
+    expect(Object.entries(await s.during(1500)).filter(([u, n]) => n && !u.endsWith('slowly'))).toEqual([]);
+    await expect.poll(async () => (await s.during(500))['/endless-in-a-window-slowly'], { timeout: 6000 }).toBe(0);
+  } finally {
+    s.close();
+  }
+});
+
+test('VPN drop, and the browser refuses the block at first: what a page opens until it is in is closed too', async ({ alibi, context }) => {
+  await onVpn(alibi);
+  const s = await listener();
+  try {
+    const page = await context.newPage();
+    await page.goto(`http://localhost:${s.port}/`);
+    await page.evaluate((u) => { // a page that connects again by itself
+      let n = 0;
+      let w = null;
+      setInterval(() => {
+        if (w && w.readyState === 1) w.send('x');
+        else if (!w || w.readyState > 1) w = new WebSocket(`${u}/socket${++n}`); // closing is enough: this server doesn't answer that
+      }, 100);
+    }, `ws://localhost:${s.port}`);
+    await expect.poll(async () => (await s.during(500))['/socket1']).toBeGreaterThan(2);
+    await alibi.worker.evaluate(() => {
+      const d = chrome.declarativeNetRequest;
+      globalThis.realSession = d.updateSessionRules.bind(d);
+      d.updateSessionRules = async () => { throw new Error('refused'); };
+    });
+    await exit(alibi.worker, HOME);
+    await recheck(alibi);
+    await expect.poll(async () => Object.values(await s.during(500)).some((n) => n > 2)).toBe(true); // it did connect again
+    await alibi.worker.evaluate(() => { chrome.declarativeNetRequest.updateSessionRules = globalThis.realSession; });
     await recheck(alibi);
     await s.during(500);
     expect(Object.entries(await s.during(1500)).filter(([, n]) => n)).toEqual([]);

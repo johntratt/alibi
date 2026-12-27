@@ -44,6 +44,7 @@ const strCharCodeAt = uncurry(String.prototype.charCodeAt);
 const strTrim = uncurry(String.prototype.trim);
 const arrJoin = uncurry(Array.prototype.join);
 const arrIndexOf = uncurry(Array.prototype.indexOf);
+const arrFilter = uncurry(Array.prototype.filter);
 // push() itself would run a setter that a page put on Array.prototype[0]
 const arrPush = (list, value) => { rawDefine(list, list.length, { __proto__: null, value, writable: true, enumerable: true, configurable: true }); };
 const ITERATOR = Symbol.iterator;
@@ -140,24 +141,94 @@ const viewFill = uncurry(Uint8Array.prototype.fill); // any typed array's
 const TypedP = rGetProto(Uint8Array.prototype);
 const viewLen = uncurry(rGOPD(TypedP, 'length').get);
 const viewKind = uncurry(rGOPD(TypedP, Symbol.toStringTag).get); // 'Uint8Array', undefined for no typed array
+/** Bytes in one entry. By its kind: a page can put another BYTES_PER_ELEMENT, or no prototype at all, on its array. */
+const viewUnit = (view) => {
+  const kind = viewKind(view);
+  return strIndexOf(kind, '64') !== -1 ? 8 : strIndexOf(kind, '32') !== -1 ? 4 : strIndexOf(kind, '16') !== -1 ? 2 : 1;
+};
 
 const MARK = 'alibi-core';
 const MANY_PIXELS = 1 << 20; // from here on only every eighth row gets the pattern: games and video, many times a second
 const MAX_NOISE_PIXELS = 1 << 26; // more than that isn't copied to be saved (a quarter of a gigabyte)
 
+/** A list whose entries go when nothing else needs them. Its functions belong to the frame that made it. */
+function weakList() {
+  const refs = [];
+  return {
+    __proto__: null,
+    add(o) {
+      let n = 0;
+      for (let i = 0; i < refs.length; i++) if (deref(refs[i]) !== undefined) refs[n++] = refs[i];
+      refs.length = n;
+      arrPush(refs, new WeakRef_(o));
+    },
+    /** The first answer of `ask` that isn't undefined. */
+    find(ask) {
+      for (let i = 0; i < refs.length; i++) {
+        const o = deref(refs[i]);
+        const r = o === undefined ? undefined : ask(o);
+        if (r !== undefined) return r;
+      }
+      return undefined;
+    },
+  };
+}
+/** Our own URL of a worker -> the page's, and how many lines of ours come first. */
+function wrapList() {
+  const all = ObjCreate(null);
+  // The address of a data: worker has all of Alibi in it: its length and its end tell them apart as well.
+  const nameOf = (url) => (typeof url === 'string' && strSlice(url, 0, 5) === 'data:' ? url.length + strSlice(url, -2000) : url);
+  return {
+    __proto__: null,
+    get: (url) => all[nameOf(url)],
+    set(ours, lines, url) { all[nameOf(ours)] = { __proto__: null, lines, url }; },
+  };
+}
+/**
+ * blob: URL -> the Blob the page made it from, so workers can be wrapped without reading the blob back
+ * (some sites' connect-src forbids fetching blob: URLs). Kept per realm: the browser ends a frame's URLs with it.
+ */
+function blobList() {
+  const realms = weakList();
+  const own = new WeakMap();
+  const holder = (url) => realms.find((realm) => {
+    const urls = wmGet(own, realm);
+    return urls[url] ? urls : undefined;
+  });
+  return {
+    __proto__: null,
+    get(url) {
+      const urls = holder(url);
+      return urls && urls[url];
+    },
+    set(realm, url, blob) {
+      let urls = wmGet(own, realm);
+      if (!urls) {
+        wmSet(own, realm, urls = ObjCreate(null));
+        realms.add(realm);
+      }
+      urls[url] = blob;
+    },
+    drop(url) {
+      const urls = holder(url);
+      if (urls) delete urls[url];
+    },
+  };
+}
 // Shared by every Alibi in this site's frames: the texts their hooks show, and the realms
 // (Function.prototype objects) one of them patched already.
 // Also what a canvas or a sound was made with: a page can use the methods of one frame on the objects
 // of another, so all of them have to know.
+// An object keeps the whole frame it was made in alive, whatever is in it. So nothing here holds on to
+// something a frame made: removed frames would stay in memory until the page is closed.
 const makeFamily = () => ({
-  __proto__: null, registries: [], patched: new WeakSet(),
+  __proto__: null, patched: new WeakSet(),
+  registries: weakList(),
   noisy: new WeakSet(), twoD: new WeakSet(), // canvases, see canvas.js
   synth: new WeakSet(), rendered: new WeakSet(), noised: new WeakSet(), // sounds, see audio.js
   worklets: new WeakMap(), // see worklets.js
-  // blob: URL -> the Blob the page made it from, so workers can be wrapped without reading
-  // the blob back (some sites' connect-src forbids fetching blob: URLs).
-  blobs: ObjCreate(null),
-  wrapped: ObjCreate(null), // our own URL of a worker -> the page's, and how many lines of ours come first
+  blobs: blobList(),
+  wrapped: wrapList(),
   live: new WeakSet(), lines: new WeakMap(), // windows with open connections or workers; how to tell bridge.js there. See api.js
 });
 

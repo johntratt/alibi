@@ -1,6 +1,6 @@
 // Workers — bootstrap blob carrying this core + config
 function coverWorkers(K) {
-  const { cfg, G, ctx, api, reader, ErrorC, M, isWorker, site, change, hookMethod, hookAccessor, spoofGetter, hookCtor, then } = K;
+  const { cfg, G, ctx, api, reader, ErrorC, M, isWorker, site, change, hookMethod, hookAccessor, spoofGetter, hookCtor, then, FP } = K;
   const BlobC = G.Blob;
   const { blobs, wrapped } = api.family;
   const noHash = (url) => {
@@ -92,8 +92,44 @@ function coverWorkers(K) {
     }
     return tdDecode(new TD(), bytes);
   }
+  /** A first line with #! is only allowed at the very start: as a comment it can be anywhere. */
+  const noHashBang = (src) => (strSlice(src, 0, 2) === '#!' ? '//' + strSlice(src, 2) : src);
   function makeBlobUrl(src) {
     return rApply(createURL, URLC, [new BlobC(each([src]), { __proto__: null, type: 'text/javascript' })]);
+  }
+  /**
+   * Does this script begin with "use strict"? Spaces and comments are skipped one by one: in a single
+   * pattern, a script with 30 comments would take minutes.
+   */
+  function isStrict(src) {
+    let at = strSlice(src, 0, 2) === '#!' ? (strIndexOf(src, '\n') + 1 || src.length) : 0;
+    let newLine = false;
+    const skip = () => {
+      newLine = false;
+      for (;;) {
+        for (; at < src.length && reExec(/\s/, src[at]); at++) if (src[at] === '\n' || src[at] === '\r') newLine = true; // U+FEFF counts as a space
+        const two = strSlice(src, at, at + 2);
+        if (two !== '//' && two !== '/*') return true;
+        const end = strIndexOf(src, two === '//' ? '\n' : '*/', at + 2);
+        if (end === -1) return false;
+        if (two === '/*' && strIndexOf(strSlice(src, at, end), '\n') !== -1) newLine = true;
+        at = end + (two === '//' ? 0 : 2);
+      }
+    };
+    while (skip()) {
+      const m = reExec(/^(?:'[^'\\\r\n]*'|"[^"\\\r\n]*")/, strSlice(src, at, at + 200)); // other words can come before it
+      if (!m) return false;
+      const strict = strSlice(m[0], 1, -1) === 'use strict';
+      at += m[0].length;
+      skip();
+      // a statement of its own: "use strict".length is none
+      const next = strSlice(src, at, at + 12);
+      if (next !== '' && next[0] !== ';' && next[0] !== '}' &&
+        !(newLine && reExec(/^(?:[\w$'"@#{~\\]|!(?!=)|\+\+|--)/, next) && !reExec(/^(?:in|instanceof)(?![\w$])/, next))) return false;
+      if (strict) return true;
+      if (next[0] === ';') at++;
+    }
+    return false;
   }
   /** `limits`: what the page's security policy refuses inside a blob: worker (see cspLimits). */
   function wrapWorkerUrl(url, opts, keep, limits) {
@@ -106,15 +142,20 @@ function coverWorkers(K) {
     child.dropName = api.dropName;
     child.csp = limits; // a blob: worker has the policy of the page that made it
     const call = () => '(' + bootSrc + ')(' + JSONstringify(child) + ');\n';
-    const inFront = () => { // our core as the first lines of the worker's own script
-      child.ownLines = strSplit(call(), '\n').length - 1;
-      return call();
+    /** Our core as the first lines of the worker's own script. `src`, where it's known: "use strict" only counts at the very start. */
+    const inFront = (src) => {
+      const strict = src && isStrict(src) ? '"use strict";\n' : '';
+      child.ownLines = strSplit(strict + call(), '\n').length - 1;
+      return strict + call();
     };
     if (strSlice(abs, 0, 5) === 'data:') {
       // Own opaque origin: it can't import our blob, so put the core in front of its source.
       const src = dataUrlText(abs);
       api.deaf++;
-      return src === null ? null : 'data:text/javascript;charset=utf-8,' + encodeURI_(inFront() + src);
+      if (src === null) return null;
+      const ours = 'data:text/javascript;charset=utf-8,' + encodeURI_(inFront(src) + noHashBang(src));
+      wrapped.set(ours, child.ownLines, abs);
+      return ours;
     }
     let bootUrl = null;
     const load = () => JSONstringify(bootUrl = makeBlobUrl(call() + '//# sourceURL=' + MARK + '.js'));
@@ -124,21 +165,22 @@ function coverWorkers(K) {
       // Loading our core from the worker is a script load of its own, which the page's policy can
       // refuse (Trusted Types, script-src without blob:), and the worker dies. So it goes in front
       // of the worker's own code. A module runs its imports first, so there only where it must.
-      const head = isModule && !limits.load ? 'import ' + load() + ';\n' : inFront();
-      lines = strSplit(head, '\n').length - 1;
       // Page may revoke right after new Worker(): use the Blob it was made from if we saw it,
       // else read it back synchronously.
-      const known = blobs[noHash(abs)];
+      const known = blobs.get(noHash(abs));
+      const src = known ? '' : readBlobSync(abs);
+      const head = isModule && !limits.load ? 'import ' + load() + ';\n' : inFront(src);
+      lines = strSplit(head, '\n').length - 1;
       mainUrl = known
         ? rApply(createURL, URLC, [new BlobC(each([head, known]), { __proto__: null, type: 'text/javascript' })])
-        : makeBlobUrl(head + readBlobSync(abs));
+        : makeBlobUrl(head + noHashBang(src));
     } else {
       const own = JSONstringify(abs);
       mainUrl = makeBlobUrl(isModule
         ? 'import ' + load() + ';\nimport ' + own + ';'
         : limits.load ? inFront() + 'importScripts(' + own + ');' : 'importScripts(' + load() + ',' + own + ');');
     }
-    if (lines) wrapped[mainUrl] = { __proto__: null, lines, url: abs };
+    if (lines) wrapped.set(mainUrl, lines, abs);
     if (!keep) rApply(sto, G, [() => {
       try {
         if (bootUrl) rApply(revokeURL, URLC, [bootUrl]);
@@ -200,9 +242,9 @@ function coverWorkers(K) {
     docAdd(w, 'message', () => { alive = true; }, { __proto__: null, once: true });
   }
   // An error in a worker from a blob: names our address, and its line counts ours in front.
-  if (isWorker && ctx.workerUrl && cfg.ownLines) wrapped[G.location.href] = { __proto__: null, lines: cfg.ownLines, url: ctx.workerUrl };
+  if (isWorker && ctx.workerUrl && cfg.ownLines) wrapped.set(G.location.href, cfg.ownLines, ctx.workerUrl);
   if (ErrorEventP) {
-    const ours = (e) => wrapped[rApply(evFile, e, [])];
+    const ours = (e) => wrapped.get(rApply(evFile, e, []));
     hookAccessor(ErrorEventP, 'lineno', (self, og) => {
       const line = rApply(og, self, []);
       const w = ours(self);
@@ -210,8 +252,29 @@ function coverWorkers(K) {
     });
     hookAccessor(ErrorEventP, 'filename', (self, og) => {
       const file = rApply(og, self, []);
-      const w = wrapped[file];
+      const w = wrapped.get(file);
       return w ? w.url : file;
+    });
+  }
+  // The worker's own onerror gets file and line as arguments, straight from the browser.
+  if (isWorker && ctx.workerUrl && cfg.ownLines) {
+    const byPage = new WeakMap(); // the page's function -> ours, and back
+    const byUs = new WeakMap();
+    hookAccessor(findOwner(G, 'onerror'), 'onerror', (self, og) => {
+      const f = rApply(og, self, []);
+      return (f && wmGet(byUs, f)) || f;
+    }, (self, f, os) => {
+      if (typeof f !== 'function') return rApply(os, self, [f]);
+      let ours = wmGet(byPage, f);
+      if (!ours) {
+        ours = function (message, file, line, column, error) {
+          const w = wrapped.get(file);
+          return rApply(f, this, w ? [message, w.url, line > w.lines ? line - w.lines : line, column, error] : [message, file, line, column, error]);
+        };
+        wmSet(byPage, f, ours);
+        wmSet(byUs, ours, f);
+      }
+      return rApply(os, self, [ours]);
     });
   }
   // Trusted Types: such a page only starts workers from addresses one of its own policies approved.
@@ -305,13 +368,13 @@ function coverWorkers(K) {
     hookMethod(URLC, 'createObjectURL', (self, args, orig) => {
       const url = rApply(orig, self, args);
       try {
-        if (args[0] && rApply(isBlob, BlobP, [args[0]])) blobs[url] = args[0];
+        if (args[0] && rApply(isBlob, BlobP, [args[0]])) blobs.set(FP, url, args[0]);
       } catch (_) { /* ignore */ }
       return url;
     });
     hookMethod(URLC, 'revokeObjectURL', (self, args, orig) => {
       try {
-        delete blobs[noHash('' + args[0])];
+        blobs.drop(noHash('' + args[0]));
       } catch (_) { /* ignore */ }
       return rApply(orig, self, args);
     });
