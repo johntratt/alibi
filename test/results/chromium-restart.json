@@ -8,15 +8,15 @@
    "tried": 132,
    "answered": 132,
    "refused": 0,
-   "server saw": 141,
+   "server saw": 140,
    "page": "still there"
   },
   {
    "browser": "Chromium",
    "phase": "VPN down",
-   "tried": 134,
+   "tried": 133,
    "answered": 0,
-   "refused": 134,
+   "refused": 133,
    "server saw": 0,
    "page": "still there"
   },
@@ -24,9 +24,9 @@
    "browser": "Chromium",
    "phase": "VPN down, Alibi reloaded",
    "tried": 28,
-   "answered": 3,
-   "refused": 25,
-   "server saw": 3,
+   "answered": 4,
+   "refused": 24,
+   "server saw": 4,
    "page": "taken away"
   },
   {

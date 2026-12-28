@@ -70,9 +70,9 @@ An unknown always counts as bad. Alibi never shows full protection because the p
 Measured, and not fixable by an extension:
 
 - **Chromium and Edge load a page that comes with the browser start before any extension's rules apply.** A link
-  clicked in another program does this nearly every time: 998 of 1,000 starts in Chromium, 1,000 of 1,000
+  clicked in another program does this nearly every time: 1,000 of 1,000 starts in Chromium, 1,000 of 1,000
   in Edge, 0 of 1,000 in Brave. That site sees your real IP address if the VPN isn't on yet, and possibly your real
-  device. Alibi found all of them and took them away, half of them within about 0.14 seconds, the slowest after 2.8.
+  device. Alibi found all of them and took them away, half of them within about 0.11 seconds, the slowest after 3.
 - **While the browser replaces Alibi** (an update), none of its rules apply. In Chromium, a server counting
   arrivals saw requests get through from about 10 to 55 ms after the reload began, in 20 of 20 reloads; in
   the earlier test with a page asking every 15 ms, 3 to 11 got out in every browser. None of Alibi's code

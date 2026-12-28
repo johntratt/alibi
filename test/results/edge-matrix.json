@@ -148,11 +148,11 @@
   },
   {
    "channel": "new window",
-   "VPN up": "2 DNS, 3 TCP",
+   "VPN up": "2 DNS, 2 TCP",
    "VPN down": "1 DNS",
    "stopped by": "NOBODY: IT GOT OUT",
    "page saw": "opened",
-   "only rules": "1 DNS, 1 TCP",
+   "only rules": "1 DNS, 2 TCP",
    "all but rules": "1 DNS"
   },
   {

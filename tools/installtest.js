@@ -1,7 +1,7 @@
 // The packaged extension in an empty profile, as a person gets it: first install, "Allow User
 // Scripts", a browser restart, and the upgrade from the last release with settings in it.
 //
-//   node tools/build.js && node tools/installtest.js <browser.exe> [--from=v1.5.0] [--json=file]
+//   node tools/build.js && node tools/installtest.js <browser.exe> [--from=v2.3.1] [--json=file]
 //
 // Uses the files in dist/alibi-<version>.zip, never the ones in the project folder. Needs the test
 // server (node tools/serve.js 8765) and the old release's tag in git.
@@ -15,7 +15,7 @@ import path from 'node:path';
 const [exe] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => a.slice(2).split('=')));
 const { version } = JSON.parse(readFileSync('manifest.json', 'utf8'));
-const from = flags.from || 'v1.5.0';
+const from = flags.from || 'v2.3.1';
 const PAGE = 'http://localhost:8765/test/e2e/page.html';
 const dir = mkdtempSync(path.join(os.tmpdir(), 'alibi-install-'));
 const results = [];
@@ -143,9 +143,9 @@ try {
   b = await launch(path.join(dir, 'p3'), up);
   await allow(b);
   await until(async () => { await ask(b, () => chrome.runtime.sendMessage({ type: 'sync' })); return (await state(b)).status.mode === 'userScripts'; });
-  await ask(b, () => chrome.runtime.sendMessage({ type: 'saveSettings', patch: { persona: { timezone: 'Asia/Tokyo' }, excludedSites: ['example.org'], siteRules: { 'example.com': { canvas: false } }, vpn: { checkMinutes: 15 }, connection: { onDrop: 'alert' }, tracking: { badge: false } } }));
+  await ask(b, () => { const off = (...k) => Object.fromEntries(k.map((x) => [x, false])); return chrome.runtime.sendMessage({ type: 'saveSettings', patch: { persona: { timezone: 'Asia/Tokyo' }, excludedSites: ['example.org', 'shop.co.uk', '10.0.0.5', '192.168.1.1', 'xn--mnchen-3ya.de'], siteRules: { 'example.com': { canvas: false }, 'bank.example': off('canvas', 'webgl', 'audio', 'rects', 'screen', 'navigator', 'workers', 'sharedWorkers', 'serviceWorkers'), 'maps.example': off('webgl', 'canvas', 'workers', 'sharedWorkers', 'serviceWorkers'), 'app.example': off('serviceWorkers', 'sharedWorkers', 'workers'), 'hand.example': off('workers') }, vpn: { checkMinutes: 15 }, connection: { onDrop: 'alert' }, tracking: { badge: false } } }); });
   const old = await stored(b);
-  check('the old version runs and has settings', (await ask(b, () => chrome.runtime.getManifest().version)) === from.slice(1) && old.excludedSites.length === 1);
+  check('the old version runs and has settings', (await ask(b, () => chrome.runtime.getManifest().version)) === from.slice(1) && old.excludedSites.length === 5, `${old.excludedSites.length} sites turned off`);
   page = await b.c.newPage();
   await page.goto(PAGE);
   // the new version's files in place of the old ones, then the browser swaps them while it runs
@@ -153,12 +153,16 @@ try {
   unzip(`dist/alibi-${version}.zip`, up);
   await manage(b, (a) => new Promise((r) => { chrome.developerPrivate.reload(a.id, { failQuietly: true }, r); setTimeout(r, 4000); }));
   await until(async () => (await ask(b, () => chrome.runtime.getManifest().version)) === version);
-  await until(async () => (await stored(b)).settingsVersion === 6);
+  await until(async () => (await stored(b)).settingsVersion === 7);
   const now = await stored(b);
   check('the new version runs', (await ask(b, () => chrome.runtime.getManifest().version)) === version);
   const keep = ({ excludedSites, siteRules, vpn, connection, tracking, persona }) => JSON.stringify({ excludedSites, siteRules, minutes: vpn.checkMinutes, drop: connection.onDrop, badge: tracking.badge, tz: persona.timezone });
-  check('settings are kept', keep(now) === keep(old), keep(now));
-  check('the seed pages could read is replaced, the old token gone', now.masterSeed && now.masterSeed !== old.masterSeed && !('token' in now));
+  const flat = (o, at = '') => Object.entries(o ?? {}).flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length ? flat(v, `${at}${k}.`) : [[at + k, JSON.stringify(v)]]));
+  const [was, is] = [new Map(flat(old)), new Map(flat(now))];
+  const changed = [...new Set([...was.keys(), ...is.keys()])].filter((k) => was.get(k) !== is.get(k)).sort();
+  const expected = ['settingsVersion', ...['bank', 'maps', 'app'].flatMap((x) => [`siteRules.${x}.example.sharedWorkers`, `siteRules.${x}.example.workers`])].sort();
+  check(`every setting is kept (${was.size} of them), only the three presets are renewed`, JSON.stringify(changed) === JSON.stringify(expected), changed.map((k) => `${k}: ${k === 'masterSeed' ? 'changed' : `${was.get(k)} -> ${is.get(k)}`}`).join(', '));
+  check('the identity is kept', now.masterSeed && now.masterSeed === old.masterSeed);
   const mode = await until(async () => { await ask(b, () => chrome.runtime.sendMessage({ type: 'sync' })); return (await state(b)).status.mode === 'userScripts' && 'userScripts'; });
   check('"Allow User Scripts" is still on', mode === 'userScripts', mode || (await state(b)).status.mode);
   await page.goto(PAGE);

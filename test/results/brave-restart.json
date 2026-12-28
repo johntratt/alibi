@@ -5,8 +5,8 @@
   {
    "browser": "Brave",
    "phase": "VPN up (control)",
-   "tried": 132,
-   "answered": 132,
+   "tried": 133,
+   "answered": 133,
    "refused": 0,
    "server saw": 141,
    "page": "still there"
@@ -14,19 +14,19 @@
   {
    "browser": "Brave",
    "phase": "VPN down",
-   "tried": 132,
+   "tried": 133,
    "answered": 0,
-   "refused": 132,
+   "refused": 133,
    "server saw": 0,
    "page": "still there"
   },
   {
    "browser": "Brave",
    "phase": "VPN down, Alibi reloaded",
-   "tried": 39,
-   "answered": 3,
-   "refused": 36,
-   "server saw": 3,
+   "tried": 35,
+   "answered": 4,
+   "refused": 31,
+   "server saw": 4,
    "page": "taken away"
   },
   {

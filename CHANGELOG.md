@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.2
 
 Fixes from six more reviews. Nearly all have a test that fails on 2.3.1:
 

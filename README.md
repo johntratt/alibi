@@ -391,7 +391,7 @@ There's also a local test page (over 80 checks) and a few others. See
 ### Latest results
 
 <!-- results -->
-Alibi 2.3.1 on Windows:
+Alibi 2.3.2 on Windows:
 
 | Test | Result |
 |---|---|
