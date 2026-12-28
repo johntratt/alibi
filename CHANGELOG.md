@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.3
+
+- **While sites are blocked, shared workers could still open a WebSocket**, past the VPN. The browser shows extensions no such connections, so Alibi now refuses them inside the worker. Service workers, on sites where you allow them, still can: see the [threat model](THREAT_MODEL.md).
+- **Some websites where workers didn't start work again.** A page with strict security rules that started a worker right away got one that never ran.
+- **Workers on sites that require Trusted Types** showed your real timezone and device. Most are covered now; for the rest, the popup says so.
+- Worker files the server doesn't label as JavaScript run again.
+
 ## 2.3.2
 
 Fixes from six more reviews. Nearly all have a test that fails on 2.3.1:

@@ -228,6 +228,8 @@ const makeFamily = () => ({
   synth: new WeakSet(), rendered: new WeakSet(), noised: new WeakSet(), // sounds, see audio.js
   worklets: new WeakMap(), // see worklets.js
   blobs: blobList(),
+  unsure: new WeakMap(), // workers started before the page's policy was known, see waitForPolicy in workers.js
+  ports: new WeakMap(), // the ports of shared ones
   wrapped: wrapList(),
   live: new WeakSet(), lines: new WeakMap(), // windows with open connections or workers; how to tell bridge.js there. See api.js
 });

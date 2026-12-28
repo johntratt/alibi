@@ -102,6 +102,15 @@
    "all but rules": "1 TCP"
   },
   {
+   "channel": "WebSocket in a shared worker",
+   "VPN up": "1 DNS, 1 TCP",
+   "VPN down": "nothing",
+   "stopped by": "Alibi: refused in the worker",
+   "page saw": "error",
+   "only rules": "1 TCP",
+   "all but rules": "nothing"
+  },
+  {
    "channel": "preconnect hint",
    "VPN up": "nothing",
    "VPN down": "nothing",

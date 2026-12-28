@@ -68,6 +68,149 @@ test('workers still start where the page\'s security policy forbids Alibi\'s wra
   server.close();
 });
 
+// The page's own first script is faster than bridge.js, which has to ask the background for the policy.
+const FIRST_SCRIPT = {
+  'no policy': [null, true],
+  "worker-src 'self'": ["worker-src 'self'", false],
+  "child-src 'self'": ["child-src 'self'", false],
+  "script-src 'self'": ["script-src 'self' 'nonce-a'", false],
+  "default-src 'self'": ["default-src 'self'; script-src-elem 'nonce-a'", false],
+  'two policies': ["worker-src 'self' blob:, worker-src 'self'", false],
+  'blob: allowed': ["worker-src 'self' blob:", true],
+  'blob: allowed, but not for scripts': ["worker-src 'self' blob:; script-src 'self' 'nonce-a'", true],
+};
+for (const [name, [policy, covered]] of Object.entries(FIRST_SCRIPT)) {
+  test(`workers started by a page's first script run and get every message: ${name}`, async ({ alibi, context }) => {
+    await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+    const tz = 'tz: Intl.DateTimeFormat().resolvedOptions().timeZone';
+    const js = {
+      '/worker.js': `let n = 0; onmessage = (e) => { const { data } = e; if (data.fail) throw new Error('own'); postMessage({ n: ++n, text: data.text, bytes: data.buffer && data.buffer.byteLength, ${tz} }); if (data.port) data.port.postMessage('port'); };`,
+      '/hello.js': `postMessage({ ${tz} });`,
+      '/shared.js': `onconnect = (e) => { const p = e.ports[0]; p.onmessage = (m) => p.postMessage({ text: m.data, ${tz} }); };`,
+    };
+    const first = `
+      const until = (start) => new Promise((done) => { start(done); setTimeout(() => done('nothing'), 6000); });
+      window.out = Promise.all([
+        until((done) => {
+          const w = window.w = new Worker('/worker.js');
+          const got = [];
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = (e) => got.push(e.data);
+          w.onmessage = (e) => { got.push({ ...e.data, same: e.target === w }); if (got.length === 5) done(got); };
+          w.onerror = (e) => done('error ' + e.message);
+          const buffer = new ArrayBuffer(8);
+          w.postMessage({ text: 'a' });
+          w.postMessage({ text: 'b', buffer }, [buffer]);
+          w.postMessage({ text: 'c', port: port2 }, { transfer: [port2] });
+          window.gone = buffer.byteLength;
+          try { w.postMessage(() => {}); } catch (e) { window.refused = e.message; }
+          setTimeout(() => w.postMessage({ text: 'd' }), 0);
+        }),
+        until((done) => { const w = new Worker('/hello.js'); w.addEventListener('message', (e) => done(e.data)); w.addEventListener('error', () => done('error')); }),
+        until((done) => { const w = new Worker('/hello.js', { type: 'module' }); w.onmessage = (e) => done(e.data); w.onerror = () => done('error'); }),
+        until((done) => { const w = new Worker('/worker.js'); w.onerror = (e) => { e.preventDefault(); done(e.message); }; w.postMessage({ fail: true }); }),
+        until((done) => { const w = new SharedWorker('/shared.js'); w.port.onmessage = (e) => done({ ...e.data, same: w.port === e.target }); w.onerror = () => done('error'); w.port.postMessage('hi'); }),
+      ]);
+      const over = new Worker('/hello.js'); // ended at once: it must not come back
+      over.onmessage = () => { window.back = true; };
+      over.terminate();`;
+    const server = createServer((q, r) => {
+      r.writeHead(200, { 'content-type': js[q.url] ? 'text/javascript' : 'text/html', ...(policy && !js[q.url] ? { 'content-security-policy': policy } : {}) });
+      r.end(js[q.url] || `<!doctype html><title>first</title><script nonce="a">${first}</script>`);
+    });
+    await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+    const page = await open(context, `http://localhost:${server.address().port}/`);
+    const [talk, hello, mod, error, shared] = await page.evaluate(() => window.out);
+    expect(talk.filter((x) => x !== 'port').map((x) => [x.n, x.text, x.bytes, x.same])).toEqual([[1, 'a', undefined, true], [2, 'b', 8, true], [3, 'c', undefined, true], [4, 'd', undefined, true]]);
+    expect(talk).toContain('port');
+    expect(error).toMatch(/own/);
+    expect(await page.evaluate(() => [window.gone, window.refused, window.back])).toEqual([0, expect.stringMatching(/^Failed to execute 'postMessage' on 'Worker'/), undefined]);
+    for (const r of [talk[0], hello, ...(name.includes('scripts') ? [] : [mod]), shared]) {
+      expect(r.tz).toBeTruthy();
+      if (covered) expect(r.tz).toBe('Asia/Tokyo');
+    }
+    expect(mod.tz).toBeTruthy();
+    expect(shared).toMatchObject({ text: 'hi', same: true });
+    server.closeAllConnections();
+    server.close();
+  });
+}
+
+// Also from the page's first script, before Alibi knows the policy.
+const TYPES = "require-trusted-types-for 'script'";
+for (const [name, headers, covered] of [
+  ['Trusted Types', { 'content-security-policy': TYPES }, true],
+  ['Trusted Types, any name', { 'content-security-policy': `${TYPES}; trusted-types *` }, true],
+  ['Trusted Types, only the site\'s own names', { 'content-security-policy': `${TYPES}; trusted-types mine default` }, false], // a module needs no approval
+  ['a policy that only reports', { 'content-security-policy-report-only': "worker-src 'self'" }, true],
+]) {
+  test(`workers from a site's own files run with Alibi in them: ${name}`, async ({ alibi, context }) => {
+    await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+    const tz = 'Intl.DateTimeFormat().resolvedOptions().timeZone';
+    const js = {
+      '/worker.js': `postMessage(${tz});`,
+      '/shared.js': `onconnect = (e) => e.ports[0].postMessage(${tz});`,
+    };
+    const first = `
+      const mine = window.trustedTypes.createPolicy('mine', { createScriptURL: (u) => u });
+      const ask = (make) => new Promise((done) => {
+        const w = make();
+        (w.port || w).onmessage = (e) => done(e.data);
+        w.onerror = (e) => done('error ' + e.message);
+        setTimeout(() => done('nothing'), 6000);
+      });
+      window.start = (url) => Promise.all([
+        ask(() => new Worker(url('/worker.js'))), ask(() => new SharedWorker(url('/shared.js'))),
+        ask(() => new Worker(url('/worker.js'), { type: 'module' })), ask(() => new SharedWorker(url('/shared.js'), { type: 'module' })),
+      ]);
+      window.out = [window.start((u) => mine.createScriptURL(u))];`;
+    const server = createServer((q, r) => {
+      r.writeHead(200, { 'content-type': js[q.url] ? 'text/javascript' : 'text/html', ...(js[q.url] ? {} : headers) });
+      r.end(js[q.url] || `<!doctype html><title>types</title><script>${first}</script>`);
+    });
+    await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+    try {
+      const page = await open(context, `http://localhost:${server.address().port}/`);
+      const expected = [covered, covered, true, true];
+      const check = (got, when) => got.forEach((x, i) => {
+        expect(x, `${when} ${i}`).toMatch(/^\w+\/\w+$|^UTC$/);
+        if (expected[i]) expect(x, `${when} ${i}`).toBe('Asia/Tokyo');
+      });
+      check(await page.evaluate(() => window.out[0]), 'at once');
+      check(await page.evaluate(() => window.start((u) => mine.createScriptURL(u))), 'later'); // eslint-disable-line no-undef
+      check(await page.evaluate(() => { trustedTypes.createPolicy('default', { createScriptURL: (u) => u }); return window.start((u) => u); }), 'default policy');
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+}
+
+test('a worker\'s own file runs whatever type the server calls it, unless the server forbids that', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const types = { '/js': 'text/javascript', '/text': 'text/plain', '/bytes': 'application/octet-stream', '/none': '', '/json': 'application/json', '/nosniff': 'text/plain', '/throws': 'text/plain' };
+  const server = createServer((q, r) => {
+    const type = types[q.url];
+    r.writeHead(200, { 'content-type': type ?? 'text/html', ...(q.url === '/nosniff' ? { 'x-content-type-options': 'nosniff' } : {}) });
+    r.end(type === undefined ? '<title>types</title>' : q.url === '/throws' ? '\nthrow new Error("mine")' : 'let own = "ä"; postMessage([own, Intl.DateTimeFormat().resolvedOptions().timeZone].join());');
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    const page = await open(context, `http://localhost:${server.address().port}/`);
+    const run = (u) => page.evaluate((url) => new Promise((done) => {
+      const w = new Worker(url);
+      w.onmessage = (e) => done(e.data);
+      w.onerror = (e) => { e.preventDefault(); done(['error', e.message, new URL(e.filename || location.href).pathname, e.lineno].join()); };
+    }), u);
+    for (const u of ['/js', '/text', '/bytes', '/none', '/json']) expect(await run(u), u).toBe('ä,Asia/Tokyo');
+    expect(await run('/nosniff')).toMatch(/^error/);
+    expect(await run('/throws')).toBe('error,Uncaught Error: mine,/throws,2');
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test('workers a page makes itself run, with Alibi in them, whatever its security policy says about scripts', async ({ alibi, context }) => {
   await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
   const split = "default-src 'none'; worker-src 'self' blob:; script-src 'nonce-x'";
@@ -201,6 +344,64 @@ test('VPN drop: WebSockets inside workers and shared workers are closed too', as
     const { host } = new URL(server.url);
     await expect.poll(async () => (await alibi.state()).status.closed).toEqual([host, host, host]);
   } finally {
+    server.close();
+  }
+});
+
+test('while sites are blocked, no shared worker gets a WebSocket out: from before, and new', async ({ alibi, context }) => {
+  test.skip(!!process.env.ALIBI_OFFLINE, 'needs network');
+  const seen = [];
+  const server = createServer((q, r) => {
+    r.writeHead(200, { 'content-type': q.url === '/shared.js' ? 'text/javascript' : 'text/html' });
+    r.end(q.url === '/shared.js' ? code : '<title>sockets</title>');
+  });
+  server.on('upgrade', (q, socket) => { seen.push(q.url); socket.on('error', () => {}); socket.end('HTTP/1.1 400 no\r\n\r\n'); });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  const base = `localhost:${server.address().port}`;
+  // tells how the attempt ended, and what the page would see of it
+  const code = `onconnect = (e) => { const p = e.ports[0]; p.onmessage = (m) => {
+    const out = {};
+    const ws = new WebSocket('ws://${base}/' + m.data);
+    out.at = [ws.url, ws.readyState, ws instanceof WebSocket];
+    try { new WebSocket('http://['); } catch (x) { out.wrong = x.name; }
+    try { new WebSocket('ws://${base}/#part'); } catch (x) { out.hash = x.name; }
+    const stream = typeof WebSocketStream === 'function' ? new WebSocketStream('ws://${base}/stream-' + m.data).opened.then(() => 'open', () => 'failed') : 'failed';
+    ws.onclose = async (c) => { p.postMessage({ ...out, end: [c.code, c.wasClean, ws.readyState], stream: await stream }); };
+  }; p.postMessage('up'); };`;
+  try {
+    await alibi.set({ deferToBrave: false, vpn: { type: 'system' }, connection: { auto: false, onDrop: 'block' } });
+    await alibi.call({ type: 'saveHome' });
+    const page = await open(context, `http://${base}/`);
+    const start = (names) => page.evaluate(async ([list, src]) => {
+      window.ports ||= {};
+      const urls = { file: '/shared.js', blob: URL.createObjectURL(new Blob([src])), data: `data:text/javascript,${encodeURIComponent(src)}` };
+      await Promise.all(list.map((n) => new Promise((up) => {
+        const { port } = new SharedWorker(urls[n.split('-')[0]], n);
+        window.ports[n] = port;
+        port.onmessage = up;
+      })));
+    }, [names, code]);
+    const connect = (n) => page.evaluate((name) => new Promise((done) => {
+      window.ports[name].onmessage = (e) => done(e.data);
+      window.ports[name].postMessage(name);
+      setTimeout(() => done('nothing'), 5000);
+    }), n);
+    const says = (n) => ({ at: [`ws://${base}/${n}`, 0, true], wrong: 'SyntaxError', hash: 'SyntaxError', end: [1006, false, 3], stream: 'failed' });
+    await start(['file', 'blob']);
+    for (const n of ['file', 'blob']) expect(await connect(n)).toEqual(says(n));
+    expect(seen.length).toBeGreaterThanOrEqual(2); // they do get out with the VPN
+    await alibi.worker.evaluate(() => chrome.storage.session.remove('dropOverride'));
+    await alibi.worker.evaluate(() => globalThis.alibi.rebuild('drop'));
+    await expect.poll(async () => (await alibi.state()).status.connection.block).toBe(true);
+    await start(['blob-new', 'data-new']);
+    seen.length = 0;
+    for (const n of ['file', 'blob', 'blob-new', 'data-new']) expect(await connect(n), n).toEqual(says(n));
+    expect(seen).toEqual([]);
+    await alibi.call({ type: 'saveHome' }); // allowed again
+    await expect.poll(async () => (await alibi.state()).status.connection.block).toBeFalsy();
+    for (const n of ['file', 'blob', 'blob-new']) await expect.poll(async () => { await connect(n); return seen.includes(`/${n}`); }).toBe(true);
+  } finally {
+    server.closeAllConnections();
     server.close();
   }
 });

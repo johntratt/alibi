@@ -197,6 +197,8 @@ const makeFamily = () => ({
   synth: new WeakSet(), rendered: new WeakSet(), noised: new WeakSet(),
   worklets: new WeakMap(),
   blobs: blobList(),
+  unsure: new WeakMap(),
+  ports: new WeakMap(),
   wrapped: wrapList(),
   live: new WeakSet(), lines: new WeakMap(),
 });
@@ -2395,7 +2397,7 @@ function coverWorkers(K) {
   const workerBase = () => ctx.workerUrl || (baseOf && G.document ? rApply(baseOf.get, G.document, []) : G.location && G.location.href);
   const home = G.origin;
   const part = ObjCreate(null);
-  if (URLC) for (const k of each(['href', 'protocol', 'origin', 'host'])) part[k] = rGOPD(URLC.prototype, k).get;
+  if (URLC) for (const k of each(['href', 'protocol', 'origin', 'host', 'port', 'hash'])) part[k] = rGOPD(URLC.prototype, k).get;
   const urlPart = (k, u, base) => rApply(part[k], new URLC(u, base), []);
   const TSU = G.TrustedScriptURL && G.TrustedScriptURL.prototype.toString;
   function readUrl(given) {
@@ -2481,7 +2483,7 @@ function coverWorkers(K) {
     }
     return false;
   }
-  function wrapWorkerUrl(url, opts, keep, limits) {
+  function wrapWorkerUrl(url, opts, keep, limits, known = limits) {
     const abs = urlPart('href', url, workerBase());
     const isModule = moduleType(opts);
     const child = ObjCreate(null);
@@ -2489,7 +2491,8 @@ function coverWorkers(K) {
     child.site = site;
     child.workerUrl = abs;
     child.dropName = api.dropName;
-    child.csp = limits;
+    child.csp = known;
+    child.held = api.held;
     const call = () => '(' + bootSrc + ')(' + JSONstringify(child) + ');\n';
     const inFront = (src) => {
       const strict = src && isStrict(src) ? '"use strict";\n' : '';
@@ -2520,7 +2523,7 @@ function coverWorkers(K) {
       const own = JSONstringify(abs);
       mainUrl = makeBlobUrl(isModule
         ? 'import ' + load() + ';\nimport ' + own + ';'
-        : limits.load ? inFront() + 'importScripts(' + own + ');' : loadBoth(load(), own));
+        : limits.load ? inFront() + trust(limits) + 'importScripts(t(' + own + '))}' : loadBoth(load(), own, trust(limits)));
     }
     if (lines) wrapped.set(mainUrl, lines, abs);
     if (!keep) rApply(sto, G, [() => {
@@ -2531,9 +2534,17 @@ function coverWorkers(K) {
     }, 30000]);
     return mainUrl;
   }
-  function loadBoth(boot, own) {
-    return '{let s=1;try{importScripts(' + boot + ',' + own + ');s=2}finally{if(s===1){try{s=performance.getEntriesByName(' + own + ')[0].responseStatus}catch(_){}if(s===0||s>399)\n' +
+  function loadBoth(boot, own, trusted) {
+    return 'x:' + trusted + 'const i=importScripts;let s=1;try{importScripts(t(' + boot + '),t(' + own + '));s=2}finally{if(s===1){try{s=performance.getEntriesByName(' + own + ')[0].responseStatus}catch(_){}' +
+      'if(s>199&&s<300){let b;try{const x=new XMLHttpRequest();x.open("GET",' + own + ',false);x.responseType="arraybuffer";x.send();const m=x.getResponseHeader("content-type")||"";' +
+      'if(x.status===s&&new URL(x.responseURL).origin===self.origin&&!x.getResponseHeader("x-content-type-options")&&!/^\\s*(?:(?:image|audio|video)\\/|text\\/csv|(?:text|application)\\/(?:x-)?(?:java|ecma|j|live)script)/i.test(m))' +
+      'b=URL.createObjectURL(new Blob([x.response,"\\n//# sourceURL="+' + own + ']))}catch(_){}if(b){i(t(b));break x}}' +
+      'if(s===0||s>399)\n' +
       'throw new DOMException("Failed to execute \'importScripts\' on \'WorkerGlobalScope\': The script at \'"+' + own + '+"\' failed to load.","NetworkError")}}}';
+  }
+  function trust(limits) {
+    if (!limits.types) return '{const t=(u)=>u;';
+    return '{let t=(u)=>u;try{const p=trustedTypes.createPolicy(' + JSONstringify(randomName()) + ',{createScriptURL:(u)=>u});t=(u)=>p.createScriptURL(u)}catch(_){}';
   }
   function sameOriginUrl(u) {
     try {
@@ -2556,12 +2567,15 @@ function coverWorkers(K) {
     }
     return found;
   }
+  const defaultPolicy = reader('TrustedTypePolicyFactory', 'defaultPolicy');
+  const approved = (url) => url.pass !== url.text || !!(defaultPolicy && defaultPolicy(G.trustedTypes));
   function mustBePlain(url, opts, limits) {
-    const abs = urlPart('href', url, workerBase());
+    if (limits.types && !approved(url)) return true;
+    const abs = urlPart('href', url.text, workerBase());
     if (strSlice(abs, 0, 5) === 'data:') return false;
     if (limits.worker) return true;
     if (strSlice(abs, 0, 5) === 'blob:') return false;
-    if (limits.types) return true;
+    if (limits.types && limits.names && !moduleType(opts)) return true;
     if (!limits.load) return false;
     return limits.self || moduleType(opts);
   }
@@ -2654,6 +2668,188 @@ function coverWorkers(K) {
     api.plain++;
     return w;
   }
+  const WorkerP = G.Worker && G.Worker.prototype;
+  const Observer = G.ReportingObserver;
+  const observe = Observer && Observer.prototype.observe;
+  const takeRecords = Observer && Observer.prototype.takeRecords;
+  const unobserve = Observer && Observer.prototype.disconnect;
+  const endWorker = WorkerP && WorkerP.terminate;
+  const postTo = WorkerP && WorkerP.postMessage;
+  const cloneAll = G.structuredClone;
+  const listOf = G.Array.from;
+  const { unsure } = api.family;
+  const modeOf = reader('CSPViolationReportBody', 'disposition');
+  function refusedIn(records) {
+    for (let i = 0; i < records.length; i++) if (!modeOf || modeOf(records[i].body) !== 'report') return true;
+    return false;
+  }
+  function startUnlessRefused(make) {
+    if (!Observer) return make();
+    const o = new Observer(() => {}, { __proto__: null, types: each(['csp-violation']) });
+    rApply(observe, o, []);
+    let w;
+    let refused;
+    try {
+      w = make();
+    } finally {
+      refused = refusedIn(rApply(takeRecords, o, []));
+      rApply(unobserve, o, []);
+    }
+    if (!refused) return w;
+    rApply(endWorker, w, []);
+    return null;
+  }
+  let refusesBlobs = null;
+  function askWithWorker(t) {
+    if (refusesBlobs !== null || !t) return !!refusesBlobs;
+    const url = makeBlobUrl('');
+    try {
+      const w = startUnlessRefused(() => new t(trustedUrl(url)));
+      refusesBlobs = !w;
+      if (w) rApply(endWorker, w, []);
+    } catch (e) {
+      if (full(e)) throw e;
+    }
+    rApply(revokeURL, URLC, [url]);
+    return !!refusesBlobs;
+  }
+  const PlainWorker = G.Worker;
+  function assume(limits, url, load) {
+    const out = ObjCreate(null);
+    for (const k in limits) out[k] = limits[k];
+    if (approved(url)) out.types = true;
+    if (load) out.load = true;
+    return out;
+  }
+  function neverStarted(url, opts, limits, assumed) {
+    const abs = urlPart('href', url, workerBase());
+    if (strSlice(abs, 0, 5) === 'data:') return false;
+    if (limits.worker) return true;
+    if (strSlice(abs, 0, 5) === 'blob:') return limits.load && moduleType(opts);
+    if (moduleType(opts)) return limits.load;
+    return (limits.load && !assumed.load) || (limits.types && (!assumed.types || limits.names));
+  }
+  function waitForPolicy(w, url, opts, assumed, again, shared) {
+    const s = { __proto__: null, known: false, ended: false, to: null, passing: false, sent: [], errors: [] };
+    wmSet(unsure, w, s);
+    const settled = (dead) => {
+      if (s.known) return;
+      s.known = true;
+      docRemove(w, 'message', onMessage, true);
+      if (!dead) docRemove(w, 'error', onError, true);
+      const { sent, errors } = s;
+      s.sent = s.errors = null;
+      if (s.ended) return;
+      if (dead) {
+        if (!shared) rApply(endWorker, w, []);
+        s.to = again();
+        passOn(s.to, w, s);
+      } else {
+        if (!shared) watchStart(w, moduleType(opts));
+        for (let i = 0; i < errors.length; i++) docDispatch(w, copyError(errors[i]));
+      }
+      if (shared) joinPorts(shared, rApply(portOf, s.to || w, []));
+      for (let i = 0; i < sent.length; i++) rApply(postTo, s.to || w, [sent[i].data, each(sent[i].list)]);
+    };
+    const onError = (e) => {
+      if (s.passing) return;
+      evStopNow(e);
+      if (!s.known) arrPush(s.errors, e);
+    };
+    const onMessage = () => settled(false);
+    docAdd(w, 'error', onError, true);
+    docAdd(w, 'message', onMessage, true);
+    const decide = () => settled(neverStarted(url, opts, limitsHere(), assumed));
+    arrPush(api.whenTold, decide);
+    rApply(sto, G, [decide, 2000]);
+  }
+  const inBrave = !!(G.navigator && G.navigator.brave);
+  const Channel = G.MessageChannel;
+  const PortP = G.MessagePort && G.MessagePort.prototype;
+  const portSend = PortP && PortP.postMessage;
+  const portStart = PortP && PortP.start;
+  const channelEnds = Channel && each([rGOPD(Channel.prototype, 'port1').get, rGOPD(Channel.prototype, 'port2').get]);
+  const portOf = G.SharedWorker && rGOPD(G.SharedWorker.prototype, 'port').get;
+  const { ports } = api.family;
+  function waitWithPort(w, url, opts, assumed, again) {
+    const channel = new Channel();
+    const ends = [];
+    for (const end of channelEnds) arrPush(ends, rApply(end, channel, []));
+    wmSet(ports, w, ends[0]);
+    waitForPolicy(w, url, opts, assumed, again, ends[1]);
+  }
+  function joinPorts(a, b) {
+    const pass = (from, to) => {
+      docAdd(from, 'message', (e) => {
+        try {
+          rApply(portSend, to, [rApply(msgData, e, []), each(rApply(portsOf, e, []))]);
+        } catch (_) {                                                                  }
+      });
+      rApply(portStart, from, []);
+    };
+    pass(a, b);
+    pass(b, a);
+  }
+  const errorParts = ErrorEventP ? each(['message', 'filename', 'lineno', 'colno', 'error']) : [];
+  const errorGet = ObjCreate(null);
+  for (const k of errorParts) errorGet[k] = rGOPD(ErrorEventP, k).get;
+  const EventC = G.Event;
+  const ErrorEventC = G.ErrorEvent;
+  const MessageEventC = G.MessageEvent;
+  const portsOf = MessageEventC && rGOPD(MessageEventC.prototype, 'ports').get;
+  const cancelled = EventC && rGOPD(EventC.prototype, 'defaultPrevented').get;
+  const cancel = EventC && EventC.prototype.preventDefault;
+  function copyError(e) {
+    const init = ObjCreate(null);
+    init.cancelable = true;
+    let whole = true;
+    try {
+      for (const k of errorParts) init[k] = rApply(errorGet[k], e, []);
+    } catch (_) {
+      whole = false;
+    }
+    return whole ? new ErrorEventC('error', init) : new EventC('error', init);
+  }
+  function passOn(from, w, s) {
+    docAdd(from, 'message', (e) => {
+      docDispatch(w, new MessageEventC('message', { __proto__: null, data: rApply(msgData, e, []), ports: each(rApply(portsOf, e, [])) }));
+    });
+    docAdd(from, 'messageerror', () => { docDispatch(w, new MessageEventC('messageerror')); });
+    docAdd(from, 'error', (e) => {
+      const copy = copyError(e);
+      s.passing = true;
+      docDispatch(w, copy);
+      s.passing = false;
+      if (rApply(cancelled, copy, [])) rApply(cancel, e, []);
+    });
+  }
+  if (M.workers && WorkerP && cloneAll && !isWorker) {
+    hookMethod(WorkerP, 'postMessage', (self, args, orig) => {
+      const s = wmGet(unsure, self);
+      if (!s) return rApply(orig, self, args);
+      if (s.to) return rApply(orig, s.to, args);
+      if (s.known || s.ended || !args.length) return rApply(orig, self, args);
+      let box;
+      try {
+        const how = args[1];
+        const given = how === null || how === undefined ? how : how[ITERATOR] ? how : how.transfer;
+        const list = given ? listOf(given) : [];
+        box = cloneAll({ __proto__: null, data: args[0], list }, { __proto__: null, transfer: each(list) });
+      } catch (e) {
+        if (full(e)) throw e;
+        return rApply(orig, self, args);
+      }
+      arrPush(s.sent, box);
+    });
+    hookMethod(WorkerP, 'terminate', (self, args, orig) => {
+      const s = wmGet(unsure, self);
+      if (s) {
+        s.ended = true;
+        if (s.to) rApply(orig, s.to, []);
+      }
+      return rApply(orig, self, args);
+    });
+  }
   function workerTrap(t, given, nt) {
     let wrapped;
     const why = (stage, e) => {
@@ -2665,13 +2861,15 @@ function coverWorkers(K) {
     const url = readUrl(given[0]);
     const args = [url.pass, readOptions(given[1])];
     if (!sameOriginUrl(url.text)) return startPlain(t, args, nt);
-    const limits = limitsHere();
-    if (mustBePlain(url.text, args[1], limits)) {
+    let limits = limitsHere();
+    if (mustBePlain(url, args[1], limits)) {
       why('starting the worker', 'forbidden by this page\'s security policy');
       return startPlain(t, args, nt);
     }
+    const known = limits;
+    if (!api.told) limits = assume(limits, url, false);
     try {
-      wrapped = wrapWorkerUrl(url.text, args[1], false, limits);
+      wrapped = wrapWorkerUrl(url.text, args[1], false, limits, known);
     } catch (e) {
       if (full(e)) throw e;
       why('preparing the worker', e);
@@ -2679,10 +2877,15 @@ function coverWorkers(K) {
     }
     if (wrapped) {
       try {
-        const w = rConstruct(t, [trustedUrl(wrapped), args[1]], nt);
+        const w = startUnlessRefused(() => rConstruct(t, [trustedUrl(wrapped), args[1]], nt));
+        if (!w) {
+          why('starting the worker', 'forbidden by this page\'s security policy');
+          return startPlain(t, args, nt);
+        }
         api.workers++;
         api.live(G);
-        watchStart(w, moduleType(args[1]));
+        if (api.told) watchStart(w, moduleType(args[1]));
+        else waitForPolicy(w, url.text, args[1], limits, () => workerTrap(t, args, t));
         return w;
       } catch (e) {
         if (full(e)) throw e;
@@ -2711,29 +2914,38 @@ function coverWorkers(K) {
   }
   if (M.sharedWorkers && G.SharedWorker && BlobC && createURL) {
     const sharedUrls = ObjCreate(null);
-    hookCtor(G, 'SharedWorker', {
-      construct: (t, given, nt) => {
-        if (!given.length) return rConstruct(t, given, nt);
-        const read = readUrl(given[0]);
-        const args = [read.pass, readOptions(given[1])];
-        if (!sameOriginUrl(read.text)) return startPlain(t, args, nt);
-        const limits = limitsHere();
-        if (mustBePlain(read.text, args[1], limits)) return startPlain(t, args, nt);
-        let url;
-        try {
-          const type = moduleType(args[1]) ? 'module ' : 'classic ';
-          const key = type + urlPart('href', read.text, workerBase());
-          url = sharedUrls[key] || (sharedUrls[key] = wrapWorkerUrl(read.text, args[1], true, limits));
-          if (url) {
-            api.workers++;
-            api.live(G);
-            return rConstruct(t, [trustedUrl(url), args[1]], nt);
-          }
-        } catch (e) {
-          if (full(e)) throw e;
+    const sharedTrap = (t, given, nt) => {
+      if (!given.length) return rConstruct(t, given, nt);
+      const read = readUrl(given[0]);
+      const args = [read.pass, readOptions(given[1])];
+      if (!sameOriginUrl(read.text)) return startPlain(t, args, nt);
+      const limits = limitsHere();
+      if (mustBePlain(read, args[1], limits)) return startPlain(t, args, nt);
+      const early = !api.told;
+      const data = early && urlPart('protocol', read.text, workerBase()) === 'data:';
+      if (early && !data && !inBrave && askWithWorker(PlainWorker)) return startPlain(t, args, nt);
+      const assumed = early ? assume(limits, read, limits.load || !moduleType(args[1])) : limits;
+      let url;
+      try {
+        const type = moduleType(args[1]) ? 'module ' : 'classic ';
+        const key = (api.held ? 'held ' : '') + type + urlPart('href', read.text, workerBase());
+        url = sharedUrls[key] || (sharedUrls[key] = wrapWorkerUrl(read.text, args[1], true, assumed, limits));
+        if (url) {
+          api.workers++;
+          api.live(G);
+          const w = rConstruct(t, [trustedUrl(url), args[1]], nt);
+          if (early && (inBrave || (!data && (assumed.types || moduleType(args[1]))))) waitWithPort(w, read.text, args[1], assumed, () => sharedTrap(t, args, t));
+          return w;
         }
-        return startPlain(t, args, nt);
-      },
+      } catch (e) {
+        if (full(e)) throw e;
+      }
+      return startPlain(t, args, nt);
+    };
+    hookCtor(G, 'SharedWorker', { construct: sharedTrap });
+    hookAccessor(G.SharedWorker.prototype, 'port', (self, og) => {
+      const own = rApply(og, self, []);
+      return wmGet(ports, self) || own;
     });
   }
   for (const name of each(['Worker', 'SharedWorker'])) {
@@ -2750,6 +2962,23 @@ function coverWorkers(K) {
   const mute = (conf) => ObjCreate(conf, {
     iceTransportPolicy: { __proto__: null, value: 'relay', enumerable: true }, iceServers: { __proto__: null, value: [], enumerable: true },
   });
+  const NOBODY = 'x'.repeat(64) + '.invalid';
+  const inShared = !!G.SharedWorkerGlobalScope;
+  const instead = new WeakMap();
+  function toNobody(address) {
+    const part = (k) => urlPart(k, address, ctx.workerUrl || undefined);
+    let scheme;
+    try {
+      scheme = part('protocol');
+    } catch (e) {
+      if (full(e)) throw e;
+      return null;
+    }
+    const port = part('port');
+    if (scheme === 'http:') scheme = 'ws:';
+    if (scheme === 'https:') scheme = 'wss:';
+    return { __proto__: null, url: scheme + '//' + NOBODY + (port ? ':' + port : '') + '/' + part('hash'), says: scheme + strSlice(part('href'), part('protocol').length) };
+  }
   for (const [name, isOpen, label] of each([
     ['WebSocket', (s, state) => state('readyState') < 2, (s, state) => urlPart('host', state('url'))],
     ['EventSource', (s, state) => state('readyState') < 2, (s, state) => urlPart('host', state('url'))],
@@ -2768,6 +2997,13 @@ function coverWorkers(K) {
     for (const k of each(['readyState', 'url', 'signalingState'])) if (rGOPD(P, k)) getters[k] = rGOPD(P, k).get;
     hookCtor(G, name, {
       construct: (t, given, nt) => {
+        if (inShared && api.held && given.length && (name === 'WebSocket' || name === 'WebSocketStream')) {
+          const address = '' + given[0];
+          const to = toNobody(address);
+          const failing = rConstruct(t, to ? [to.url, given[1]] : [address, given[1]], nt);
+          if (to) wmSet(instead, failing, to.says);
+          return failing;
+        }
         let args = given;
         let wanted = null;
         if (api.held && isCall) {
@@ -2813,6 +3049,12 @@ function coverWorkers(K) {
         return made;
       },
     });
+    if (inShared && getters.url) {
+      hookAccessor(P, 'url', (self, og) => {
+        const own = rApply(og, self, []);
+        return wmGet(instead, self) || own;
+      });
+    }
     if (alias) change(G, 'webkitRTCPeerConnection', { ...rGOPD(G, 'webkitRTCPeerConnection'), value: G[name] });
     if (isCall) {
       hookMethod(P, 'setConfiguration', (self, args, orig) => {
@@ -3542,7 +3784,7 @@ function alibiCore(cfg, G, ctx) {
 }
 // core/api.js
 function cspLimits(text, was) {
-  const out = { __proto__: null, worker: was.worker, load: was.load, self: was.self, types: was.types };
+  const out = { __proto__: null, worker: was.worker, load: was.load, self: was.self, types: was.types, names: was.names };
   const policy = /[^,\n]+/g;
   for (let p = reExec(policy, text); p; p = reExec(policy, text)) {
     const sources = (names) => {
@@ -3561,6 +3803,8 @@ function cspLimits(text, was) {
     if (!has(script, blob) && !has(script, dynamic)) out.load = true;
     if (!has(script, /'self'/i) && !has(script, dynamic)) out.self = true;
     if (reExec(/(?:^|;)\s*require-trusted-types-for\s[^;]*'script'/i, p[0])) out.types = true;
+    const names = sources(['trusted-types']);
+    if (names && !reExec(/(?:^|\s)\*(?:\s|$)/, names.list)) out.names = true;
   }
   return out;
 }
@@ -3587,9 +3831,20 @@ function standIn(G, { device, clock, blank, held }) {
     held,
   };
 }
+function policyKnown(api) {
+  api.told = true;
+  const waiting = api.whenTold;
+  api.whenTold = [];
+  for (let i = 0; i < waiting.length; i++) {
+    try {
+      waiting[i]();
+    } catch (_) {                         }
+  }
+}
 function hold(api, on) {
   api.held = on;
   for (let i = 0; i < api.sockets.length; i++) api.sockets[i].hold(on);
+  if (typeof document !== 'undefined') api.holdWorkers();
 }
 function settle(was, G, log, cfg, link) {
   const realms = was.realms;
@@ -3627,6 +3882,9 @@ function settle(was, G, log, cfg, link) {
   api.dropName = was.dropName;
   api.workers = was.workers;
   api.plain += was.plain;
+  api.csp = was.csp;
+  api.told = was.told;
+  api.whenTold = was.whenTold;
   api.deaf += was.deaf;
   api.worklets += was.worklets;
   hold(api, api.held);
@@ -3650,7 +3908,9 @@ function makeApi(cfg, link, known) {
     counters: ObjCreate(null),
     noted: 0,
     diag: ObjCreate(null),
-    csp: cfg.csp || { __proto__: null, worker: false, load: false, self: false, types: false },
+    csp: cfg.csp || { __proto__: null, worker: false, load: false, self: false, types: false, names: false },
+    told: typeof document === 'undefined',
+    whenTold: [],
     workers: 0,
     plain: 0,
     dead: 0,
@@ -3663,6 +3923,7 @@ function makeApi(cfg, link, known) {
     realms: [],
     next: null,
     tellWorkers,
+    holdWorkers,
     follow: new WeakMap(),
     movers: weakList(),
     paused: false,
@@ -3686,7 +3947,11 @@ function makeApi(cfg, link, known) {
           if (api.stopLoads) api.stopLoads();
           if (api.plain + api.deaf + api.loose) rApply(bcPost, api.dropChannel, ['unreached']);
         }
-        else if (typeof d === 'string' && strSlice(d, 0, 1) === 'm') move(JSONparse(strSlice(d, 1)));
+        else if (d === 'hold' || d === 'go') hold(api, d === 'hold');
+        else if (d === 'held') {
+          if (!api.held) closeSockets();
+          hold(api, true);
+        } else if (typeof d === 'string' && strSlice(d, 0, 1) === 'm') move(JSONparse(strSlice(d, 1)));
       }]);
     },
     serve(link, G) {
@@ -3744,6 +4009,7 @@ function makeApi(cfg, link, known) {
       }
       case 'csp':
         api.csp = cspLimits(data, api.csp);
+        policyKnown(api);
         return true;
       case 'pause': case 'resume':
         api.paused = ask === 'pause';
@@ -3812,6 +4078,14 @@ function makeApi(cfg, link, known) {
     if (g.mode === was.mode) cfg.geo = g;
     if (api.workers) tellWorkers(to);
     return ok;
+  }
+  function holdWorkers() {
+    if (!api.workers || !BC || !api.dropName) return;
+    const ch = new BC(api.dropName);
+    rApply(bcPost, ch, [api.held ? 'hold' : 'go']);
+    const again = () => rApply(bcPost, ch, [api.held ? 'held' : 'go']);
+    for (const ms of each([50, 200, 500, 1500])) later(again, ms);
+    later(() => rApply(bcClose, ch, []), 3000);
   }
   function tellWorkers(to) {
     if (BC && api.dropName) {

@@ -248,7 +248,7 @@ async function moveTo(x, to) {
 // ---------------- every way out ----------------
 const CHANNELS = {
   fetch: 'fetch', keepalive: 'fetch keepalive', beacon: 'sendBeacon', image: 'image', script: 'script', frame: 'iframe', websocket: 'WebSocket', eventsource: 'EventSource',
-  worker: 'dedicated worker', moduleworker: 'module worker', sharedworker: 'shared worker', preconnect: 'preconnect hint', prefetch: 'prefetch hint', dnshint: 'dns-prefetch hint',
+  worker: 'dedicated worker', moduleworker: 'module worker', sharedworker: 'shared worker', sharedsocket: 'WebSocket in a shared worker', preconnect: 'preconnect hint', prefetch: 'prefetch hint', dnshint: 'dns-prefetch hint',
   form: 'form post', ping: 'link ping', popup: 'new window', webtransport: 'WebTransport', stun: 'WebRTC STUN', turnudp: 'WebRTC TURN (UDP)', turntcp: 'WebRTC TURN (TCP)',
 };
 /** Runs in the page. For each channel: was the call really made, and what did the page see? */
@@ -283,6 +283,11 @@ const ATTEMPT = async (P, zone, round) => {
     worker: () => worker(Worker, 'worker'),
     moduleworker: () => worker(Worker, 'moduleworker', { type: 'module' }),
     sharedworker: () => worker(SharedWorker, 'sharedworker'),
+    sharedsocket: () => {
+      const code = `onconnect = (e) => { new WebSocket(${JSON.stringify(to('sharedsocket', 'ws'))}).onerror = () => e.ports[0].postMessage('error'); };`;
+      const w = new SharedWorker(URL.createObjectURL(new Blob([code])));
+      return new Promise((r) => { w.port.onmessage = (e) => r(e.data); });
+    },
     preconnect: () => { el('link', { rel: 'preconnect', href: to('preconnect') }); return 'hint given'; },
     prefetch: () => loads(el('link', { rel: 'prefetch', href: to('prefetch') })),
     dnshint: () => { el('link', { rel: 'dns-prefetch', href: `//dnshint-${round}.${zone}` }); return 'hint given'; },
@@ -322,7 +327,8 @@ async function round(x, page, label) {
   }
   return Object.fromEntries(Object.keys(CHANNELS).map((c) => {
     const s = seen[c];
-    const dns = lookups(c === 'dnshint' ? `dnshint-${label}` : `${c}.`);
+    // what Alibi asks for in place of a shared worker's WebSocket must not reach a DNS server either
+    const dns = lookups(c === 'dnshint' ? `dnshint-${label}` : `${c}.`) + (c === 'sharedsocket' ? lookups('x'.repeat(20)) : 0);
     return [c, { ...tried[c], dns, ...s, refused: refused.filter((u) => u.includes(`//${c}.`)).length, out: !!(dns || s.tcp || s.udp) }];
   }));
 }
@@ -357,6 +363,7 @@ async function matrix() {
     if (!down[c].called) return 'never attempted';
     if (!up[c].out) return 'browser itself: silent with the VPN up too';
     if (down[c].refused) return 'Alibi: blocking rule';
+    if (c === 'sharedsocket' && onlyRules[c].out && !noRules[c].out) return 'Alibi: refused in the worker';
     if (onlyRules[c].out && !noRules[c].out) return /^(stun|turn)/.test(c) ? 'Alibi: hold on calls' : 'browser: setting changed by Alibi';
     if (!onlyRules[c].out && noRules[c].out) return 'Alibi: blocking rule';
     return onlyRules[c].out ? 'Alibi: only all measures together' : 'Alibi: blocking rule or browser setting, either is enough';

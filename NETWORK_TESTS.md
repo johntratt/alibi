@@ -49,6 +49,7 @@ blocking rules, and again with everything but them.
 | dedicated worker | 1 DNS, 1 TCP | nothing | Alibi: blocking rule | 1 DNS, 1 TCP | nothing | Alibi: blocking rule | 2 DNS, 1 TCP | nothing | Alibi: blocking rule |
 | module worker | 1 DNS, 1 TCP | nothing | Alibi: blocking rule | 1 DNS, 1 TCP | nothing | Alibi: blocking rule | 2 DNS, 1 TCP | nothing | Alibi: blocking rule |
 | shared worker | 1 DNS, 1 TCP | nothing | Alibi: blocking rule | 1 DNS, 1 TCP | nothing | Alibi: blocking rule | 1 DNS, 1 TCP | nothing | Alibi: blocking rule |
+| WebSocket in a shared worker | 1 DNS, 1 TCP | nothing | Alibi: refused in the worker | 1 DNS, 1 TCP | nothing | Alibi: refused in the worker | 1 DNS, 1 TCP | nothing | Alibi: refused in the worker |
 | preconnect hint | 1 DNS, 1 TCP | nothing | Alibi: blocking rule or browser setting, either is enough | 1 DNS, 1 TCP | nothing | Alibi: blocking rule or browser setting, either is enough | nothing | nothing | browser: never sends it |
 | prefetch hint | 1 DNS, 1 TCP | nothing | Alibi: blocking rule | 1 DNS, 1 TCP | nothing | Alibi: blocking rule | 2 DNS, 1 TCP | nothing | Alibi: blocking rule |
 | dns-prefetch hint | 2 DNS | nothing | browser, by a setting Alibi changes | 2 DNS | nothing | browser, by a setting Alibi changes | nothing | nothing | browser: never sends it |

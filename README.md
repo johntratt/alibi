@@ -391,12 +391,12 @@ There's also a local test page (over 80 checks) and a few others. See
 ### Latest results
 
 <!-- results -->
-Alibi 2.3.2 on Windows:
+Alibi 2.3.3 on Windows:
 
 | Test | Result |
 |---|---|
 | Unit tests (`npm test`) | 184/184 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 264/264 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 278/278 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |

@@ -1,7 +1,7 @@
 // The packaged extension in an empty profile, as a person gets it: first install, "Allow User
 // Scripts", a browser restart, and the upgrade from the last release with settings in it.
 //
-//   node tools/build.js && node tools/installtest.js <browser.exe> [--from=v2.3.1] [--json=file]
+//   node tools/build.js && node tools/installtest.js <browser.exe> [--from=v2.3.2] [--json=file]
 //
 // Uses the files in dist/alibi-<version>.zip, never the ones in the project folder. Needs the test
 // server (node tools/serve.js 8765) and the old release's tag in git.
@@ -15,7 +15,7 @@ import path from 'node:path';
 const [exe] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => a.slice(2).split('=')));
 const { version } = JSON.parse(readFileSync('manifest.json', 'utf8'));
-const from = flags.from || 'v2.3.1';
+const from = flags.from || 'v2.3.2';
 const PAGE = 'http://localhost:8765/test/e2e/page.html';
 const dir = mkdtempSync(path.join(os.tmpdir(), 'alibi-install-'));
 const results = [];
@@ -160,8 +160,9 @@ try {
   const flat = (o, at = '') => Object.entries(o ?? {}).flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length ? flat(v, `${at}${k}.`) : [[at + k, JSON.stringify(v)]]));
   const [was, is] = [new Map(flat(old)), new Map(flat(now))];
   const changed = [...new Set([...was.keys(), ...is.keys()])].filter((k) => was.get(k) !== is.get(k)).sort();
-  const expected = ['settingsVersion', ...['bank', 'maps', 'app'].flatMap((x) => [`siteRules.${x}.example.sharedWorkers`, `siteRules.${x}.example.workers`])].sort();
-  check(`every setting is kept (${was.size} of them), only the three presets are renewed`, JSON.stringify(changed) === JSON.stringify(expected), changed.map((k) => `${k}: ${k === 'masterSeed' ? 'changed' : `${was.get(k)} -> ${is.get(k)}`}`).join(', '));
+  const renews = old.settingsVersion < 7; // 2.3.2 renewed three presets
+  const expected = renews ? ['settingsVersion', ...['bank', 'maps', 'app'].flatMap((x) => [`siteRules.${x}.example.sharedWorkers`, `siteRules.${x}.example.workers`])].sort() : [];
+  check(`every setting is kept (${was.size} of them)${renews ? ', only the three presets are renewed' : ''}`, JSON.stringify(changed) === JSON.stringify(expected), changed.map((k) => `${k}: ${k === 'masterSeed' ? 'changed' : `${was.get(k)} -> ${is.get(k)}`}`).join(', '));
   check('the identity is kept', now.masterSeed && now.masterSeed === old.masterSeed);
   const mode = await until(async () => { await ask(b, () => chrome.runtime.sendMessage({ type: 'sync' })); return (await state(b)).status.mode === 'userScripts' && 'userScripts'; });
   check('"Allow User Scripts" is still on', mode === 'userScripts', mode || (await state(b)).status.mode);

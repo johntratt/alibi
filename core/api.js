@@ -5,9 +5,10 @@
  *   load    such a worker loading another blob: script
  *   self    it loading a script of the site itself
  *   types   it loading any script by a plain address (Trusted Types)
+ *   names   a Trusted Types policy of ours in there: only the names the site lists are allowed
  */
 function cspLimits(text, was) {
-  const out = { __proto__: null, worker: was.worker, load: was.load, self: was.self, types: was.types };
+  const out = { __proto__: null, worker: was.worker, load: was.load, self: was.self, types: was.types, names: was.names };
   const policy = /[^,\n]+/g;
   for (let p = reExec(policy, text); p; p = reExec(policy, text)) {
     /** The sources of the first of these directives that the policy has, or null. */
@@ -27,6 +28,8 @@ function cspLimits(text, was) {
     if (!has(script, blob) && !has(script, dynamic)) out.load = true;
     if (!has(script, /'self'/i) && !has(script, dynamic)) out.self = true;
     if (reExec(/(?:^|;)\s*require-trusted-types-for\s[^;]*'script'/i, p[0])) out.types = true;
+    const names = sources(['trusted-types']);
+    if (names && !reExec(/(?:^|\s)\*(?:\s|$)/, names.list)) out.names = true;
   }
   return out;
 }
@@ -57,10 +60,22 @@ function standIn(G, { device, clock, blank, held }) {
     held,
   };
 }
+/** The page's policy is known now: workers it started before go on, or start again in a way it allows. */
+function policyKnown(api) {
+  api.told = true;
+  const waiting = api.whenTold;
+  api.whenTold = [];
+  for (let i = 0; i < waiting.length; i++) {
+    try {
+      waiting[i]();
+    } catch (_) { /* the frame is gone */ }
+  }
+}
 /** Sites are blocked, or no longer: calls and other requests no rule sees wait or go on. */
 function hold(api, on) {
   api.held = on;
   for (let i = 0; i < api.sockets.length; i++) api.sockets[i].hold(on);
+  if (typeof document !== 'undefined') api.holdWorkers();
 }
 /** The real values are here (null: Alibi is off here). Every hook gets them, also those a page kept. */
 function settle(was, G, log, cfg, link) {
@@ -100,6 +115,9 @@ function settle(was, G, log, cfg, link) {
   api.dropName = was.dropName;
   api.workers = was.workers;
   api.plain += was.plain;
+  api.csp = was.csp;
+  api.told = was.told;
+  api.whenTold = was.whenTold;
   api.deaf += was.deaf;
   api.worklets += was.worklets;
   hold(api, api.held);
@@ -127,7 +145,9 @@ function makeApi(cfg, link, known) {
     // Why something couldn't be covered (read by the site check).
     diag: ObjCreate(null),
     // what the page's policy refuses (told by bridge.js, or by the page that made this worker)
-    csp: cfg.csp || { __proto__: null, worker: false, load: false, self: false, types: false },
+    csp: cfg.csp || { __proto__: null, worker: false, load: false, self: false, types: false, names: false },
+    told: typeof document === 'undefined', // bridge.js has said so. The page's first scripts can be faster.
+    whenTold: [], // what waits for it, see `waitForPolicy` in core/workers.js
     workers: 0, // started so far: they keep their clock, so the page must too
     plain: 0, // workers that had to start without Alibi: they see the real device
     dead: 0, // workers the browser refused to start with Alibi in them
@@ -144,6 +164,7 @@ function makeApi(cfg, link, known) {
     realms: [], // frames inside a frame that still waits for its values
     next: null, // what took over from the stand-ins
     tellWorkers,
+    holdWorkers,
     // What changes timezone and language in place, see 'move'. It goes with its realm: `follow` has it per
     // realm (its Function.prototype), `movers` only knows which realms there are.
     follow: new WeakMap(),
@@ -171,7 +192,11 @@ function makeApi(cfg, link, known) {
           // started workers itself that nobody can tell: the page has to know
           if (api.plain + api.deaf + api.loose) rApply(bcPost, api.dropChannel, ['unreached']);
         }
-        else if (typeof d === 'string' && strSlice(d, 0, 1) === 'm') move(JSONparse(strSlice(d, 1)));
+        else if (d === 'hold' || d === 'go') hold(api, d === 'hold');
+        else if (d === 'held') { // said again, for a worker that was just starting and missed it
+          if (!api.held) closeSockets();
+          hold(api, true);
+        } else if (typeof d === 'string' && strSlice(d, 0, 1) === 'm') move(JSONparse(strSlice(d, 1)));
       }]);
     },
     /** Answer the extension over the line it handed us, and other frames of this site over `kin`. */
@@ -231,6 +256,7 @@ function makeApi(cfg, link, known) {
       }
       case 'csp':
         api.csp = cspLimits(data, api.csp);
+        policyKnown(api);
         return true;
       case 'pause': case 'resume':
         api.paused = ask === 'pause';
@@ -301,6 +327,15 @@ function makeApi(cfg, link, known) {
     if (g.mode === was.mode) cfg.geo = g;
     if (api.workers) tellWorkers(to);
     return ok;
+  }
+  /** No blocking rule sees the WebSockets of a shared worker: it has to refuse them itself. */
+  function holdWorkers() {
+    if (!api.workers || !BC || !api.dropName) return;
+    const ch = new BC(api.dropName);
+    rApply(bcPost, ch, [api.held ? 'hold' : 'go']);
+    const again = () => rApply(bcPost, ch, [api.held ? 'held' : 'go']);
+    for (const ms of each([50, 200, 500, 1500])) later(again, ms);
+    later(() => rApply(bcClose, ch, []), 3000);
   }
   function tellWorkers(to) {
     if (BC && api.dropName) {

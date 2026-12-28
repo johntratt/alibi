@@ -148,8 +148,8 @@
   // The page's security policy, from its response headers: some forbid the way workers are wrapped.
   // And whether sites are blocked, in case that changed while this page began.
   message('begin').then((r) => {
+    alibi.ask('csp', r ? r.csp.join('\n') : ''); // also when there is none: workers started before this wait for it
     if (!r) return;
-    if (r.csp.length) alibi.ask('csp', r.csp.join('\n'));
     if (r.held !== Object.hasOwn(self, 'alibiVeilHeld')) alibi.ask('hold', r.held);
   });
   // User scripts can't reach sandboxed, data:, blob: and srcdoc frames. The core there asks for its

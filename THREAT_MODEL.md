@@ -25,10 +25,10 @@ While Alibi runs in the page, with *Allow User Scripts* on:
 
 While Alibi blocks, once it has recognised your VPN and with *Block sites* chosen:
 
-- None of the tested ways to contact a server gets a connection out of a page, in Chromium, Edge or Brave: 21 in the network tests, and
+- None of the tested ways to contact a server gets a connection out of a page, in Chromium, Edge or Brave: 22 in the network tests, and
   payment checks, passkeys, the browser's own sign-in window and installing web apps, which no blocking rule sees. That also holds for a page that was on
-  its way when the VPN dropped, and for frames and tabs that begin while sites are blocked. Two exceptions: a network error report
-  sent in the moment of the drop, and the browser's own services, see below.
+  its way when the VPN dropped, and for frames and tabs that begin while sites are blocked. Three exceptions: a network error report
+  sent in the moment of the drop, WebSockets of service workers and of shared workers Alibi can't get into, and the browser's own services, see below.
   That includes workers, calls (STUN and TURN) and WebTransport. See [NETWORK_TESTS.md](NETWORK_TESTS.md).
 - WebSockets (`WebSocketStream` too), calls, event streams and responses a page is still reading (`fetch`) from before the drop are closed. A page with a worker
   Alibi can't reach is loaded again, which ends that worker.
@@ -59,6 +59,9 @@ An unknown always counts as bad. Alibi never shows full protection because the p
   sandboxed or `data:` frame on a turned-off site, and in a `blob:` page it opens in a new tab, the made-up values show for a moment before the real ones come back.
 - The browser's own pages, and the extension store.
 - **Service workers on sites with a preset that allows them** (*Bank*, *Maps*, *Delivery*, *Web app*): they see your real timezone and device.
+- **WebSockets of those service workers, while sites are blocked.** The browser shows no extension the WebSockets of shared and service workers, so no
+  blocking rule stops them. In shared workers Alibi refuses them itself. It can't get into a service worker: one that is still running can open a WebSocket past the VPN.
+  The same goes for a shared worker Alibi can't get into (a strict security policy, or *Workers* turned off) for as long as the VPN is being checked: if it is gone, the page is loaded again, which ends that worker.
 - You pressed *Allow*: lifts the block until the exit changes or the VPN is confirmed again. Alibi asks once a minute then: for so long a VPN app that comes on without a sign can stay
   unnoticed, and pages show the timezone of home.
 - Other extensions and the browser's own traffic, such as suggestions for what you type in the address bar. They still get through while sites are blocked. A VPN
@@ -83,7 +86,12 @@ Measured, and not fixable by an extension:
 - **A network change takes a moment to be reported.** A request can leave in between.
 - **Workers on sites with a strict security policy** can lose something. To reach a worker, Alibi starts it from an address of its own, and it then
   follows the page's policy instead of the one sent with its file. Where the page forbids WebAssembly, `eval` or other servers, so
-  does its worker. On a very busy computer a page can start a shared worker before Alibi knows the policy, and the browser refuses it: load the page again. If a site breaks because of it, turn *Workers* off there under *Broken?*; its workers then see your real device.
+  does its worker. A page can start a worker before Alibi knows the policy: then the worker's
+  messages wait until it does, usually a few hundredths of a second, and if the browser refused the first one, a second takes its place. If a site breaks because of it, turn *Workers* off there under *Broken?*; its workers then see your real device.
+  Where the page lists the names of its Trusted Types policies, classic workers from the site's files start without Alibi; the popup says so.
+- **Workers aren't loaded the way the browser does it.** When a worker's file is forwarded to another address, `self.location` in the worker keeps the first one, and a file forwarded to
+  *another site* runs, with the rights of the page. Without Alibi that is an error. Only a site that forwards to addresses a stranger can choose has a problem with that.
+  A server can also tell from the request that the file was loaded another way, and errors from inside `importScripts` name `alibi-core.js`.
   A worker made from a `Blob` that starts with `"use strict"` runs without it, and `error.stack` in a worker counts Alibi's lines as well.
 - **What the browser asks for itself skips an extension's rules.** Payment checks, passkeys of another site, the browser's sign-in window and installing a web app carry your
   real language and the real system in their headers, also with others set. That matters only if you've set another language or system. While
