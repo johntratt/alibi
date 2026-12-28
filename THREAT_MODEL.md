@@ -59,7 +59,7 @@ An unknown always counts as bad. Alibi never shows full protection because the p
   sandboxed or `data:` frame on a turned-off site, and in a `blob:` page it opens in a new tab, the made-up values show for a moment before the real ones come back.
 - The browser's own pages, and the extension store.
 - **Service workers on sites with a preset that allows them** (*Bank*, *Maps*, *Delivery*, *Web app*): they see your real timezone and device.
-- You pressed *Allow*: lifts the block until the VPN exit changes. Alibi asks once a minute then: for so long a VPN app that comes on without a sign can stay
+- You pressed *Allow*: lifts the block until the exit changes or the VPN is confirmed again. Alibi asks once a minute then: for so long a VPN app that comes on without a sign can stay
   unnoticed, and pages show the timezone of home.
 - Other extensions and the browser's own traffic, such as suggestions for what you type in the address bar. They still get through while sites are blocked. A VPN
   extension needs that to connect again.

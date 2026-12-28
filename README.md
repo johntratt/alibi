@@ -246,7 +246,7 @@ to a JSON file, load one, or reset everything to the defaults. The file is made 
 never uploaded. Your identity and home connection are
 only in it if you tick the box (meant for moving to a new browser: two browsers sharing an
 identity look like one device). Importing checks every value against the current settings and
-ignores anything unknown. Reset keeps your identity and home connection.
+ignores anything unknown. Reset asks first, and keeps your identity and home connection.
 
 ## Which sites are fingerprinting you
 
@@ -274,7 +274,7 @@ Once it has recognised your VPN for the first time, it guards it. It tells these
 - **No VPN recognised**, or your own connection (it dropped): the icon turns red or amber and, depending on
   *When my VPN is off* under **Preferences → Connection**, Alibi blocks all sites, lets you keep browsing, or turns itself off too. Blocked pages show
   Chrome's "blocked by an extension" error. Press **Allow for now** in the popup to carry on without the VPN
-  until the exit changes. WebSockets a page already had open are closed, and the popup says to which
+  until the exit changes or the VPN is confirmed again. WebSockets a page already had open are closed, and the popup says to which
   servers. Connections opened inside its workers are closed too, and so are calls and streams a page is still reading.
   A page with a worker Alibi can't reach is loaded again instead, so unsent text there is lost. Files the browser itself is
   downloading go on.
@@ -395,8 +395,8 @@ Alibi 2.3.1 on Windows:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 183/183 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 258/258 pass |
+| Unit tests (`npm test`) | 184/184 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 263/263 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |

@@ -453,6 +453,41 @@ test('a worker from data: stays strict, and onerror gets its own address and lin
   })).toEqual([true, true, 2, false, true, null, 'true,false,false,true,true,false,false,false,false,true,true,true,false', 'true,2']);
 });
 
+test('a worker whose file is missing isn\'t Alibi\'s doing; one that only fails with Alibi in it is', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const server = createServer((q, r) => {
+    const [type, body] = { '/': ['text/html', '<title>w</title>'], '/image.js': ['image/png', 'postMessage(1)'], '/throws.js': ['text/javascript', 'var a;\nthrow new Error("mine");'], '/ok.js': ['text/javascript', 'let s = 5; postMessage(s)'] }[q.url] || [];
+    r.writeHead(type ? 200 : 404, { 'content-type': type || 'text/plain' });
+    r.end(body || 'no');
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    const at = `http://localhost:${server.address().port}`;
+    const look = async (file) => {
+      const page = await context.newPage();
+      await page.goto(`${at}/`);
+      const said = await page.evaluate((f) => new Promise((r) => {
+        const w = new Worker(f);
+        w.onmessage = (e) => r(e.data);
+        w.onerror = (e) => { e.preventDefault(); r(e.message ? [e.message, new URL(e.filename).pathname, e.lineno].join() : 'didn\'t start'); };
+      }), file);
+      const dead = await alibi.worker.evaluate(async () => {
+        const [t] = (await chrome.tabs.query({})).filter((x) => /localhost:\d+\/$/.test(x.url || '') && !x.url.includes(':8765'));
+        return (await globalThis.alibi.tabProtection(t.id)).dead;
+      });
+      await page.close();
+      return [said, dead];
+    };
+    expect(await look('/ok.js')).toEqual([5, 0]);
+    expect(await look('/throws.js')).toEqual(['Uncaught Error: mine,/throws.js,2', 0]);
+    expect((await look('/missing.js'))[1]).toBe(0);
+    expect((await look('/image.js'))[1]).toBe(1); // importScripts is stricter about the type
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test('a sound worklet where the page\'s policy forbids Alibi\'s script: nothing is reported to the site', async ({ alibi, context }) => {
   await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
   let reports = 0;

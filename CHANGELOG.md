@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-Fixes from five more reviews. Nearly all have a test that fails on 2.3.1:
+Fixes from six more reviews. Nearly all have a test that fails on 2.3.1:
 
 - **A long-open tab no longer fills up memory.** Frames a page had removed stayed in memory, about 0.9 MB each.
 - **When the VPN drops and the browser refuses the blocking rule**, Alibi no longer reloads pages: they would have loaded without the VPN. It says so, and tries again after 30 seconds. Connections a page opens until then are closed as soon as the block is in; before, they stayed open.
+- ***Allow for now* ends once the VPN is confirmed again**, also on the same server. Before, it stayed, and the next drop wasn't blocked until Alibi had looked up the connection.
+- **Resetting the settings asks first** and names what you'd lose. Before, it opened blocked sites at once without a word.
 - **Frames in a page a site makes itself (`blob:`)** had the same picture pattern on every site. They have the one of their site now.
 - **The presets *Bank*, *Maps* and *Web app*** showed your real timezone and processor in workers. Workers stay covered there now. Sites that already have
   one of these presets get the new one. Service workers can't be covered; the presets say so.
@@ -13,7 +15,9 @@ Fixes from five more reviews. Nearly all have a test that fails on 2.3.1:
   isn't changed any longer either: off goes by the site in the address bar.
 - **WebGL pictures** could be read without the pattern with one extra argument, from a second framebuffer, or with a changed array. The first two came with 2.3.1. A read that doesn't fit the page's array, or while a buffer waits for it, no longer changes that array.
 - A canvas read with a negative size has the same pattern as read the normal way.
-- **With *Processor, RAM* turned off, the request headers say your real language and system**, like the page's scripts do. Before, the two contradicted each other.
+- **With *Processor, RAM* turned off, the request headers say your real language and system**, like the page's scripts do. Before, the two contradicted each other. Dates and numbers are in that language too, also with the *Bank* preset.
+- Pages with many frames of other sites are no longer slowed down.
+- The popup no longer blames Alibi when a worker's own file is missing, and the site check no longer reports a wrong language header where a shield is off.
 - **On a Mac**, the made-up chip always comes with a number of cores it was sold with. Where there is no such relative, like for an M2 or M3, the real chip and its cores stay visible.
 - A made-up device with 12 threads or more has at least 8 GB, and so has every made-up Mac. Languages you type are written the way browsers do.
 - **Location set to *Block*** answers wrong calls and refusals exactly like the browser.

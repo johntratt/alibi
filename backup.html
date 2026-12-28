@@ -16,7 +16,7 @@
   button.danger { background: transparent; color: var(--red); border: 1px solid var(--red); }
   button:disabled { opacity: .5; cursor: default; }
   label.check { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; color: var(--text); }
-  #weaker { margin-top: 14px; } #weaker ul { margin: 0 0 14px; padding-left: 20px; }
+  #weaker, #reset-ask { margin-top: 14px; } #weaker ul, #reset-ask ul { margin: 0 0 14px; padding-left: 20px; }
   #msg { min-height: 1.5em; }
   .ok { color: var(--green); } .err { color: var(--red); } .warn { color: var(--amber); }
 </style>
@@ -47,6 +47,11 @@
     <h2>Reset</h2>
     <p>Puts every setting back to how it was after installing. Your identity and home connection stay.</p>
     <button class="danger" id="reset">Reset settings</button>
+    <div id="reset-ask" hidden>
+      <p class="warn">Nothing is reset yet. It would change:</p>
+      <ul id="reset-list"></ul>
+      <button id="reset-no">Keep my settings</button> <button class="danger" id="reset-yes">Reset anyway</button>
+    </div>
   </section>
   <p id="msg"></p>
 </main>

@@ -12,6 +12,12 @@ const ALL = {
   siteSalts: { 'b.example': 'aa11' }, siteRules: { 'a.example': { canvas: false }, 'bank.example': { webgl: false } },
   modules: { canvas: true, webgl: true }, nav: {}, gpu: null, screen: null, timezone: 'Asia/Tokyo', locale: null, webrtc: {}, geo: {}, media: {}, fonts: null, closeOnDrop: false,
 };
+test('where the browser says its real language, dates and numbers are in that one too', () => {
+  const all = { ...ALL, modules: { navigator: true, intl: true }, siteRules: { 'bank.example': { navigator: false } }, locale: 'bg-BG' };
+  assert.equal(configFor(all, 'a.example').modules.intl, true);
+  assert.equal(configFor(all, 'bank.example').modules.intl, false);
+  assert.equal(cut(all, 'bank.example').modules.intl, false);
+});
 const plain = (v) => JSON.parse(JSON.stringify(v));
 /** Run the real page script in an empty realm; the core is replaced by one that shows its config. */
 function inPage(all, location, isPrivate = false, before = '') {

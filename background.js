@@ -394,7 +394,7 @@ function makeInjectConfig(settings, persona, geo, real, added = []) {
     siteSalts: settings.siteSalts || {},
     siteRules: settings.siteRules || {},
     excludedSites: settings.excludedSites,
-    modules: { ...m, timezone: m.timezone && !!persona.timezone, intl: m.intl && !!persona.locale },
+    modules: { ...m, timezone: m.timezone && !!persona.timezone, intl: m.intl && m.navigator !== false && !!persona.locale },
     blank,
     nav: persona.nav,
     gpu: cardOf(persona),
@@ -984,7 +984,7 @@ async function moveTab(t, settings, cfg, real) {
   const off = (settings.siteRules || {})[siteOf(hostOf(t.url))] || {}; // shields off here: the real values
   const to = {
     timezone: (off.timezone !== false && cfg.modules.timezone && cfg.timezone) || (real && real.timezone),
-    locale: off.intl !== false && cfg.modules.intl ? cfg.locale : null,
+    locale: off.intl !== false && off.navigator !== false && cfg.modules.intl ? cfg.locale : null,
     languages: off.navigator !== false && cfg.modules.navigator !== false ? cfg.nav.languages : null,
     exitIp: cfg.webrtc.exitIp,
     geo: cfg.geo,
@@ -1147,6 +1147,8 @@ async function refreshGeo({ force = false } = {}) {
       !prev || prev.ip !== geo.ip || prev.timezone !== geo.timezone || prev.countryCode !== geo.countryCode || prev.stale;
     const moved = !!prev && (prev.ip !== geo.ip || prev.timezone !== geo.timezone);
     await saveExit(geo, moved ? { tabsToMove: true } : {}); // right after the check for a newer answer
+    // *Allow* was for being without the VPN. It is back: the next drop is blocked like any other.
+    if (connectionState(settings, geo).state === 'vpn') await chrome.storage.session.remove('dropOverride');
     // From the first VPN Alibi recognised on, it expects one. Nobody has to set that up.
     if (!settings.vpn.seen && connectionState(settings, geo).state === 'vpn') {
       await updateSettings((s) => ({ ...s, vpn: { ...s.vpn, seen: true } }));
@@ -1872,11 +1874,23 @@ async function handle(msg) {
       return answer;
     }
     case 'resetSettings': {
-      await updateSettings((prev) => ({ ...structuredClone(DEFAULT_SETTINGS), masterSeed: prev.masterSeed,
-        persona: { ...DEFAULT_SETTINGS.persona, salt: prev.persona.salt }, siteSalts: prev.siteSalts, home: prev.home, settingsVersion: DEFAULT_SETTINGS.settingsVersion }));
+      const { block } = await currentConnection(await getSettings(), await getLocal('geo'));
+      let answer;
+      await updateSettings((prev) => {
+        const next = { ...structuredClone(DEFAULT_SETTINGS), masterSeed: prev.masterSeed,
+          persona: { ...DEFAULT_SETTINGS.persona, salt: prev.persona.salt }, siteSalts: prev.siteSalts, home: prev.home, settingsVersion: DEFAULT_SETTINGS.settingsVersion };
+        const opens = block && !isGuarded(next) ? ['Sites are blocked right now. They open at once, and see the address you have without the VPN'] : [];
+        const weaker = [...opens, ...weakerThan(prev, next)];
+        // Like an import: only what the user was shown, an empty list too.
+        const ask = JSON.stringify(weaker) !== JSON.stringify(msg.accept);
+        answer = { weaker, ask };
+        return ask ? prev : next;
+      });
+      if (answer.ask) return answer;
       await scheduleAlarm().catch(() => {});
       await scheduleRotation().catch(() => {});
-      return rebuild('settings reset');
+      await rebuild('settings reset');
+      return answer;
     }
     case 'clearSiteRules': {
       await updateSettings((s) => {
@@ -1909,7 +1923,8 @@ async function handle(msg) {
     case 'allowWithoutVpn': {
       const [s, geo] = [await getSettings(), await getLocal('geo')];
       if (geo && !geo.stale && geo.ip && !proxyProof(await proxyNow())) await rememberBare(geo, s); // they say this isn't the VPN
-      await chrome.storage.session.set({ dropOverride: true });
+      // confirmed while the popup was open: nothing to allow, and it would lift the block of the next drop
+      if ((await currentConnection(s, geo)).state !== 'vpn') await chrome.storage.session.set({ dropOverride: true });
       return rebuild('continue without VPN');
     }
     case 'confirmVpn': {

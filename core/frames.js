@@ -31,6 +31,9 @@ function coverFrames(K) {
       } catch (_) {
         continue;
       }
+      // Another site's window: the browser gives no prototype then, and no page can take away its own. Trying to
+      // look inside throws an error each time, which made pages with many of these frames slow.
+      if (rGetProto(w) === null) continue;
       patchWindow(w);
     }
   }

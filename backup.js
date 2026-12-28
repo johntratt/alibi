@@ -51,20 +51,30 @@ async function restore(text, accept) {
   };
 }
 
+/** The background says what a reset takes away, and does it only with that same list as `accept`. */
 let armed = false;
-$('reset').addEventListener('click', async () => {
-  if (!armed) {
+async function reset(accept) {
+  const { weaker, ask } = await send('resetSettings', { accept });
+  $('reset-ask').hidden = !ask || !weaker.length;
+  if (!ask) {
+    say('Settings reset. Reload open tabs to use them.');
+  } else if (weaker.length) {
+    say('');
+    $('reset-list').replaceChildren(...weaker.map((w) => Object.assign(document.createElement('li'), { textContent: w })));
+    $('reset-yes').onclick = () => reset(weaker).catch((err) => say(err.message, 'err'));
+  } else {
     armed = true;
     $('reset').textContent = 'Click again to reset';
     setTimeout(() => { armed = false; $('reset').textContent = 'Reset settings'; }, 4000);
-    return;
   }
+}
+$('reset-no').addEventListener('click', () => {
+  $('reset-ask').hidden = true;
+  say('Not reset. Your settings are as they were.');
+});
+$('reset').addEventListener('click', async () => {
+  const accept = armed ? [] : undefined;
   armed = false;
   $('reset').textContent = 'Reset settings';
-  try {
-    await send('resetSettings');
-    say('Settings reset. Reload open tabs to use them.');
-  } catch (err) {
-    say(err.message, 'err');
-  }
+  await reset(accept).catch((err) => say(err.message, 'err'));
 });

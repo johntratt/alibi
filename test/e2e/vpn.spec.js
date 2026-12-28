@@ -369,7 +369,8 @@ test('VPN guard off: browse without a VPN, disguised; the VPN is matched when it
   await h.popup.reload();
   await h.popup.locator('#guard + span').click();
   await expect.poll(() => reach(page)).toBe('blocked');
-  expect((await alibi.state()).status.connection).toMatchObject({ state: 'home', dropped: true, block: true });
+  // the block goes in first, the status is written right after
+  await expect.poll(async () => (await alibi.state()).status.connection).toMatchObject({ state: 'home', dropped: true, block: true });
 });
 
 test('"This is my VPN": one click for a server Alibi doesn\'t know, and only for that network', async ({ alibi, context, extensionId }) => {
@@ -1843,6 +1844,58 @@ test('after Allow, Alibi still looks whether the VPN is back', async ({ alibi, c
     return chrome.action.getBadgeText({ tabId: t.id });
   });
   await expect.poll(async () => `${await zoneOf(page) === 'Europe/Sofia' ? 'moved' : 'left behind'}, ${await badgeOf()}`).toMatch(/^(moved, BG|left behind, OLD)$/);
+});
+
+test('Allow ends when the VPN is confirmed again, also on the same server: the next drop is blocked before anything is looked up', async ({ alibi, context }) => {
+  await onVpn(alibi);
+  await exit(alibi.worker, null);
+  await recheck(alibi);
+  await alibi.call({ type: 'allowWithoutVpn' });
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'stale', block: false });
+  expect((await load(context)).error).toBe(null);
+  await recheck(alibi); // still no answer: Allow holds
+  expect((await alibi.state()).status.connection).toMatchObject({ state: 'stale', block: false });
+  const drops = async () => {
+    await exit(alibi.worker, VPN);
+    await recheck(alibi);
+    expect((await alibi.state()).status.connection).toMatchObject({ state: 'vpn', block: false });
+    await exit(alibi.worker, null);
+    await alibi.worker.evaluate(() => globalThis.alibi.doubtNow('net::ERR_NETWORK_CHANGED'));
+    await expect.poll(async () => (await alibi.state()).status.connection.block).toBe(true);
+    expect((await load(context)).error).toMatch(/ERR_BLOCKED_BY_CLIENT/);
+  };
+  await drops();
+  // pressed in a popup that didn't know yet
+  await exit(alibi.worker, VPN);
+  await recheck(alibi);
+  await alibi.call({ type: 'allowWithoutVpn' });
+  await drops();
+});
+
+test('resetting while sites are blocked: says that they open, and does nothing until that is wanted', async ({ alibi, context, extensionId }) => {
+  await onVpn(alibi);
+  await exit(alibi.worker, HOME);
+  await recheck(alibi);
+  const s = await listener();
+  try {
+    const { error } = await load(context, `http://localhost:${s.port}/`);
+    expect(error).toMatch(/ERR_BLOCKED_BY_CLIENT/);
+    const before = (await alibi.state()).settings;
+    const page = await context.newPage();
+    await page.goto(`chrome-extension://${extensionId}/backup.html`);
+    await page.click('#reset');
+    await expect(page.locator('#reset-list li').first()).toHaveText(/^Sites are blocked right now\. They open at once/);
+    await page.click('#reset-no');
+    await expect(page.locator('#reset-ask')).toBeHidden();
+    for (const accept of [undefined, true, []]) expect((await alibi.call({ type: 'resetSettings', accept })).ask).toBe(true);
+    expect((await alibi.state()).settings).toEqual(before);
+    expect((await load(context)).error).toMatch(/ERR_BLOCKED_BY_CLIENT/);
+    await page.click('#reset');
+    await page.click('#reset-yes');
+    await expect(page.locator('#msg')).toContainText('Settings reset');
+    expect((await alibi.state()).settings.vpn.type).toBe('none');
+    expect((await alibi.state()).settings.masterSeed).toBe(before.masterSeed);
+  } finally { s.close(); }
 });
 
 test('the browser stops the background before a blocked page is written down: it still loads once the VPN is back', async ({ alibi, context, extensionId }) => {

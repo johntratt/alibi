@@ -2271,6 +2271,7 @@ function coverFrames(K) {
       } catch (_) {
         continue;
       }
+      if (rGetProto(w) === null) continue;
       patchWindow(w);
     }
   }
@@ -2519,7 +2520,7 @@ function coverWorkers(K) {
       const own = JSONstringify(abs);
       mainUrl = makeBlobUrl(isModule
         ? 'import ' + load() + ';\nimport ' + own + ';'
-        : limits.load ? inFront() + 'importScripts(' + own + ');' : 'importScripts(' + load() + ',' + own + ');');
+        : limits.load ? inFront() + 'importScripts(' + own + ');' : loadBoth(load(), own));
     }
     if (lines) wrapped.set(mainUrl, lines, abs);
     if (!keep) rApply(sto, G, [() => {
@@ -2529,6 +2530,10 @@ function coverWorkers(K) {
       } catch (_) {              }
     }, 30000]);
     return mainUrl;
+  }
+  function loadBoth(boot, own) {
+    return '{let s=1;try{importScripts(' + boot + ',' + own + ');s=2}finally{if(s===1){try{s=performance.getEntriesByName(' + own + ')[0].responseStatus}catch(_){}if(s===0||s>399)\n' +
+      'throw new DOMException("Failed to execute \'importScripts\' on \'WorkerGlobalScope\': The script at \'"+' + own + '+"\' failed to load.","NetworkError")}}}';
   }
   function sameOriginUrl(u) {
     try {

@@ -286,14 +286,19 @@ test('presets, backup page: export, import into a changed setup, reset', async (
   const text = (await import('node:fs')).readFileSync(file, 'utf8');
   expect(text).not.toContain(before.masterSeed);
 
-  // reset (two clicks), then import the file back
+  // reset, then import the file back
   await page.click('#reset');
-  await page.click('#reset');
+  await expect(page.locator('#reset-list li')).toHaveText(['Shields turned off: Element sizes']);
+  await page.click('#reset-yes');
   await expect(page.locator('#msg')).toContainText('reset');
   let s = (await alibi.state()).settings;
   expect(s.siteRules).toEqual({});
   expect(s.modules.rects).toBe(false);
   expect(s.masterSeed).toBe(before.masterSeed); // identity survives a reset
+  await page.click('#reset'); // nothing to lose any more: two clicks are enough
+  await expect(page.locator('#reset')).toHaveText('Click again to reset');
+  await page.click('#reset');
+  await expect(page.locator('#reset')).toHaveText('Reset settings');
 
   await page.setInputFiles('#file', file);
   await expect(page.locator('#weaker li')).toHaveText(['Alibi is off on: off.example', 'Fewer shields on: maps.example']); // your own file, but it does lower them

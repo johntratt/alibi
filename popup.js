@@ -220,7 +220,7 @@ function render() {
   else if (s.enabled && mode === 'needsUserScripts') alertText = `Turn on ${userScriptsSwitch()}. Without it Alibi can’t start before a page does, so it does nothing.`;
   else if (s.enabled && mode === 'userScripts' && uncovered()) alertText = emptyWindow() ? 'A site opened this window, and Alibi isn’t running in it. Close it if you don’t need it.' : 'Alibi isn’t running in this tab. Reload it.';
   else if (s.enabled && mode === 'userScripts' && gaps()) alertText = `${gaps()} on this page can see your real device.`;
-  else if (s.enabled && mode === 'userScripts' && covered && covered.dead) alertText = `Part of this page may not work: the browser refused to start ${covered.dead} background worker${covered.dead === 1 ? '' : 's'} with Alibi in ${covered.dead === 1 ? 'it' : 'them'}. Reload it, or turn off Workers under “Site broken?”.`;
+  else if (s.enabled && mode === 'userScripts' && covered && covered.dead) alertText = `Part of this page may not work: ${covered.dead} background worker${covered.dead === 1 ? '' : 's'} didn’t start. If something is missing here, turn off Workers under “Site broken?”.`;
   else if (s.enabled && braveConflict()) alertText = 'Brave’s fingerprint blocking is on for this site.';
   else if (s.enabled && mode === 'userScripts' && ['stale', 'unknown'].includes(conn.state)) alertText = 'You’re disguised, but Alibi can’t check your VPN.';
   else if (s.enabled && mode === 'userScripts' && ['unguarded', 'unproven'].includes(conn.state)) alertText = 'You’re disguised, but Alibi doesn’t see your VPN.';
@@ -289,7 +289,8 @@ function render() {
   if (running && persona && persona.timezone) { tzVal.textContent = persona.timezone; setTone(tzVal, good); }
   else if (running && !atHome && vpnOn && conn.state !== 'novpn' && geo && real && sameTz(geo.timezone, real.timezone)) { tzVal.textContent = good === 'ok' ? 'Matches VPN' : 'Matches last VPN'; setTone(tzVal, good); }
   else { tzVal.textContent = real && real.timezone ? real.timezone + ' (real)' : 'Real'; setTone(tzVal, null); }
-  const langs = running && persona && persona.nav && persona.nav.languages;
+  const here = (s.siteRules && s.siteRules[siteOf(tabHost())]) || {};
+  const langs = running && s.modules.navigator && here.navigator !== false && persona && persona.nav && persona.nav.languages;
   $('fact-lang').textContent = langs && langs.length ? langs[0] : (real && real.languages && real.languages[0]) || 'Real';
   const w = status && status.webrtc;
   const rtc = $('fact-rtc');

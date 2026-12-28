@@ -1990,8 +1990,10 @@ function fixFor(row, ctx = {}) {
     case 'accept-language':
       return 'Reload the tab. If it stays, another extension changes the language headers: turn that one off.';
     case 'intl-locale':
+      if (m.intl === false) return 'Turn on the Date format shield (under Preferences → Protection, or under Broken? if it’s only off here).';
       return 'Turn on Language under Preferences → Connection, or set Languages under Identity.';
     case 'lang-country':
+      if (m.navigator === false) return 'Optional: with Processor, RAM off, sites see your browser’s own language.';
       return row.status === 'bad' ? 'Reload the tab so the new language applies everywhere.'
         : 'Optional: turn on Language under Preferences → Connection.';
     case 'webrtc':
@@ -2041,7 +2043,8 @@ async function effectiveAcceptLanguage(host) {
         (r.action.requestHeaders || []).find((x) => x.header.toLowerCase() === 'accept-language' && x.operation === 'set');
       if (!hdr) continue;
       const c = r.condition || {};
-      if (matches(c.excludedRequestDomains, host)) continue;
+      if (c.resourceTypes && !c.resourceTypes.includes('main_frame')) continue; // a rule for what pages load, not for the page
+      if (matches(c.excludedRequestDomains, host) || matches(c.excludedTopDomains, host)) continue;
       if (c.requestDomains && !matches(c.requestDomains, host)) continue;
       if (!best || (r.priority || 1) > best.p) best = { p: r.priority || 1, v: hdr.value };
     }
@@ -2554,7 +2557,7 @@ async function askPage(tabId, question) {
 /**
  * Is Alibi really running in every frame of this tab? Counted there, not assumed. `plain` is the
  * number of workers that had to start without it, `deaf` those that have it but can't be told anything,
- * `dead` those the browser refused to start because of it.
+ * `dead` those that didn't start, as far as Alibi can tell because of it.
  */
 async function tabProtection(tabId) {
   try {
@@ -2667,6 +2670,7 @@ function siteConfig(K, CODE, A, S, V, site, isPrivate, load) {
   const who = isPrivate && V !== null ? V : A;
   const modules = { __proto__: null, ...A.modules };
   if (own) for (let i = 0; i < own.off.length; i++) modules[own.off[i]] = false;
+  if (modules.navigator === false) modules.intl = false; // navigator says the real language there: dates and numbers too
   const h = sha256(K, CODE, 'seed|' + (isPrivate && V !== null ? V.seed : S) + '|' + site + '|' + salt + '|' + load);
   return {
     __proto__: null,
@@ -3816,7 +3820,7 @@ function makeInjectConfig(settings, persona, geo, real, added = []) {
     siteSalts: settings.siteSalts || {},
     siteRules: settings.siteRules || {},
     excludedSites: settings.excludedSites,
-    modules: { ...m, timezone: m.timezone && !!persona.timezone, intl: m.intl && !!persona.locale },
+    modules: { ...m, timezone: m.timezone && !!persona.timezone, intl: m.intl && m.navigator !== false && !!persona.locale },
     blank,
     nav: persona.nav,
     gpu: cardOf(persona),
@@ -4406,7 +4410,7 @@ async function moveTab(t, settings, cfg, real) {
   const off = (settings.siteRules || {})[siteOf(hostOf(t.url))] || {}; // shields off here: the real values
   const to = {
     timezone: (off.timezone !== false && cfg.modules.timezone && cfg.timezone) || (real && real.timezone),
-    locale: off.intl !== false && cfg.modules.intl ? cfg.locale : null,
+    locale: off.intl !== false && off.navigator !== false && cfg.modules.intl ? cfg.locale : null,
     languages: off.navigator !== false && cfg.modules.navigator !== false ? cfg.nav.languages : null,
     exitIp: cfg.webrtc.exitIp,
     geo: cfg.geo,
@@ -4569,6 +4573,8 @@ async function refreshGeo({ force = false } = {}) {
       !prev || prev.ip !== geo.ip || prev.timezone !== geo.timezone || prev.countryCode !== geo.countryCode || prev.stale;
     const moved = !!prev && (prev.ip !== geo.ip || prev.timezone !== geo.timezone);
     await saveExit(geo, moved ? { tabsToMove: true } : {}); // right after the check for a newer answer
+    // *Allow* was for being without the VPN. It is back: the next drop is blocked like any other.
+    if (connectionState(settings, geo).state === 'vpn') await chrome.storage.session.remove('dropOverride');
     // From the first VPN Alibi recognised on, it expects one. Nobody has to set that up.
     if (!settings.vpn.seen && connectionState(settings, geo).state === 'vpn') {
       await updateSettings((s) => ({ ...s, vpn: { ...s.vpn, seen: true } }));
@@ -5294,11 +5300,23 @@ async function handle(msg) {
       return answer;
     }
     case 'resetSettings': {
-      await updateSettings((prev) => ({ ...structuredClone(DEFAULT_SETTINGS), masterSeed: prev.masterSeed,
-        persona: { ...DEFAULT_SETTINGS.persona, salt: prev.persona.salt }, siteSalts: prev.siteSalts, home: prev.home, settingsVersion: DEFAULT_SETTINGS.settingsVersion }));
+      const { block } = await currentConnection(await getSettings(), await getLocal('geo'));
+      let answer;
+      await updateSettings((prev) => {
+        const next = { ...structuredClone(DEFAULT_SETTINGS), masterSeed: prev.masterSeed,
+          persona: { ...DEFAULT_SETTINGS.persona, salt: prev.persona.salt }, siteSalts: prev.siteSalts, home: prev.home, settingsVersion: DEFAULT_SETTINGS.settingsVersion };
+        const opens = block && !isGuarded(next) ? ['Sites are blocked right now. They open at once, and see the address you have without the VPN'] : [];
+        const weaker = [...opens, ...weakerThan(prev, next)];
+        // Like an import: only what the user was shown, an empty list too.
+        const ask = JSON.stringify(weaker) !== JSON.stringify(msg.accept);
+        answer = { weaker, ask };
+        return ask ? prev : next;
+      });
+      if (answer.ask) return answer;
       await scheduleAlarm().catch(() => {});
       await scheduleRotation().catch(() => {});
-      return rebuild('settings reset');
+      await rebuild('settings reset');
+      return answer;
     }
     case 'clearSiteRules': {
       await updateSettings((s) => {
@@ -5331,7 +5349,8 @@ async function handle(msg) {
     case 'allowWithoutVpn': {
       const [s, geo] = [await getSettings(), await getLocal('geo')];
       if (geo && !geo.stale && geo.ip && !proxyProof(await proxyNow())) await rememberBare(geo, s); // they say this isn't the VPN
-      await chrome.storage.session.set({ dropOverride: true });
+      // confirmed while the popup was open: nothing to allow, and it would lift the block of the next drop
+      if ((await currentConnection(s, geo)).state !== 'vpn') await chrome.storage.session.set({ dropOverride: true });
       return rebuild('continue without VPN');
     }
     case 'confirmVpn': {

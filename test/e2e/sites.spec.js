@@ -211,6 +211,68 @@ test('a page of a site Alibi is turned off for looks like one in a browser where
   expect(turnedOff).toEqual(without);
 });
 
+test('one language everywhere, also where the browser says its own: Bank, and Processor, RAM turned off', async ({ alibi, context, extensionId }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: ZONE, languages: 'ja-JP, ja' }, modules: { intl: true, navigator: true } });
+  const s = await site();
+  const look = () => {
+    const say = '[navigator.language, Intl.DateTimeFormat().resolvedOptions().locale, new Intl.NumberFormat().resolvedOptions().locale, new Date(0).toLocaleDateString() === new Date(0).toLocaleDateString(navigator.language)].join()';
+    const frame = document.body.appendChild(document.createElement('iframe')).contentWindow;
+    return new Promise((r) => { new Worker(URL.createObjectURL(new Blob([`postMessage(${say})`]))).onmessage = (e) => r([eval(say), frame.eval(say), e.data]); });
+  };
+  const all = async (lang) => {
+    const page = await context.newPage();
+    await page.goto(s.at('localhost'));
+    const want = [lang, lang, lang, true].join();
+    expect(await page.evaluate(look)).toEqual([want, want, want]);
+    expect(s.asked['localhost/'].split(',')[0]).toBe(lang);
+    await page.close();
+    // what the popup's site check compares with
+    const own = await context.newPage();
+    await own.goto(`chrome-extension://${extensionId}/backup.html`);
+    expect((await own.evaluate(async () => (await import('/lib/audit.js')).effectiveAcceptLanguage('localhost'))).split(',')[0]).toBe(lang);
+    await own.close();
+  };
+  try {
+    const plain = await context.newPage();
+    await plain.goto(`chrome-extension://${extensionId}/backup.html`);
+    const real = await plain.evaluate(() => navigator.language);
+    await all('ja-JP');
+    await alibi.call({ type: 'setSiteRules', site: 'localhost', rule: presetRule('bank') });
+    await all(real);
+    await alibi.call({ type: 'clearSiteRules', site: 'localhost' });
+    await alibi.set({ modules: { navigator: false } });
+    await all(real);
+  } finally { s.close(); }
+});
+
+test('many frames of other sites don\'t slow the page down, and one that comes back to the site is covered', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: ZONE } });
+  const s = await site();
+  try {
+    const page = await context.newPage();
+    await page.goto(s.at('localhost'));
+    const { share, zones } = await page.evaluate(async (other) => {
+      const frames = await Promise.all(Array.from({ length: 20 }, () => new Promise((r) => { const f = document.createElement('iframe'); f.onload = () => r(f); f.src = other; document.body.append(f); })));
+      const time = (fn) => { const t = performance.now(); fn(); return performance.now() - t; };
+      const box = document.body.appendChild(document.createElement('div'));
+      // measured against looking into each of them, on this computer right now
+      const looking = time(() => { for (let i = 0; i < 1000; i++) for (let k = 0; k < 20; k++) try { window[k].Function; } catch { /* another site's */ } });
+      const adding = time(() => { for (let i = 0; i < 1000; i++) box.appendChild(document.createElement('i')); });
+      const zone = (w) => w.Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const out = [];
+      await new Promise((r) => { frames[3].onload = r; frames[3].src = 'about:blank'; });
+      box.append('x');
+      out.push(zone(window[3]));
+      frames[5].remove();
+      document.body.append(document.createElement('iframe')); // the last one now
+      out.push(zone(window[19]));
+      return { share: adding / looking, zones: out };
+    }, s.at('127.0.0.1'));
+    expect(zones).toEqual([ZONE, ZONE]);
+    expect(share).toBeLessThan(0.4);
+  } finally { s.close(); }
+});
+
 test('a shared worker\'s requests name the language its scripts do', async ({ alibi, context }) => {
   await alibi.set({ deferToBrave: false, persona: { timezone: ZONE, languages: 'ja-JP, ja' }, modules: { intl: true, navigator: true } });
   const asked = {};
