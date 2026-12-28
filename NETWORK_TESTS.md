@@ -141,9 +141,9 @@ Eight at a time, so the computer is busy.
 |  | Chromium | Edge | Brave |
 | --- | --- | --- | --- |
 | Cold starts with a clicked link, VPN not confirmed | 1000 | 1000 | 1000 |
-| The link was requested before Alibi could block | 1000 | 1000 | 0 |
-| Of these: found by Alibi and taken away | 1000 | 1000 | 0 |
-| Time until then, middle / longest | 85 / 405 ms | 106 / 2980 ms | – |
+| The link was requested before Alibi could block | 998 | 1000 | 0 |
+| Of these: found by Alibi and taken away | 998 | 1000 | 0 |
+| Time until then, middle / longest | 123 / 2267 ms | 464 / 3035 ms | – |
 | Second page, opened 1.3 s after the start: connections / lookups | 0 / 0 | 0 / 1000 | 0 / 0 |
 | Starts that went another way | 0 | 0 | 0 |
 <!-- /cold -->
@@ -157,9 +157,9 @@ A page asks for something every 15 ms while the extension is reloaded, as in an 
 <!-- restart -->
 | Phase | Chromium: tried / reached the server | Edge: tried / reached the server | Brave: tried / reached the server |
 | --- | --- | --- | --- |
-| VPN up (control) | 132 / 140 | 132 / 141 | 133 / 141 |
+| VPN up (control) | 133 / 141 | 132 / 141 | 133 / 141 |
 | VPN down | 133 / 0 | 133 / 0 | 133 / 0 |
-| VPN down, Alibi reloaded | 28 / 4, then Alibi took the page away | 34 / 4, then Alibi took the page away | 35 / 4, then Alibi took the page away |
+| VPN down, Alibi reloaded | 28 / 4, then Alibi took the page away | 32 / 3, then Alibi took the page away | 36 / 5, then Alibi took the page away |
 | afterwards | page is gone | page is gone | page is gone |
 <!-- /restart -->
 

@@ -23,10 +23,10 @@
   {
    "browser": "Edge",
    "phase": "VPN down, Alibi reloaded",
-   "tried": 34,
-   "answered": 4,
-   "refused": 30,
-   "server saw": 4,
+   "tried": 32,
+   "answered": 3,
+   "refused": 29,
+   "server saw": 3,
    "page": "taken away"
   },
   {

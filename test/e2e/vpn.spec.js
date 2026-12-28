@@ -1872,6 +1872,33 @@ test('Allow ends when the VPN is confirmed again, also on the same server: the n
   await drops();
 });
 
+test('a check that began before the home connection was saved doesn\'t take back what saving it allowed', async ({ alibi, context }) => {
+  // at home on an address in a server network, like at GitHub: until it's saved as home, that passes for a VPN
+  await exit(alibi.worker, VPN);
+  await alibi.worker.evaluate(() => {
+    const answer = globalThis.fetch;
+    let first = true;
+    const open = new Promise((r) => { globalThis.letGo = r; });
+    globalThis.fetch = async (url, o) => {
+      if (first && /cdn-cgi\/trace/.test(url) && !String(url).includes('[')) { first = false; globalThis.held = true; await open; globalThis.held = false; }
+      return answer(url, o);
+    };
+  });
+  await alibi.set({ vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } });
+  await expect.poll(() => alibi.worker.evaluate(() => globalThis.held)).toBe(true);
+  await alibi.call({ type: 'saveHome' });
+  const now = async () => [await alibi.session('dropOverride'), (await alibi.state()).status.connection];
+  expect(await now()).toMatchObject([true, { state: 'home', block: false }]);
+  await alibi.worker.evaluate(() => globalThis.letGo());
+  await expect.poll(() => alibi.worker.evaluate(() => globalThis.held)).toBe(false);
+  await new Promise((r) => { setTimeout(r, 2500); });
+  expect(await now()).toMatchObject([true, { state: 'home', block: false }]);
+  expect((await load(context)).error).toBe(null);
+  // the block itself is untouched: without Allow it's there
+  await alibi.worker.evaluate(async () => { await chrome.storage.session.remove('dropOverride'); await globalThis.alibi.rebuild('drop'); });
+  expect((await load(context)).error).toMatch(/ERR_BLOCKED_BY_CLIENT/);
+});
+
 test('resetting while sites are blocked: says that they open, and does nothing until that is wanted', async ({ alibi, context, extensionId }) => {
   await onVpn(alibi);
   await exit(alibi.worker, HOME);

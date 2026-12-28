@@ -396,7 +396,7 @@ Alibi 2.3.2 on Windows:
 | Test | Result |
 |---|---|
 | Unit tests (`npm test`) | 184/184 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 263/263 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 264/264 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |

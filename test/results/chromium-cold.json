@@ -4,10 +4,10 @@
  "result": {
   "browser": "Chromium",
   "starts": 1000,
-  "clicked link left": 1000,
-  "of these, found and held back": 1000,
-  "ms until then, middle": 85,
-  "ms until then, longest": 405,
+  "clicked link left": 998,
+  "of these, found and held back": 998,
+  "ms until then, middle": 123,
+  "ms until then, longest": 2267,
   "second page: connections": 0,
   "second page: lookups": 0,
   "odd": []

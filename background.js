@@ -1146,9 +1146,10 @@ async function refreshGeo({ force = false } = {}) {
     const changed =
       !prev || prev.ip !== geo.ip || prev.timezone !== geo.timezone || prev.countryCode !== geo.countryCode || prev.stale;
     const moved = !!prev && (prev.ip !== geo.ip || prev.timezone !== geo.timezone);
-    await saveExit(geo, moved ? { tabsToMove: true } : {}); // right after the check for a newer answer
-    // *Allow* was for being without the VPN. It is back: the next drop is blocked like any other.
-    if (connectionState(settings, geo).state === 'vpn') await chrome.storage.session.remove('dropOverride');
+    // *Allow* was for being without the VPN, on that connection. The VPN is back, or it's another exit: the next
+    // drop is blocked like any other. In the same write: whatever is allowed after this answer stays allowed.
+    const over = connectionState(settings, geo).state === 'vpn' || (prev && prev.ip !== geo.ip);
+    await saveExit(geo, { ...(moved && { tabsToMove: true }), ...(over && { dropOverride: false }) }); // right after the check for a newer answer
     // From the first VPN Alibi recognised on, it expects one. Nobody has to set that up.
     if (!settings.vpn.seen && connectionState(settings, geo).state === 'vpn') {
       await updateSettings((s) => ({ ...s, vpn: { ...s.vpn, seen: true } }));
@@ -1157,7 +1158,6 @@ async function refreshGeo({ force = false } = {}) {
     }
     await chrome.alarms.clear(RETRY_ALARM);
     if (changed) {
-      if (prev && prev.ip !== geo.ip) await chrome.storage.session.remove('dropOverride'); // new exit: ask again
       await rebuild(`exit changed: ${prev ? prev.ip : 'none'} -> ${geo.ip}`);
     } else await settle(geo, 'connection checked');
     return !!changed;
@@ -1916,6 +1916,7 @@ async function handle(msg) {
       const other = await echoOtherFamily(echo.ip);
       const home = { ip: echo.ip, ip2: other ? other.ip : '', countryCode: (place && place.countryCode) || echo.loc || '', savedAt: Date.now() };
       await updateSettings((s) => ({ ...s, home }));
+      newestAnswered = ++lookups; // a check from before doesn't know that this is home, and could take it for the VPN
       await saveExit({ ...(place || {}), ip: echo.ip, checkedAt: Date.now(), stale: false }, { dropOverride: true, tabsToMove: true }); // VPN is off on purpose right now
       await rebuild('home saved');
       return home;
