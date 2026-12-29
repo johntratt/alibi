@@ -15,7 +15,7 @@ import { lookupExit } from './lib/geo.js';
 import { locateCountry } from './lib/geoip.js';
 import { auditProbe, scoreAudit, auditContext, effectiveAcceptLanguage, summarizeAudit } from './lib/audit.js';
 import { siteOf, hostOf } from './lib/site.js';
-import { askFrames, pageStart, showsError, tabProtection } from './lib/ask.js';
+import { askFrames, askPage, holdsText, pageStart, showsError, tabProtection } from './lib/ask.js';
 import { configFor, pageScript } from './lib/sitecfg.js';
 import { connectionState, isGuarded, browsesFreely, expectsVpn, isVpn, isHome, networkOf, proxyProof, fallsBack, proofOf, DOUBT_ERRORS, ROUTE_ERRORS, exitCheckDue, proxyKey, PROXY_RECHECK_DELAYS_MS, WATCH_EXIT_MS, NO_VPN_LOOK_MS } from './lib/connection.js';
 import { mergeCounters, classifyTracking } from './lib/tracking.js';
@@ -965,15 +965,11 @@ async function isStale(tabId) {
   const t = await chrome.tabs.get(tabId);
   return !!hostOf(t.url) && (tabGen[tabId] || 0) < gen;
 }
-async function reloadIfStale(tabId) {
-  if (!await isStale(tabId) || (await chrome.tabs.get(tabId)).audible) return;
-  // never throw away something the user is typing
-  const frames = await chrome.scripting.executeScript({
-    target: { tabId, allFrames: true },
-    func: () => [...document.querySelectorAll('input, textarea')].some((e) => !['hidden', 'checkbox', 'radio', 'submit', 'button'].includes(e.type) && e.value !== e.defaultValue) ||
-      !!(document.activeElement && document.activeElement.isContentEditable && document.activeElement.textContent.trim()),
-  }).catch(() => []);
-  if (!frames.some((f) => f.result)) await reloadTab(tabId);
+/** Load an old tab again, unless that would cost somebody something: what they typed, or the sound. `inUse`: also the tab in front. */
+async function reloadIfStale(tabId, inUse) {
+  if (!await isStale(tabId) || await holdsText(tabId)) return;
+  const t = await chrome.tabs.get(tabId); // after the question: it takes a moment
+  if (!t.audible && (inUse || !t.active)) await reloadTab(tabId);
 }
 
 /**
@@ -1011,14 +1007,12 @@ async function resyncTabs(settings) {
       continue;
     }
     const mode = settings.connection.onExitChange;
-    if (mode !== 'mark' && !t.active && !t.audible) {
-      reloadTab(t.id).catch(() => {});
-    } else {
-      if (mode === 'all' && !t.audible) setTimeout(() => reloadIfStale(t.id).catch(() => {}), RELOAD_GRACE_MS);
-      chrome.action.setBadgeText({ tabId: t.id, text: 'OLD' }).catch(() => {});
-      chrome.action.setBadgeBackgroundColor({ tabId: t.id, color: '#f59e0b' }).catch(() => {});
-      chrome.action.setTitle({ tabId: t.id, title: 'Alibi: this tab is from before a change. Reload it to match.' }).catch(() => {});
-    }
+    // Marked in any case: a tab that is loaded again loses the mark, one that is left alone keeps it.
+    chrome.action.setBadgeText({ tabId: t.id, text: 'OLD' }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ tabId: t.id, color: '#f59e0b' }).catch(() => {});
+    chrome.action.setTitle({ tabId: t.id, title: 'Alibi: this tab is from before a change. Reload it to match.' }).catch(() => {});
+    if (mode !== 'mark' && !t.active) reloadIfStale(t.id, false).catch(() => {});
+    else if (mode === 'all') setTimeout(() => reloadIfStale(t.id, true).catch(() => {}), RELOAD_GRACE_MS);
   }
 }
 
@@ -1653,6 +1647,9 @@ async function autoCheck(tabId, url) {
   const host = hostOf(url);
   const site = siteOf(host);
   if (!host || !settings.enabled || settings.autoCheck.mode === 'off' || settings.excludedSites.includes(site)) return;
+  // Without Alibi in it the page shows the real device, which agrees with itself: no tick for that.
+  const running = await askPage(tabId, 'state').catch(() => null);
+  if (!running || !running.ok) return;
   let probe;
   try {
     const [res] = await chrome.scripting.executeScript({
@@ -1869,7 +1866,7 @@ async function handle(msg) {
       if (answer.ask) return answer;
       await scheduleAlarm().catch(() => {});
       await scheduleRotation().catch(() => {});
-      refreshGeo({ force: s.enabled }).catch(() => {});
+      refreshGeo({ force: s.enabled && s.vpn.type !== 'none' }).catch(() => {}); // *No VPN*: no lookups by themselves
       await rebuild('settings imported');
       return answer;
     }
@@ -1967,14 +1964,20 @@ handle({ type: 'sync' }).catch((e) => console.warn('sync on wake', e));
 // Some pages forbid workers from blob: URLs, which is how Alibi starts them. Remember each frame's
 // policy while it loads; bridge.js in that frame asks for it right away.
 const policies = new Map(); // "tab/frame" -> policy strings
+const MAX_POLICIES = 200;
 chrome.webRequest.onHeadersReceived.addListener((d) => {
   const list = (d.responseHeaders || []).filter((h) => h.name.toLowerCase() === 'content-security-policy' && h.value).map((h) => h.value);
-  if (list.length) policies.set(`${d.tabId}/${d.frameId}`, list);
-  else policies.delete(`${d.tabId}/${d.frameId}`);
+  const key = `${d.tabId}/${d.frameId}`;
+  if (d.type === 'main_frame') forgetPolicies(d.tabId); // the frames of the page before
+  policies.delete(key); // set again below, as the newest
+  if (list.length) policies.set(key, list);
+  // Nothing says that a frame is gone. Each asks once, right away, so the oldest aren't needed any more.
+  if (policies.size > MAX_POLICIES) policies.delete(policies.keys().next().value);
 }, { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame'] }, ['responseHeaders']);
-chrome.tabs.onRemoved.addListener((tabId) => {
+function forgetPolicies(tabId) {
   for (const k of policies.keys()) if (k.startsWith(`${tabId}/`)) policies.delete(k);
-});
+}
+chrome.tabs.onRemoved.addListener(forgetPolicies);
 
 // For the service-worker console and the end-to-end tests (test/e2e). Pages can't reach it.
 globalThis.alibi = { startOver: () => { settingsReady = null; return getSettings(); }, handle, rebuild, refreshGeo, getSettings, resyncTabs, askFrames, tabProtection, catchEarlyPages, onUpdateAvailable, doubtNow };

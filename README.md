@@ -124,12 +124,12 @@ contradict each other.
 useful help right now. Please leave out your real IP address.
 
 <!-- results -->
-Alibi 2.3.3 on Windows:
+Alibi 2.3.4 on Windows:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 184/184 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 278/278 pass |
+| Unit tests (`npm test`) | 186/186 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 301/301 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |

@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.3.4
+
+Fixes from two more reviews, one of the disguise and one of everyday use. Each has a test.
+
+- **The check said "It works" on pages where Alibi wasn't running**, and *Check every site* could show a green tick there: a real device agrees with itself. Now there is no score, only the reason Alibi isn't running.
+- **Typed text could be lost.** *Reload in background* reloaded tabs without looking for typed text, and *Reload all* missed some editors. Such tabs are now left alone and marked **OLD**.
+- **With the keyboard you could reach hidden buttons in the popup**, and one of them turned VPN blocking off.
+- **While sites are blocked, the popup no longer offers to reload** an open page, which would have taken it away.
+- **A site could find out which of your installed fonts Alibi hides.** `document.fonts` now answers as if they weren't there.
+- Another system chosen: a microphone or camera in use has the made-up name too, not its real one.
+- Location set to *Hidden*: the permission says so as well. `Intl` names a language the same way everywhere, and a call's description stays the same object.
+- A worker whose file is missing no longer raises an error on the page.
+- *No VPN*: loading a settings file no longer asks for your address.
+- The popup says when a tab needs a reload after you turn Alibi or a shield off for a site. Switches can be seen in Windows contrast themes, controls have names for screen readers, and white text on blue is easier to read.
+- *Video calls* says "VPN address only" instead of "No leaks".
+- The setup page remembers *No VPN*, and says why a check can't run. Countries whose zones show the same time, like Germany, no longer ask for your city.
+
 ## 2.3.3
 
 - **While sites are blocked, shared workers could still open a WebSocket**, past the VPN. The browser shows extensions no such connections, so Alibi now refuses them inside the worker. Service workers, on sites where you allow them, still can: see the [threat model](THREAT_MODEL.md).

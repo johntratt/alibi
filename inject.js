@@ -1529,10 +1529,29 @@ function coverClock(K) {
         if (useTz) a[1] = withTz(a[1]);
         return a;
       };
+      const own = L && (name === 'Collator' || name === 'PluralRules') ? new WeakMap() : null;
+      const noted = (f, a, given) => {
+        if (own && a !== given) wmSet(own, f, a);
+        return f;
+      };
       hookCtor(I, name, {
-        construct: (t, args, nt) => rConstruct(t, mapArgs(args), nt),
-        apply: (t, self, args) => rApply(t, self, mapArgs(args)),
+        construct: (t, args, nt) => {
+          const a = mapArgs(args);
+          return noted(rConstruct(t, a, nt), a[0], args[0]);
+        },
+        apply: (t, self, args) => {
+          const a = mapArgs(args);
+          return noted(rApply(t, self, a), a[0], args[0]);
+        },
       });
+      if (own) {
+        hookMethod(I[name].prototype, 'resolvedOptions', (self, args, orig) => {
+          const r = rApply(orig, self, args);
+          const from = wmGet(own, self);
+          if (typeof from === 'string') r.locale = from;
+          return r;
+        });
+      }
     }
     const TP = G.Temporal;
     if (TP) {
@@ -1567,6 +1586,14 @@ function coverClock(K) {
 function coverGeolocation(K) {
   const { cfg, G, onMove, api, M, reader, keyed, toRealm, hookMethod, hookAccessor, spoofGetter } = K;
   const geo = cfg.geo || ObjCreate(null);
+  const PS = G.PermissionStatus && G.PermissionStatus.prototype;
+  const permissionFor = reader('PermissionStatus', 'name');
+  if (M.geolocation && geo.mode === 'block' && PS && permissionFor) {
+    hookAccessor(PS, 'state', (self, og) => {
+      const real = rApply(og, self, []);
+      return permissionFor(self) === 'geolocation' ? 'denied' : real;
+    });
+  }
   if (M.geolocation && G.Geolocation && geo.mode && geo.mode !== 'real') {
     if (geo.mode === 'vpn' && typeof geo.lat === 'number' && typeof geo.lon === 'number') {
       const GC = G.GeolocationCoordinates && G.GeolocationCoordinates.prototype;
@@ -1752,6 +1779,7 @@ function coverWebrtc(K) {
     }
     const descType = reader('RTCSessionDescription', 'type');
     const descSdp = reader('RTCSessionDescription', 'sdp');
+    const cleaned = new WeakMap();
     function cleanDesc(d) {
       if (!d) return d;
       let type;
@@ -1763,8 +1791,12 @@ function coverWebrtc(K) {
         type = d.type;
         sdp = d.sdp;
       }
+      const known = wmGet(cleaned, d);
+      if (known && known.sdp === sdp) return known.ours;
       const f = filterSdp(sdp);
-      return f === sdp ? d : new RSD({ __proto__: null, type, sdp: f });
+      const ours = f === sdp ? d : new RSD({ __proto__: null, type, sdp: f });
+      wmSet(cleaned, d, { __proto__: null, sdp, ours });
+      return ours;
     }
     const viaRelay = (conf) => ObjCreate(conf, { iceTransportPolicy: { __proto__: null, value: 'relay', enumerable: true } });
     if (relayOnly) {
@@ -1907,11 +1939,11 @@ function coverMedia(K) {
       macos: { audioinput: 'MacBook Pro Microphone', audiooutput: 'MacBook Pro Speakers', videoinput: 'FaceTime HD Camera' },
       linux: { audioinput: 'Built-in Audio Analog Stereo', audiooutput: 'Built-in Audio Analog Stereo', videoinput: 'Integrated Camera: Integrated C' },
     };
+    const labelOf = (kind, real) => (LABELS[MD.os] || LABELS.windows)[kind] || real;
     function fakeLabel(self) {
       const real = rApply(mGetLabel, self, []);
       if (!real || MD.labels !== 'generic') return real;
-      const kind = rApply(mGetKind, self, []);
-      const base = (LABELS[MD.os] || LABELS.windows)[kind] || real;
+      const base = labelOf(rApply(mGetKind, self, []), real);
       const id = rApply(mGetId, self, []);
       return id === 'default' ? 'Default - ' + base : id === 'communications' ? 'Communications - ' + base : base;
     }
@@ -2025,6 +2057,16 @@ function coverMedia(K) {
     if (MST) {
       hookMethod(MST, 'applyConstraints', (self, args, orig) => withRealIds(self, args, orig, unmapTop, deviceIds));
       const mstKind = rGOPD(MST, 'kind').get;
+      const mstSettings = MST.getSettings;
+      if (MD.labels === 'generic') {
+        hookAccessor(MST, 'label', (self, og) => {
+          const real = rApply(og, self, []);
+          const id = real && rApply(mstSettings, self, []).deviceId;
+          if (typeof id !== 'string' || !reExec(/^(?:default|communications|[0-9a-f]{64})$/, id)) return real;
+          const base = labelOf(rApply(mstKind, self, []) + 'input', real);
+          return id === 'default' ? 'Default - ' + base : id === 'communications' ? 'Communications - ' + base : base;
+        });
+      }
       const fix = (self, r, kind) => {
         if (r && typeof r.deviceId === 'string') r.deviceId = fakeId(r.deviceId, kind ? rApply(kind, self, []) : rApply(mstKind, self, []) + 'input');
         if (r && typeof r.groupId === 'string') r.groupId = hex64(keyed, FOR_GROUP, origin + '|' + r.groupId);
@@ -2160,10 +2202,14 @@ function coverFonts(K) {
     if (!isWorker && hide.length && fontSet && FFS && G.FontFace) {
       const FF = G.FontFace;
       const ffsAdd = FFS.add;
+      const BLANK = 'AAEAAAAKAIAAAwAgT1MvMiW9JqQAAACsAAAAYGNtYXAADAAmAAABDAAAACRnbHlmAAAAAAAAATAAAAAEaGVhZF8TQOUAAAE0AAAANmhoZWEDIgMiAAABbAAAACRobXR4A+gAAAAAAZAAAAAEbG9jYQAAAAAAAAGUAAAABG1heHAAAgABAAABmAAAACBuYW1lAAYAAAAAAbgAAAAGcG9zdAADAAAAAAHAAAAAIAAEA+gBkAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgICAgAED/////AyD/OAAAAyAAyAAAAAAAAAAAAAAAAAAAACAAAAAAAAEAAwABAAAADAAEABgAAAACAAIAAAAA//8AAP//AAEAAAAAAAAAAQAAAAEAAI21yJtfDzz1AAAD6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAgAAAAAAAAABAAADIP84AAAD6AAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQPoAAAAAAAAAAEAAAABAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAYAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+      const bin = atob_(BLANK);
+      const bytes = new U8(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = strCharCodeAt(bin, i);
       const mine = [];
       for (let i = 0; i < hide.length; i++) {
         try {
-          const ff = new FF(hide[i], 'url(data:font/woff2,x)', { __proto__: null, unicodeRange: 'U+10FFFD' });
+          const ff = new FF(hide[i], bytes, { __proto__: null, unicodeRange: 'U+10FFFD' });
           rApply(ffsAdd, fontSet, [ff]);
           wsAdd(blanks, ff);
           arrPush(mine, ff);
@@ -2173,6 +2219,7 @@ function coverFonts(K) {
         const n = rApply(og, self, []);
         return self === fontSet ? n - mine.length : n;
       });
+      hookMethod(FFS, 'load', (self, args, orig) => then(rApply(orig, self, args), (list) => arrFilter(list, (ff) => !wsHas(blanks, ff))));
       hookMethod(FFS, 'forEach', (self, args, orig) => {
         const cb = args[0];
         if (typeof cb !== 'function') return rApply(orig, self, args);
@@ -2579,11 +2626,22 @@ function coverWorkers(K) {
     if (!limits.load) return false;
     return limits.self || moduleType(opts);
   }
-  function watchStart(w, isModule) {
+  function fileMissing(e, given) {
+    return !!evFile && e instanceof G.ErrorEvent && strSlice(rApply(evFile, e, []), 0, 5) === 'blob:' && rApply(evLine, e, []) === 2 &&
+      strIndexOf(rApply(evMessage, e, []), "The script at '" + urlPart('href', given, workerBase()) + "' failed to load.") !== -1;
+  }
+  const plainError = () => new EventC('error', { __proto__: null, cancelable: true });
+  function watchStart(w, isModule, given) {
     let alive = false;
     const on = (e) => {
       if (alive) return;
       alive = true;
+      if (!isModule && fileMissing(e, given)) {
+        evStopNow(e);
+        rApply(cancel, e, []);
+        docDispatch(w, plainError());
+        return;
+      }
       const ours = isModule ? !evFile || !(e instanceof G.ErrorEvent) : evFile && e instanceof G.ErrorEvent &&
         strSlice(rApply(evFile, e, []), 0, 5) === 'blob:' && rApply(evLine, e, []) === 1 && reExec(/importScripts/, rApply(evMessage, e, []));
       if (ours) {
@@ -2591,7 +2649,7 @@ function coverWorkers(K) {
         api.diag.worker = 'the browser refused to load Alibi into it';
       }
     };
-    docAdd(w, 'error', on);
+    docAdd(w, 'error', on, true);
     docAdd(w, 'message', () => { alive = true; }, { __proto__: null, once: true });
   }
   if (isWorker && ctx.workerUrl && cfg.ownLines) wrapped.set(G.location.href, cfg.ownLines, ctx.workerUrl);
@@ -2730,13 +2788,14 @@ function coverWorkers(K) {
     return (limits.load && !assumed.load) || (limits.types && (!assumed.types || limits.names));
   }
   function waitForPolicy(w, url, opts, assumed, again, shared) {
-    const s = { __proto__: null, known: false, ended: false, to: null, passing: false, sent: [], errors: [] };
+    const s = { __proto__: null, known: false, dead: false, ended: false, to: null, passing: false, sent: [], errors: [] };
     wmSet(unsure, w, s);
+    const gone = (e) => !shared && !moduleType(opts) && fileMissing(e, url);
     const settled = (dead) => {
       if (s.known) return;
       s.known = true;
       docRemove(w, 'message', onMessage, true);
-      if (!dead) docRemove(w, 'error', onError, true);
+      s.dead = dead;
       const { sent, errors } = s;
       s.sent = s.errors = null;
       if (s.ended) return;
@@ -2745,16 +2804,20 @@ function coverWorkers(K) {
         s.to = again();
         passOn(s.to, w, s);
       } else {
-        if (!shared) watchStart(w, moduleType(opts));
-        for (let i = 0; i < errors.length; i++) docDispatch(w, copyError(errors[i]));
+        if (!shared) watchStart(w, moduleType(opts), url);
+        for (let i = 0; i < errors.length; i++) docDispatch(w, gone(errors[i]) ? plainError() : copyError(errors[i]));
       }
       if (shared) joinPorts(shared, rApply(portOf, s.to || w, []));
       for (let i = 0; i < sent.length; i++) rApply(postTo, s.to || w, [sent[i].data, each(sent[i].list)]);
     };
     const onError = (e) => {
       if (s.passing) return;
+      const missing = gone(e);
+      if (missing) rApply(cancel, e, []);
+      if (s.known && !s.dead && !missing) return;
       evStopNow(e);
       if (!s.known) arrPush(s.errors, e);
+      else if (!s.dead) docDispatch(w, plainError());
     };
     const onMessage = () => settled(false);
     docAdd(w, 'error', onError, true);
@@ -2884,7 +2947,7 @@ function coverWorkers(K) {
         }
         api.workers++;
         api.live(G);
-        if (api.told) watchStart(w, moduleType(args[1]));
+        if (api.told) watchStart(w, moduleType(args[1]), url.text);
         else waitForPolicy(w, url.text, args[1], limits, () => workerTrap(t, args, t));
         return w;
       } catch (e) {

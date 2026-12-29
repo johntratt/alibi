@@ -255,15 +255,28 @@ function coverWorkers(K) {
     if (!limits.load) return false;
     return limits.self || moduleType(opts);
   }
+  /** Thrown by loadBoth: from its second line, in the browser's words. The first line has the browser's own errors. */
+  function fileMissing(e, given) {
+    return !!evFile && e instanceof G.ErrorEvent && strSlice(rApply(evFile, e, []), 0, 5) === 'blob:' && rApply(evLine, e, []) === 2 &&
+      strIndexOf(rApply(evMessage, e, []), "The script at '" + urlPart('href', given, workerBase()) + "' failed to load.") !== -1;
+  }
+  const plainError = () => new EventC('error', { __proto__: null, cancelable: true });
   /**
    * A wrapper the browser refused after all leaves a dead worker. Say so instead of "protected". A module that
    * doesn't start says nothing about why: it may be its own file.
+   * A file that isn't there gives a page no details, only that something went wrong: see loadBoth.
    */
-  function watchStart(w, isModule) {
+  function watchStart(w, isModule, given) {
     let alive = false;
     const on = (e) => {
       if (alive) return;
       alive = true;
+      if (!isModule && fileMissing(e, given)) {
+        evStopNow(e);
+        rApply(cancel, e, []); // or the page's own error event would tell
+        docDispatch(w, plainError());
+        return;
+      }
       const ours = isModule ? !evFile || !(e instanceof G.ErrorEvent) : evFile && e instanceof G.ErrorEvent &&
         strSlice(rApply(evFile, e, []), 0, 5) === 'blob:' && rApply(evLine, e, []) === 1 && reExec(/importScripts/, rApply(evMessage, e, []));
       if (ours) {
@@ -271,7 +284,7 @@ function coverWorkers(K) {
         api.diag.worker = 'the browser refused to load Alibi into it';
       }
     };
-    docAdd(w, 'error', on);
+    docAdd(w, 'error', on, true); // before the page's own
     docAdd(w, 'message', () => { alive = true; }, { __proto__: null, once: true });
   }
   // An error in a worker from a blob: names our address, and its line counts ours in front.
@@ -429,13 +442,14 @@ function coverWorkers(K) {
    * policy is known. Then it goes to the worker, or to one started again in its place, whose answers come out of this one.
    */
   function waitForPolicy(w, url, opts, assumed, again, shared) {
-    const s = { __proto__: null, known: false, ended: false, to: null, passing: false, sent: [], errors: [] };
+    const s = { __proto__: null, known: false, dead: false, ended: false, to: null, passing: false, sent: [], errors: [] };
     wmSet(unsure, w, s);
+    const gone = (e) => !shared && !moduleType(opts) && fileMissing(e, url);
     const settled = (dead) => {
       if (s.known) return;
       s.known = true;
       docRemove(w, 'message', onMessage, true);
-      if (!dead) docRemove(w, 'error', onError, true); // a refused one can still say so after this
+      s.dead = dead;
       const { sent, errors } = s;
       s.sent = s.errors = null;
       if (s.ended) return;
@@ -444,16 +458,20 @@ function coverWorkers(K) {
         s.to = again();
         passOn(s.to, w, s);
       } else {
-        if (!shared) watchStart(w, moduleType(opts));
-        for (let i = 0; i < errors.length; i++) docDispatch(w, copyError(errors[i]));
+        if (!shared) watchStart(w, moduleType(opts), url);
+        for (let i = 0; i < errors.length; i++) docDispatch(w, gone(errors[i]) ? plainError() : copyError(errors[i]));
       }
       if (shared) joinPorts(shared, rApply(portOf, s.to || w, []));
       for (let i = 0; i < sent.length; i++) rApply(postTo, s.to || w, [sent[i].data, each(sent[i].list)]);
     };
     const onError = (e) => {
       if (s.passing) return; // from the one in its place
-      evStopNow(e);
+      const missing = gone(e);
+      if (missing) rApply(cancel, e, []); // or the page's own error event would tell
+      if (s.known && !s.dead && !missing) return; // its own
+      evStopNow(e); // a refused one can still say so after it's known
       if (!s.known) arrPush(s.errors, e);
+      else if (!s.dead) docDispatch(w, plainError());
     };
     const onMessage = () => settled(false); // it runs
     docAdd(w, 'error', onError, true);
@@ -590,7 +608,7 @@ function coverWorkers(K) {
         }
         api.workers++;
         api.live(G);
-        if (api.told) watchStart(w, moduleType(args[1]));
+        if (api.told) watchStart(w, moduleType(args[1]), url.text);
         else waitForPolicy(w, url.text, args[1], limits, () => workerTrap(t, args, t));
         return w;
       } catch (e) {

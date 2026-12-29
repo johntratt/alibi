@@ -11,16 +11,19 @@ function say(id, text, tone = '') {
   $(id).textContent = text;
   $(id).className = `status ${tone}`;
 }
+/** The answer picked: to see, and to hear. */
+const choose = (b, on) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); };
 const mark = (id, done) => { $(id).className = done ? 'done' : 'todo'; };
 
 let state = null;
-let picked = false; // the VPN question was answered (now, or at an earlier visit)
+const ANSWERED = 'alibi-vpn-answered';
+let picked = !!localStorage.getItem(ANSWERED); // the VPN question was answered (now, or at an earlier visit)
 
 function render() {
   const { settings, geo, userScriptsAvailable } = state;
   const type = settings.vpn.type;
   picked = picked || type !== 'none';
-  for (const b of $('vpn').children) b.classList.toggle('on', picked && b.dataset.v === type);
+  for (const b of $('vpn').children) choose(b, picked && b.dataset.v === type);
   mark('step-vpn', picked);
   if (!picked) say('vpn-status', '');
   else if (type === 'none') say('vpn-status', 'Your clock and location stay as they are.', 'ok');
@@ -37,8 +40,8 @@ function render() {
 
   $('off-box').hidden = !picked || type === 'none';
   const drop = settings.connection.auto ? '' : settings.connection.onDrop;
-  for (const b of $('off').children) b.classList.toggle('on', b.dataset.v === drop);
-  say('off-status', drop === 'browse' ? 'Your fingerprint stays disguised. Sites see your own address then.' : drop === 'block' ? 'Starts once Alibi has seen your VPN. You can switch it in the popup: “Block sites without VPN”.' : '');
+  for (const b of $('off').children) choose(b, b.dataset.v === drop || (drop === 'alert' && b.dataset.v === 'browse'));
+  say('off-status', ['browse', 'alert'].includes(drop) ? 'Your fingerprint stays disguised. Sites see your own address then.' : drop === 'block' ? 'Starts once Alibi has seen your VPN. You can switch it in the popup: “Block sites without VPN”.' : '');
 
   mark('step-scripts', userScriptsAvailable);
   $('open-details').hidden = userScriptsAvailable;
@@ -88,7 +91,7 @@ async function runCheck() {
     }
   } catch (e) {
     mark('step-check', false);
-    say('check-status', e.message, 'err');
+    say('check-status', [e.title, e.message].filter(Boolean).join('. '), 'err');
   } finally {
     if (tab) chrome.tabs.remove(tab.id).catch(() => {});
     $('run-check').disabled = false;
@@ -99,6 +102,7 @@ async function runCheck() {
 for (const b of $('vpn').children) {
   b.addEventListener('click', async () => {
     picked = true;
+    localStorage.setItem(ANSWERED, '1');
     // the persona copies the kind of computer you really have
     realScreen().then((screen) => send('reportReal', { gpu: realGpu(), screen })).catch(() => {});
     await send('saveSettings', { patch: { vpn: { type: b.dataset.v } } });

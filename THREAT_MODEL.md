@@ -91,6 +91,7 @@ Measured, and not fixable by an extension:
   Where the page lists the names of its Trusted Types policies, classic workers from the site's files start without Alibi; the popup says so.
 - **Workers aren't loaded the way the browser does it.** When a worker's file is forwarded to another address, `self.location` in the worker keeps the first one, and a file forwarded to
   *another site* runs, with the rights of the page. Without Alibi that is an error. Only a site that forwards to addresses a stranger can choose has a problem with that.
+  The file isn't in the page's `performance` list, but in the worker's own.
   A server can also tell from the request that the file was loaded another way, and errors from inside `importScripts` name `alibi-core.js`.
   A worker made from a `Blob` that starts with `"use strict"` runs without it, and `error.stack` in a worker counts Alibi's lines as well.
 - **What the browser asks for itself skips an extension's rules.** Payment checks, passkeys of another site, the browser's sign-in window and installing a web app carry your
@@ -217,6 +218,9 @@ ways, in pages, workers and sandboxed frames, and none gives anything of the rea
 - **One line of code shows that an extension like this is there.** A browser refuses `Object.setPrototypeOf(Date, Object.create(Date))`; with Alibi it goes
   through. The same with `Worker`, `WebSocket`, `RTCPeerConnection` and a few more. It gives away that Alibi runs, none of the real values. The ways to close it that we
   tried each open another such test.
+- **Another line shows that it is Alibi.** The browser puts a function's own text into some of its errors, for example for `class A extends Node.prototype.appendChild {}`.
+  For the functions Alibi covers, about 200 in a page, that is a piece of Alibi's code. Few people use Alibi, so a site that looks for this can tell its users from others. No real value is in it.
+  Wrapping the browser's functions another way gives the right text, but opens the test above for all of them, which more scripts look at.
 - **The browser writes some texts in its own language** and doesn't let an extension change them, such as the hint for an empty required field
   (`validationMessage`). They show it when you've set another language. The voices installed for reading aloud (`speechSynthesis`) give it away as well:
   hiding them would take reading aloud from sites. So does the keyboard layout (`navigator.keyboard`), and the letters you type.

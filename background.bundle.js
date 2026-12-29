@@ -917,6 +917,23 @@ function cityOf(zone) {
   return String(zone || '').split('/').pop().replace(/_/g, ' ');
 }
 
+/** Do these zones show the same time, this year and the next? Then it makes no difference which one it is. */
+const alike = new Map(); // country -> answer
+function sameClock(cc, zones) {
+  const year = new Date().getUTCFullYear();
+  const key = `${cc}${year}`;
+  if (!alike.has(key)) {
+    const read = zones.map(({ zone }) => new Intl.DateTimeFormat('en-US', { timeZone: zone, dateStyle: 'short', timeStyle: 'short' }));
+    let same = true;
+    for (let t = Date.UTC(year, 0, 1); same && t < Date.UTC(year + 2, 0, 1); t += 7 * 86400000) {
+      const first = read[0].format(t);
+      same = read.every((f) => f.format(t) === first);
+    }
+    alike.set(key, same);
+  }
+  return alike.get(key);
+}
+
 /**
  * Location of a country from the timezone table.
  * @param cc     country code
@@ -927,15 +944,17 @@ function locateCountry(cc, chosen) {
   const zones = zonesFor(cc);
   if (!zones.length) return null;
   const z = zones.find((x) => x.zone === chosen) || zones[0];
+  const guess = zones.length > 1 && z.zone !== chosen;
+  const same = guess && sameClock(String(cc).toUpperCase(), zones);
   return {
     countryCode: String(cc).toUpperCase(),
     timezone: z.zone,
     lat: z.lat,
     lon: z.lon,
-    city: zones.length > 1 ? z.city : null,
+    city: zones.length > 1 && !same ? z.city : null,
     zoneCount: zones.length,
-    // several zones and the user hasn't picked one: the timezone is our best guess
-    timezoneGuess: zones.length > 1 && z.zone !== chosen,
+    // several clocks and the user hasn't picked one: the timezone is our best guess
+    timezoneGuess: guess && !same,
   };
 }
 
@@ -1960,7 +1979,7 @@ function fixFor(row, ctx = {}) {
     case 'date':
     case 'intl-tz':
     case 'temporal':
-      if (row.status === 'warn') return 'Another extension (e.g. a VPN’s own time-zone feature) is changing Intl. Turn that feature off.';
+      if (row.status === 'warn') return 'Reload the tab. If it stays, another extension (e.g. a VPN’s own time-zone feature) is changing Intl: turn that feature off.';
       if (ctx.mode === 'needsUserScripts') return 'Alibi isn’t protecting you: turn on “Allow User Scripts” for it (extension Details).';
       if (m.timezone === false) return 'Turn on the Timezone shield under Preferences → Protection.';
       if (ctx.exit && ctx.syncTimezone === false) return 'Turn on Timezone under Preferences → Connection, then reload the tab.';
@@ -2545,6 +2564,36 @@ async function showsError(tabId) {
     return false;
   } catch (e) {
     return /error page/i.test(e.message);
+  }
+}
+
+/**
+ * May somebody have typed something here that a reload would lose? When the tab doesn't say, it counts as yes.
+ * Frameworks keep `defaultValue` equal to what was typed, so the browser is asked too (:user-valid, :user-invalid).
+ */
+async function holdsText(tabId) {
+  const look = () => {
+    const NO_TEXT = ['hidden', 'checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'range', 'color'];
+    const typed = (e) => {
+      if (e.isContentEditable) return !!e.textContent.trim();
+      if (!/^(?:input|textarea)$/.test(e.localName) || NO_TEXT.includes(e.type) || !e.value) return false;
+      return e.value !== e.defaultValue || e.matches(':user-valid, :user-invalid, :focus');
+    };
+    const within = (root) => {
+      if (root.designMode === 'on') return true;
+      for (const e of root.querySelectorAll('*')) {
+        if (typed(e)) return true;
+        const shadow = e instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(e);
+        if (shadow && within(shadow)) return true;
+      }
+      return false;
+    };
+    return within(document);
+  };
+  try {
+    return (await inTab({ tabId, allFrames: true }, look)).some((f) => f.result !== false);
+  } catch (e) {
+    return !/error page/i.test(e.message); // the browser's own page holds nothing
   }
 }
 
@@ -4391,15 +4440,11 @@ async function isStale(tabId) {
   const t = await chrome.tabs.get(tabId);
   return !!hostOf(t.url) && (tabGen[tabId] || 0) < gen;
 }
-async function reloadIfStale(tabId) {
-  if (!await isStale(tabId) || (await chrome.tabs.get(tabId)).audible) return;
-  // never throw away something the user is typing
-  const frames = await chrome.scripting.executeScript({
-    target: { tabId, allFrames: true },
-    func: () => [...document.querySelectorAll('input, textarea')].some((e) => !['hidden', 'checkbox', 'radio', 'submit', 'button'].includes(e.type) && e.value !== e.defaultValue) ||
-      !!(document.activeElement && document.activeElement.isContentEditable && document.activeElement.textContent.trim()),
-  }).catch(() => []);
-  if (!frames.some((f) => f.result)) await reloadTab(tabId);
+/** Load an old tab again, unless that would cost somebody something: what they typed, or the sound. `inUse`: also the tab in front. */
+async function reloadIfStale(tabId, inUse) {
+  if (!await isStale(tabId) || await holdsText(tabId)) return;
+  const t = await chrome.tabs.get(tabId); // after the question: it takes a moment
+  if (!t.audible && (inUse || !t.active)) await reloadTab(tabId);
 }
 
 /**
@@ -4437,14 +4482,12 @@ async function resyncTabs(settings) {
       continue;
     }
     const mode = settings.connection.onExitChange;
-    if (mode !== 'mark' && !t.active && !t.audible) {
-      reloadTab(t.id).catch(() => {});
-    } else {
-      if (mode === 'all' && !t.audible) setTimeout(() => reloadIfStale(t.id).catch(() => {}), RELOAD_GRACE_MS);
-      chrome.action.setBadgeText({ tabId: t.id, text: 'OLD' }).catch(() => {});
-      chrome.action.setBadgeBackgroundColor({ tabId: t.id, color: '#f59e0b' }).catch(() => {});
-      chrome.action.setTitle({ tabId: t.id, title: 'Alibi: this tab is from before a change. Reload it to match.' }).catch(() => {});
-    }
+    // Marked in any case: a tab that is loaded again loses the mark, one that is left alone keeps it.
+    chrome.action.setBadgeText({ tabId: t.id, text: 'OLD' }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ tabId: t.id, color: '#f59e0b' }).catch(() => {});
+    chrome.action.setTitle({ tabId: t.id, title: 'Alibi: this tab is from before a change. Reload it to match.' }).catch(() => {});
+    if (mode !== 'mark' && !t.active) reloadIfStale(t.id, false).catch(() => {});
+    else if (mode === 'all') setTimeout(() => reloadIfStale(t.id, true).catch(() => {}), RELOAD_GRACE_MS);
   }
 }
 
@@ -5079,6 +5122,9 @@ async function autoCheck(tabId, url) {
   const host = hostOf(url);
   const site = siteOf(host);
   if (!host || !settings.enabled || settings.autoCheck.mode === 'off' || settings.excludedSites.includes(site)) return;
+  // Without Alibi in it the page shows the real device, which agrees with itself: no tick for that.
+  const running = await askPage(tabId, 'state').catch(() => null);
+  if (!running || !running.ok) return;
   let probe;
   try {
     const [res] = await chrome.scripting.executeScript({
@@ -5295,7 +5341,7 @@ async function handle(msg) {
       if (answer.ask) return answer;
       await scheduleAlarm().catch(() => {});
       await scheduleRotation().catch(() => {});
-      refreshGeo({ force: s.enabled }).catch(() => {});
+      refreshGeo({ force: s.enabled && s.vpn.type !== 'none' }).catch(() => {}); // *No VPN*: no lookups by themselves
       await rebuild('settings imported');
       return answer;
     }
@@ -5393,14 +5439,20 @@ handle({ type: 'sync' }).catch((e) => console.warn('sync on wake', e));
 // Some pages forbid workers from blob: URLs, which is how Alibi starts them. Remember each frame's
 // policy while it loads; bridge.js in that frame asks for it right away.
 const policies = new Map(); // "tab/frame" -> policy strings
+const MAX_POLICIES = 200;
 chrome.webRequest.onHeadersReceived.addListener((d) => {
   const list = (d.responseHeaders || []).filter((h) => h.name.toLowerCase() === 'content-security-policy' && h.value).map((h) => h.value);
-  if (list.length) policies.set(`${d.tabId}/${d.frameId}`, list);
-  else policies.delete(`${d.tabId}/${d.frameId}`);
+  const key = `${d.tabId}/${d.frameId}`;
+  if (d.type === 'main_frame') forgetPolicies(d.tabId); // the frames of the page before
+  policies.delete(key); // set again below, as the newest
+  if (list.length) policies.set(key, list);
+  // Nothing says that a frame is gone. Each asks once, right away, so the oldest aren't needed any more.
+  if (policies.size > MAX_POLICIES) policies.delete(policies.keys().next().value);
 }, { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame'] }, ['responseHeaders']);
-chrome.tabs.onRemoved.addListener((tabId) => {
+function forgetPolicies(tabId) {
   for (const k of policies.keys()) if (k.startsWith(`${tabId}/`)) policies.delete(k);
-});
+}
+chrome.tabs.onRemoved.addListener(forgetPolicies);
 
 // For the service-worker console and the end-to-end tests (test/e2e). Pages can't reach it.
 globalThis.alibi = { startOver: () => { settingsReady = null; return getSettings(); }, handle, rebuild, refreshGeo, getSettings, resyncTabs, askFrames, tabProtection, catchEarlyPages, onUpdateAvailable, doubtNow };

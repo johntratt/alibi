@@ -100,7 +100,7 @@ test('fix suggestions follow the actual settings', async () => {
   assert.match(fixFor(row, { exit, syncTimezone: false, modules: {} }), /Turn on Timezone/);
   assert.match(fixFor(row, { exit, syncTimezone: true, modules: {} }), /Reload the tab/);
   assert.match(fixFor({ id: 'worker', status: 'bad' }, { modules: { workers: false } }), /Workers shield/);
-  assert.match(fixFor({ id: 'intl-tz', status: 'warn' }, {}), /Another extension/);
+  assert.match(fixFor({ id: 'intl-tz', status: 'warn' }, {}), /^Reload the tab\..*another extension/);
 });
 
 test('rows that are fine carry no fix, problems always do', () => {

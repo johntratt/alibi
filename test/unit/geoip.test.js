@@ -52,6 +52,16 @@ test('single-zone country: exact timezone, no city claimed', () => {
   assert.equal(p.city, null);
 });
 
+test('zones that show the same time are no guess: nothing to pick', () => {
+  for (const cc of ['DE', 'MY', 'UZ']) {
+    assert.ok(zonesFor(cc).length > 1, cc);
+    assert.equal(locateCountry(cc).timezoneGuess, false, cc);
+    assert.equal(locateCountry(cc).city, null, cc);
+  }
+  assert.equal(locateCountry('DE').timezone, 'Europe/Berlin');
+  for (const cc of ['US', 'ES', 'PT', 'AU']) assert.equal(locateCountry(cc).timezoneGuess, true, cc);
+});
+
 test('multi-zone country: primary zone is a guess until the user picks a city', () => {
   const guess = locateCountry('US');
   assert.equal(guess.timezone, 'America/New_York');

@@ -29,11 +29,11 @@ function coverMedia(K) {
       macos: { audioinput: 'MacBook Pro Microphone', audiooutput: 'MacBook Pro Speakers', videoinput: 'FaceTime HD Camera' },
       linux: { audioinput: 'Built-in Audio Analog Stereo', audiooutput: 'Built-in Audio Analog Stereo', videoinput: 'Integrated Camera: Integrated C' },
     };
+    const labelOf = (kind, real) => (LABELS[MD.os] || LABELS.windows)[kind] || real;
     function fakeLabel(self) {
       const real = rApply(mGetLabel, self, []);
       if (!real || MD.labels !== 'generic') return real;
-      const kind = rApply(mGetKind, self, []);
-      const base = (LABELS[MD.os] || LABELS.windows)[kind] || real;
+      const base = labelOf(rApply(mGetKind, self, []), real);
       const id = rApply(mGetId, self, []);
       return id === 'default' ? 'Default - ' + base : id === 'communications' ? 'Communications - ' + base : base;
     }
@@ -156,6 +156,17 @@ function coverMedia(K) {
     if (MST) {
       hookMethod(MST, 'applyConstraints', (self, args, orig) => withRealIds(self, args, orig, unmapTop, deviceIds));
       const mstKind = rGOPD(MST, 'kind').get;
+      // A camera or microphone in use has the name it has in the list. Tracks of a screen, a canvas or a call aren't devices.
+      const mstSettings = MST.getSettings;
+      if (MD.labels === 'generic') {
+        hookAccessor(MST, 'label', (self, og) => {
+          const real = rApply(og, self, []);
+          const id = real && rApply(mstSettings, self, []).deviceId;
+          if (typeof id !== 'string' || !reExec(/^(?:default|communications|[0-9a-f]{64})$/, id)) return real;
+          const base = labelOf(rApply(mstKind, self, []) + 'input', real);
+          return id === 'default' ? 'Default - ' + base : id === 'communications' ? 'Communications - ' + base : base;
+        });
+      }
       const fix = (self, r, kind) => {
         // same kind as in the device list, so a device has one id everywhere
         if (r && typeof r.deviceId === 'string') r.deviceId = fakeId(r.deviceId, kind ? rApply(kind, self, []) : rApply(mstKind, self, []) + 'input');

@@ -276,7 +276,7 @@ you visit it. You stay signed in. That turns off offline mode and push
 notifications of web apps. If you need those on a site, use **Broken? → Try a fix** (service workers
 come first) or the *Web app* preset.
 
-Shared workers let a site's tabs share one script. Alibi covers them, but each tab gets its own.
+Shared workers let a site's tabs share one script. Alibi covers them, but each tab gets its own, and so does each frame in a page.
 
 Both only happen while Alibi changes something a worker would contradict. In Brave with Brave's own
 randomizing and no VPN, for example, they're left alone.

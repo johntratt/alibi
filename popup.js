@@ -204,7 +204,7 @@ function render() {
   else if (mode === 'userScripts') [tone, title, mark] = ['ok', 'Protected', 'i-check'];
   else [tone, title, mark] = ['off', 'Starting', 'i-pause'];
   setTone(hero, tone);
-  $('hero-title').textContent = title;
+  if ($('hero-title').textContent !== title) $('hero-title').textContent = title; // read out when it changes
   $('hero-mark').setAttribute('href', '#' + mark);
   // green is for the VPN. Without one the colour is blue, and it says so
   $('mode-pill').textContent = tone === 'ok' ? 'VPN on' : tone === 'info' ? 'No VPN' : '';
@@ -294,10 +294,11 @@ function render() {
   $('fact-lang').textContent = langs && langs.length ? langs[0] : (real && real.languages && real.languages[0]) || 'Real';
   const w = status && status.webrtc;
   const rtc = $('fact-rtc');
+  const callsShow = conn.state === 'vpn' ? 'VPN address only' : 'Local IP hidden';
   if (!s.modules.webrtc) { rtc.textContent = 'Off'; setTone(rtc, 'warn'); }
-  else if (w && /disable_non_proxied|default_public_interface/.test(w.value || '')) { rtc.textContent = 'No leaks'; setTone(rtc, 'ok'); }
+  else if (w && /disable_non_proxied|default_public_interface/.test(w.value || '')) { rtc.textContent = callsShow; setTone(rtc, 'ok'); }
   else if (!running) { rtc.textContent = 'Real'; setTone(rtc, null); }
-  else { rtc.textContent = s.webrtc.jsMode === 'relay' ? 'Relay only' : 'No leaks'; setTone(rtc, 'ok'); }
+  else { rtc.textContent = s.webrtc.jsMode === 'relay' ? 'Relay only' : callsShow; setTone(rtc, 'ok'); }
   const g = $('fact-geo');
   const gm = !running || !s.modules.geolocation ? 'real' : vpnOn ? s.vpn.geolocation : s.vpn.geolocation === 'block' ? 'block' : 'real';
   g.textContent = { vpn: status && status.lastVpn ? 'Near your last VPN' : atHome ? 'Near your home' : conn.state === 'novpn' ? 'Near you' : good === 'ok' ? 'Near your VPN' : 'Near your last VPN', block: 'Blocked', real: 'Real' }[gm];
@@ -307,9 +308,11 @@ function render() {
   const host = tab && tab.url ? (() => { try { return /^https?:/.test(tab.url) ? new URL(tab.url).hostname : ''; } catch { return ''; } })() : '';
   const site = siteOf(host);
   $('site').textContent = site || 'Not a website';
-  const due = !!site && (reloadDue || staleTab);
-  $('reload-tab').classList.toggle('due', due);
-  $('reload-text').textContent = staleTab ? 'VPN changed: reload tab' : due ? 'Reload tab to apply' : 'Reload tab';
+  // While sites are blocked a reload would only take the open page away.
+  const blocked = !!site && isBlocked();
+  const due = !!site && !blocked && (reloadDue || staleTab);
+  for (const id of ['reload-tab', 'reload-tab-2', 'reload-tab-3']) { $(id).classList.toggle('due', due); $(id).disabled = blocked; }
+  $('reload-text').textContent = blocked ? 'Reload once the VPN is back' : staleTab ? 'VPN changed: reload tab' : due ? 'Reload tab to apply' : 'Reload tab';
   $('site-note').textContent = !site ? 'Alibi only runs on web pages' : !s.enabled ? 'Alibi is paused'
     : s.excludedSites.includes(site) ? 'Off for this site'
     : (() => {
@@ -396,7 +399,7 @@ function render() {
   const isBrave = real && real.browser === 'brave';
   $('brave-row').hidden = !isBrave;
   const engine = s.deferToBrave !== false ? 'brave' : 'alibi';
-  for (const b of $('engine').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === engine);
+  for (const b of $('engine').querySelectorAll('button')) { b.classList.toggle('on', b.dataset.v === engine); b.setAttribute('aria-pressed', String(b.dataset.v === engine)); }
   const fs = $('farble-state');
   fs.className = 'tag';
   if (farbling === true) { fs.textContent = 'Brave on here'; fs.classList.add(engine === 'alibi' ? 'warn' : 'ok'); }
@@ -519,16 +522,38 @@ function countryName(cc) {
   }
 }
 
+const isBlocked = () => !!(state.settings.enabled && state.status && state.status.connection && state.status.connection.block);
+/** The page starts anew, with every setting as it is now. Not while sites are blocked: that would only take it away. */
+function reloadHere() {
+  reloadDue = isBlocked();
+  if (tab && !reloadDue) chrome.tabs.reload(tab.id, { bypassCache: true });
+}
+
+/** The screens beside the one you see are only moved away: `inert` keeps the keyboard and screen readers out of them. */
+function showView(name, focus) {
+  for (const v of ['prefs', 'site']) document.body.classList.toggle(v, v === name);
+  for (const v of document.querySelectorAll('.view')) v.inert = v.id !== `view-${name}`;
+  $(focus).focus({ preventScroll: true });
+}
+
+/** Tabs: the chosen one looks chosen, and says so. */
+function pick(buttons, chosen) {
+  for (const b of buttons) {
+    b.classList.toggle('on', chosen(b));
+    b.setAttribute('aria-selected', String(chosen(b)));
+  }
+}
+
 const PREF_TABS = ['vpn', 'protection', 'persona', 'safety'];
 function showTab(name) {
   if (!PREF_TABS.includes(name)) name = 'vpn';
-  for (const b of document.querySelectorAll('.tabs [data-tab]')) b.classList.toggle('on', b.dataset.tab === name);
+  pick(document.querySelectorAll('.tabs [data-tab]'), (b) => b.dataset.tab === name);
   for (const p of document.querySelectorAll('.panel')) p.classList.toggle('on', p.dataset.panel === name);
   try { localStorage.setItem('alibi-tab', name); } catch { /* ignore */ }
 }
 function openPrefs(tabName) {
   if (tabName) showTab(tabName);
-  document.body.classList.add('prefs');
+  showView('prefs', 'close-prefs');
 }
 
 // ---------------- this site: consistency check (P2) ----------------
@@ -551,8 +576,9 @@ function renderAudit(result, err) {
   num.className = 'score-num';
   if (err) {
     num.textContent = '—';
-    $('audit-title').textContent = 'Could not run the check';
-    $('audit-sub').textContent = err;
+    $('audit-title').textContent = err.title || 'Could not run the check';
+    $('audit-sub').textContent = err.message;
+    $('site-summary').textContent = 'Test it, or fix a broken site';
     return;
   }
   const { rows, score } = result;
@@ -582,7 +608,7 @@ function renderAudit(result, err) {
 
 async function runAudit() {
   const host = tabHost();
-  if (!host) return renderAudit(null, 'Open a website first (not a browser or store page).');
+  if (!host) return renderAudit(null, new Error('Open a website first (not a browser or store page).'));
   const btn = $('audit-run');
   btn.disabled = true;
   btn.textContent = 'Checking…';
@@ -591,7 +617,7 @@ async function runAudit() {
   try {
     renderAudit(await checkTab(tab.id, host, state));
   } catch (e) {
-    renderAudit(null, e.message);
+    renderAudit(null, e);
   } finally {
     // keep the feedback visible briefly: the check itself often takes only a few milliseconds
     await new Promise((r) => setTimeout(r, Math.max(0, 500 - (Date.now() - started))));
@@ -689,6 +715,7 @@ function renderRules() {
   $('fix-reset').hidden = !offHere.length;
   $('fix-off').textContent = excluded ? 'Turn Alibi back on here' : 'Turn Alibi off here';
   $('fix-off').disabled = !site || !s.enabled;
+  const toReload = isBlocked() ? 'Saved. Reload the tab once the VPN is back.' : 'Saved. Reload the tab with the arrow above to use it.';
   if (!site) {
     $('fix-title').textContent = 'Not a website';
     $('fix-sub').textContent = 'Open the site that is not working.';
@@ -697,12 +724,12 @@ function renderRules() {
     $('fix-sub').textContent = 'This site sees your real browser.';
   } else if (lastFix) {
     const label = (SUSPECTS.find(([k]) => k === lastFix) || [lastFix, lastFix])[1];
-    $('fix-title').textContent = `${label} is off here, tab reloaded`;
-    $('fix-sub').textContent = left.length ? 'Works now? You are done. Still broken? Try the next one.'
+    $('fix-title').textContent = `${label} is off here${reloadDue ? '' : ', tab reloaded'}`;
+    $('fix-sub').textContent = reloadDue ? toReload : left.length ? 'Works now? You are done. Still broken? Try the next one.'
       : 'Nothing left to try: turn Alibi off here, or reset.';
   } else {
     $('fix-title').textContent = offHere.length ? `${offHere.length} shield${offHere.length === 1 ? '' : 's'} off for this site` : 'Site not working?';
-    $('fix-sub').textContent = 'Turn shields off for this site only. The rest stays protected.';
+    $('fix-sub').textContent = reloadDue ? toReload : 'Turn shields off for this site only. The rest stays protected.';
   }
   if (!left.length) $('fix-next').disabled = true;
 
@@ -718,6 +745,7 @@ function renderRules() {
   ptext.append(pb, psm);
   const sel = document.createElement('select');
   sel.id = 'site-preset';
+  sel.setAttribute('aria-label', 'Kind of site');
   sel.disabled = !usable;
   const opt = (v, t) => {
     const o = document.createElement('option');
@@ -733,8 +761,8 @@ function renderRules() {
     if (sel.value === 'custom') return;
     lastFix = null;
     await send('setSiteRules', { site, rule: presetRule(sel.value) });
+    reloadHere();
     await refresh();
-    if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
     renderRules();
   });
   pli.append(ptext, sel);
@@ -755,9 +783,11 @@ function renderRules() {
     input.type = 'checkbox';
     input.checked = !!s.modules[k] && rule[k] !== false;
     input.disabled = !usable || !s.modules[k];
+    input.setAttribute('aria-label', label);
     input.addEventListener('change', async () => {
       lastFix = null;
       await send('setSiteRule', { site, module: k, on: input.checked });
+      reloadDue = true;
       await refresh();
       renderRules();
     });
@@ -774,13 +804,13 @@ async function tryNextFix() {
   if (!next) return;
   lastFix = next;
   await send('setSiteRule', { site, module: next, on: false });
+  reloadHere();
   await refresh();
-  if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
   renderRules();
 }
 
 function showSiteTab(name) {
-  for (const b of document.querySelectorAll('#site-tabs button')) b.classList.toggle('on', b.dataset.stab === name);
+  pick(document.querySelectorAll('#site-tabs button'), (b) => b.dataset.stab === name);
   for (const p of document.querySelectorAll('.spanel')) p.classList.toggle('on', p.dataset.spanel === name);
   if (name === 'tracking') runTracking();
   if (name === 'broken') renderRules();
@@ -789,7 +819,7 @@ function showSiteTab(name) {
 function openSite() {
   const host = tabHost();
   $('site-title').textContent = siteOf(host) || 'Not a website';
-  document.body.classList.add('site');
+  showView('site', 'close-site');
   if (host && !$('audit-list').children.length) runAudit();
 }
 
@@ -856,9 +886,9 @@ function bind() {
   $('version').textContent = 'v' + chrome.runtime.getManifest().version;
   $('open-prefs').addEventListener('click', () => openPrefs());
   $('open-identity').addEventListener('click', () => openPrefs('persona'));
-  $('close-prefs').addEventListener('click', () => document.body.classList.remove('prefs'));
+  $('close-prefs').addEventListener('click', () => showView('main', 'open-prefs'));
   $('open-site').addEventListener('click', openSite);
-  $('close-site').addEventListener('click', () => document.body.classList.remove('site'));
+  $('close-site').addEventListener('click', () => showView('main', 'open-site'));
   $('audit-run').addEventListener('click', runAudit);
   $('auto-check').addEventListener('change', (e) => save({ autoCheck: { mode: e.target.value } }));
   for (const b of document.querySelectorAll('#site-tabs button')) b.addEventListener('click', () => showSiteTab(b.dataset.stab));
@@ -893,21 +923,23 @@ function bind() {
   $('fix-reset').addEventListener('click', async () => {
     lastFix = null;
     await send('clearSiteRules', { site: siteOf(tabHost()) });
+    reloadHere();
     await refresh();
-    if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
     renderRules();
   });
   $('fix-off').addEventListener('click', async () => {
     lastFix = null;
     await send('toggleSite', { site: siteOf(tabHost()) });
+    reloadHere();
     await refresh();
-    if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
     renderRules();
   });
   $('track-badge').addEventListener('change', (e) => save({ tracking: { badge: e.target.checked } }));
   $('reload-tab-3').addEventListener('click', () => {
-    if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
+    reloadHere();
     $('audit-list').textContent = '';
+    render();
+    renderRules();
   });
   $('reload-tab-2').addEventListener('click', () => {
     if (tab) chrome.tabs.reload(tab.id, { bypassCache: true });
@@ -972,6 +1004,7 @@ function bind() {
   });
   $('site-protect').addEventListener('change', async (e) => {
     await send('toggleSite', { site: e.target.dataset.site });
+    reloadDue = true;
     await refresh();
   });
   $('reload-tab').addEventListener('click', () => {

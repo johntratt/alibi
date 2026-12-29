@@ -1,7 +1,7 @@
 // The packaged extension in an empty profile, as a person gets it: first install, "Allow User
 // Scripts", a browser restart, and the upgrade from the last release with settings in it.
 //
-//   node tools/build.js && node tools/installtest.js <browser.exe> [--from=v2.3.2] [--json=file]
+//   node tools/build.js && node tools/installtest.js <browser.exe> [--from=v2.3.3] [--json=file]
 //
 // Uses the files in dist/alibi-<version>.zip, never the ones in the project folder. Needs the test
 // server (node tools/serve.js 8765) and the old release's tag in git.
@@ -15,7 +15,7 @@ import path from 'node:path';
 const [exe] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => a.slice(2).split('=')));
 const { version } = JSON.parse(readFileSync('manifest.json', 'utf8'));
-const from = flags.from || 'v2.3.2';
+const from = flags.from || 'v2.3.3';
 const PAGE = 'http://localhost:8765/test/e2e/page.html';
 const dir = mkdtempSync(path.join(os.tmpdir(), 'alibi-install-'));
 const results = [];
@@ -80,7 +80,7 @@ async function popupTitle(b) {
   const p = await b.c.newPage();
   await p.addInitScript((id) => { const { query } = chrome.tabs; chrome.tabs.query = async (q) => (q && q.active && id ? [await chrome.tabs.get(id)] : query.call(chrome.tabs, q)); }, tab);
   await p.goto(`chrome-extension://${b.id}/popup.html`);
-  await until(async () => !/Starting|Checking/.test(await p.textContent('#hero-title')));
+  await until(async () => !/^…$|Starting|Checking/.test(await p.textContent('#hero-title')));
   const r = await p.evaluate(() => ({ title: document.querySelector('#hero-title').textContent, green: document.querySelector('#hero').classList.contains('ok'), version: document.querySelector('#version').textContent }));
   await p.close();
   return r;
@@ -112,7 +112,14 @@ try {
   check('no errors at the extension', !(await errorsOf(b)).length, (await errorsOf(b)).join(' | '));
   await b.c.close();
   // ---------------- browser restart ----------------
-  const ready = async () => { await until(async () => { await ask(b, () => chrome.runtime.sendMessage({ type: 'sync' })); return (await state(b)).status.mode === 'userScripts'; }); };
+  // By --load-extension every start is a new install: the browser has forgotten the page scripts, and Alibi
+  // registers them again within seconds. The saved status is still the old one, so look for the scripts themselves.
+  // (An installed extension keeps them over a restart; this can't show that.)
+  const registered = () => ask(b, async () => !!(await chrome.userScripts.getScripts()).length && (await chrome.scripting.getRegisteredContentScripts()).length === 2);
+  const ready = async () => {
+    const ok = await until(async () => { await ask(b, () => chrome.runtime.sendMessage({ type: 'sync' })); return (await state(b)).status.mode === 'userScripts' && registered(); });
+    if (!ok) throw new Error('the page scripts were never registered');
+  };
   b = await launch(path.join(dir, 'p4'), ext, true);
   await allow(b);
   await ready();
@@ -166,6 +173,13 @@ try {
   check('the identity is kept', now.masterSeed && now.masterSeed === old.masterSeed);
   const mode = await until(async () => { await ask(b, () => chrome.runtime.sendMessage({ type: 'sync' })); return (await state(b)).status.mode === 'userScripts' && 'userScripts'; });
   check('"Allow User Scripts" is still on', mode === 'userScripts', mode || (await state(b)).status.mode);
+  await page.goto(PAGE);
+  // An update takes the page scripts away for a moment. Alibi loads a page from that moment again by itself:
+  // nothing here reloads it. How long that took is in the result.
+  const opened = Date.now();
+  const firstZone = await zone(page).catch(() => 'loading');
+  const covered = await until(async () => await zone(page) === 'Asia/Tokyo', 12000);
+  check('a page opened right after the update is protected, or Alibi loads it again', covered, firstZone === 'Asia/Tokyo' ? 'from the start' : covered ? `loaded again after ${Date.now() - opened} ms` : `still ${firstZone}`);
   await page.goto(PAGE);
   check('pages are protected by the new version', await zone(page) === 'Asia/Tokyo', `${await zone(page)}, ${await cores(page)} threads`);
   t = await popupTitle(b);

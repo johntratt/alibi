@@ -2,6 +2,15 @@
 function coverGeolocation(K) {
   const { cfg, G, onMove, api, M, reader, keyed, toRealm, hookMethod, hookAccessor, spoofGetter } = K;
   const geo = cfg.geo || ObjCreate(null);
+  // Refused at once, so the permission says so too. In workers as well: they can ask for it, though not for the place.
+  const PS = G.PermissionStatus && G.PermissionStatus.prototype;
+  const permissionFor = reader('PermissionStatus', 'name');
+  if (M.geolocation && geo.mode === 'block' && PS && permissionFor) {
+    hookAccessor(PS, 'state', (self, og) => {
+      const real = rApply(og, self, []);
+      return permissionFor(self) === 'geolocation' ? 'denied' : real;
+    });
+  }
   if (M.geolocation && G.Geolocation && geo.mode && geo.mode !== 'real') {
     if (geo.mode === 'vpn' && typeof geo.lat === 'number' && typeof geo.lon === 'number') {
       const GC = G.GeolocationCoordinates && G.GeolocationCoordinates.prototype;

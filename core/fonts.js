@@ -119,13 +119,19 @@ function coverFonts(K) {
     // Text in the page layout: an installed font is out of reach, but a web font with the same name
     // goes first. One that covers no character leaves the text to the next font in the list, exactly
     // like a font that isn't installed. The page doesn't see these entries in document.fonts.
+    // It has to be a real font (made by tools/blank-font.js): one that can't be loaded would answer check() and
+    // load() differently from a font that isn't there, and name itself in a `loadingerror`.
     if (!isWorker && hide.length && fontSet && FFS && G.FontFace) {
       const FF = G.FontFace;
       const ffsAdd = FFS.add;
+      const BLANK = 'AAEAAAAKAIAAAwAgT1MvMiW9JqQAAACsAAAAYGNtYXAADAAmAAABDAAAACRnbHlmAAAAAAAAATAAAAAEaGVhZF8TQOUAAAE0AAAANmhoZWEDIgMiAAABbAAAACRobXR4A+gAAAAAAZAAAAAEbG9jYQAAAAAAAAGUAAAABG1heHAAAgABAAABmAAAACBuYW1lAAYAAAAAAbgAAAAGcG9zdAADAAAAAAHAAAAAIAAEA+gBkAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgICAgAED/////AyD/OAAAAyAAyAAAAAAAAAAAAAAAAAAAACAAAAAAAAEAAwABAAAADAAEABgAAAACAAIAAAAA//8AAP//AAEAAAAAAAAAAQAAAAEAAI21yJtfDzz1AAAD6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAgAAAAAAAAABAAADIP84AAAD6AAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQPoAAAAAAAAAAEAAAABAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAYAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+      const bin = atob_(BLANK);
+      const bytes = new U8(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = strCharCodeAt(bin, i);
       const mine = [];
       for (let i = 0; i < hide.length; i++) {
         try {
-          const ff = new FF(hide[i], 'url(data:font/woff2,x)', { __proto__: null, unicodeRange: 'U+10FFFD' });
+          const ff = new FF(hide[i], bytes, { __proto__: null, unicodeRange: 'U+10FFFD' });
           rApply(ffsAdd, fontSet, [ff]);
           wsAdd(blanks, ff);
           arrPush(mine, ff);
@@ -135,6 +141,7 @@ function coverFonts(K) {
         const n = rApply(og, self, []);
         return self === fontSet ? n - mine.length : n;
       });
+      hookMethod(FFS, 'load', (self, args, orig) => then(rApply(orig, self, args), (list) => arrFilter(list, (ff) => !wsHas(blanks, ff))));
       hookMethod(FFS, 'forEach', (self, args, orig) => {
         const cb = args[0];
         if (typeof cb !== 'function') return rApply(orig, self, args);

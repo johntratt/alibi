@@ -512,10 +512,30 @@ function coverClock(K) {
         if (useTz) a[1] = withTz(a[1]);
         return a;
       };
+      // These two leave the country out of a language that was asked for ("de"), but not out of the browser's own ("de-DE").
+      const own = L && (name === 'Collator' || name === 'PluralRules') ? new WeakMap() : null;
+      const noted = (f, a, given) => {
+        if (own && a !== given) wmSet(own, f, a);
+        return f;
+      };
       hookCtor(I, name, {
-        construct: (t, args, nt) => rConstruct(t, mapArgs(args), nt),
-        apply: (t, self, args) => rApply(t, self, mapArgs(args)),
+        construct: (t, args, nt) => {
+          const a = mapArgs(args);
+          return noted(rConstruct(t, a, nt), a[0], args[0]);
+        },
+        apply: (t, self, args) => {
+          const a = mapArgs(args);
+          return noted(rApply(t, self, a), a[0], args[0]);
+        },
       });
+      if (own) {
+        hookMethod(I[name].prototype, 'resolvedOptions', (self, args, orig) => {
+          const r = rApply(orig, self, args);
+          const from = wmGet(own, self);
+          if (typeof from === 'string') r.locale = from;
+          return r;
+        });
+      }
     }
     // Temporal objects format like Intl: default locale, and Instant also the default timezone
     // (ZonedDateTime carries its own zone and throws on a timeZone option; Plain* ignore it).

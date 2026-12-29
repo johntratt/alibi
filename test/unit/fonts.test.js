@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { blankFont } from '../../tools/blank-font.js';
 import { FONT_BASELINES, addedFonts, fontConfig } from '../../lib/fonts.js';
 
 test('font baselines: lowercase names, sensible coverage', () => {
@@ -29,4 +31,9 @@ test('added fonts: never one the system brings along', () => {
     for (const f of added) assert.ok(!stock.has(f.toLowerCase()), `${os}: ${f}`);
   }
   assert.ok(!addedFonts('windows').includes('Calibri'));
+});
+
+test('the empty font in core/fonts.js is the one tools/blank-font.js makes', () => {
+  const [, text] = /const BLANK = '([^']+)'/.exec(readFileSync(new URL('../../core/fonts.js', import.meta.url), 'utf8'));
+  assert.equal(text, blankFont().toString('base64'));
 });

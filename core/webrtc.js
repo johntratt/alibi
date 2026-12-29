@@ -64,6 +64,7 @@ function coverWebrtc(K) {
     }
     const descType = reader('RTCSessionDescription', 'type');
     const descSdp = reader('RTCSessionDescription', 'sdp');
+    const cleaned = new WeakMap(); // the browser's -> ours: asked twice, it gives the same one
     /** The same offer or answer, without the addresses. Some browsers give a plain object. */
     function cleanDesc(d) {
       if (!d) return d;
@@ -76,8 +77,12 @@ function coverWebrtc(K) {
         type = d.type;
         sdp = d.sdp;
       }
+      const known = wmGet(cleaned, d);
+      if (known && known.sdp === sdp) return known.ours;
       const f = filterSdp(sdp);
-      return f === sdp ? d : new RSD({ __proto__: null, type, sdp: f });
+      const ours = f === sdp ? d : new RSD({ __proto__: null, type, sdp: f });
+      wmSet(cleaned, d, { __proto__: null, sdp, ours });
+      return ours;
     }
 
     const viaRelay = (conf) => ObjCreate(conf, { iceTransportPolicy: { __proto__: null, value: 'relay', enumerable: true } });

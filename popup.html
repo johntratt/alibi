@@ -45,7 +45,7 @@
 
       <div class="status">
         <div class="status-text">
-          <div class="state">
+          <div class="state" role="status">
             <span class="state-dot"><svg><use id="hero-mark" href="#i-check"/></svg></span>
             <span id="hero-title">…</span>
             <span id="mode-pill" class="tag"></span>
@@ -59,7 +59,7 @@
           <div class="isp" id="exit-meta">—</div>
         </div>
         <label class="power" title="Turn Alibi on or off">
-          <input type="checkbox" id="enabled" />
+          <input type="checkbox" id="enabled" aria-label="Alibi" />
           <span class="track"><span class="knob"></span><b class="on">ON</b><b class="off">OFF</b></span>
         </label>
       </div>
@@ -121,14 +121,14 @@
   </div>
 
   <!-- ===================== PREFERENCES ===================== -->
-  <div class="view" id="view-prefs">
+  <div class="view" id="view-prefs" inert>
     <header class="bar prefs-bar">
       <button class="icon-btn" id="close-prefs" title="Back"><svg><use href="#i-back"/></svg></button>
       <span class="bar-title">Preferences</span>
       <button class="icon-btn" id="reload-tab-2" title="Reload tab to apply"><svg><use href="#i-refresh"/></svg></button>
     </header>
-    <nav class="tabs" role="tablist">
-      <button role="tab" data-tab="vpn" class="on">Connection</button>
+    <nav class="tabs" role="tablist" aria-label="Preferences">
+      <button role="tab" data-tab="vpn" class="on" aria-selected="true">Connection</button>
       <button role="tab" data-tab="protection">Protection</button>
       <button role="tab" data-tab="persona">Identity</button>
       <button role="tab" data-tab="safety">Safety</button>
@@ -380,14 +380,14 @@
   </div>
 
   <!-- ===================== THIS SITE ===================== -->
-  <div class="view" id="view-site">
+  <div class="view" id="view-site" inert>
     <header class="bar prefs-bar">
       <button class="icon-btn" id="close-site" title="Back"><svg><use href="#i-back"/></svg></button>
       <span class="bar-title ellipsis" id="site-title">This site</span>
       <button class="icon-btn" id="reload-tab-3" title="Reload tab"><svg><use href="#i-refresh"/></svg></button>
     </header>
-    <nav class="tabs" role="tablist" id="site-tabs">
-      <button role="tab" data-stab="audit" class="on">Check</button>
+    <nav class="tabs" role="tablist" id="site-tabs" aria-label="This site">
+      <button role="tab" data-stab="audit" class="on" aria-selected="true">Check</button>
       <button role="tab" data-stab="tracking">Tracking</button>
       <button role="tab" data-stab="broken">Broken?</button>
     </nav>
@@ -395,7 +395,7 @@
       <section class="spanel on" data-spanel="audit">
         <div class="score">
           <div class="score-num" id="audit-score">—</div>
-          <div class="score-text">
+          <div class="score-text" role="status">
             <b id="audit-title">Does your disguise hold?</b>
             <small id="audit-sub">Looks at this page the way the site does</small>
           </div>
@@ -437,7 +437,7 @@
       <section class="spanel" data-spanel="broken">
         <div class="score">
           <div class="score-num" id="fix-count">0</div>
-          <div class="score-text">
+          <div class="score-text" role="status">
             <b id="fix-title">Site not working?</b>
             <small id="fix-sub">Try one fix at a time, only for this site.</small>
           </div>

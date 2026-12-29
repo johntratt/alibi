@@ -9,6 +9,7 @@
   --muted: #98a2bf;
   --faint: #7783a6;
   --blue: #3b78ff;
+  --blue-deep: #2f66e6; /* under white text */
   --green: #35e0a1;
   --amber: #ffb547;
   --red: #ff5d6c;
@@ -326,8 +327,9 @@ body.site #view-site { transform: translateX(0); }
 }
 .reload svg { width: 16px; height: 16px; }
 .reload:hover { background: #253154; }
-.reload.due { background: var(--blue); color: #fff; }
-.reload.due:hover { background: #4f88ff; }
+.due { background: var(--blue-deep); color: #fff; }
+.due:hover { background: #3369eb; }
+:is(.reload, .icon-btn):disabled { opacity: 0.55; cursor: default; }
 
 /* With notes or a long message the rows move closer together, and scroll if even that isn't enough. */
 .view:is(:has(.notes p:not([hidden])), :has(#alert.long:not([hidden]))) .row { flex: 0 1 52px; min-height: 42px; padding-top: 2px; padding-bottom: 2px; }
@@ -374,7 +376,7 @@ h3 small { font-size: 11.5px; font-weight: 500; color: var(--muted); }
 .tiles button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px 10px; border: 0; border-radius: 14px; background: var(--bg-2); color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; box-shadow: inset 0 0 0 1px var(--line); }
 .tiles svg { width: 24px; height: 24px; }
 .tiles button:hover { color: var(--text); background: var(--bg-3); }
-.tiles button.on { color: #fff; background: linear-gradient(160deg, #4a84ff, #2a5fe6); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+.tiles button.on { color: #fff; background: linear-gradient(160deg, #3368ea, #2a5fe6); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
 .more { margin-top: 12px; }
 .more > summary { display: inline-flex; align-items: center; gap: 4px; padding: 4px 2px; list-style: none; font-size: 12.5px; font-weight: 600; color: #9fb6ff; cursor: pointer; }
 .more > summary::after { content: ""; width: 6px; height: 6px; margin: -3px 0 0 4px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); }
@@ -390,7 +392,7 @@ h3 small { font-size: 11.5px; font-weight: 500; color: var(--muted); }
 .seg.two { grid-template-columns: 1fr 1fr; }
 .seg button { height: 30px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
 .seg button:hover { color: var(--text); }
-.seg button.on { background: var(--blue); color: #fff; }
+.seg button.on { background: var(--blue-deep); color: #fff; }
 
 .group { border-radius: 14px; background: var(--bg-2); overflow: hidden; }
 .item {
@@ -550,3 +552,16 @@ option { background: var(--bg-2); color: var(--text); }
 .foot-note { color: var(--muted); font-size: 10.5px; align-self: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 8px; }
 
 :is(button, select, input[type="text"], a, summary):focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+/* Windows contrast themes take our colours away, and with them what is on and what is off */
+@media (forced-colors: active) {
+  .switch input + span, .track { border: 1px solid ButtonText; }
+  .switch input + span::before, .knob { forced-color-adjust: none; background: ButtonText; }
+  .switch input:checked + span, .power input:checked + .track { forced-color-adjust: none; background: Highlight; }
+  .switch input:checked + span::before, .power input:checked + .track .knob { background: HighlightText; }
+  .power input:checked + .track .on { color: HighlightText; }
+  :is(.tiles, .seg) button, .pill-btn, .alert-btn, .reload { border: 1px solid ButtonText; }
+  :is(.tiles, .seg) button.on, .due { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .tabs button.on::after { forced-color-adjust: none; background: Highlight; }
+  .checks li::before { forced-color-adjust: none; }
+}
