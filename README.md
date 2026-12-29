@@ -12,6 +12,14 @@ location and, if you want, language to match your VPN, and gives each site its o
   &nbsp;·&nbsp; <a href="PRIVACY.md">Privacy</a>
 </p>
 
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/djajecdhjkgdeldhpghabjelikchhdhp"><img src="https://img.shields.io/chrome-web-store/v/djajecdhjkgdeldhpghabjelikchhdhp?label=web%20store&amp;logo=googlechrome&amp;logoColor=white&amp;color=3b78ff&amp;labelColor=1c2641&amp;style=for-the-badge" alt="Chrome Web Store version" /></a>
+  <a href="https://github.com/johntratt/alibi/releases/latest"><img src="https://img.shields.io/github/v/release/johntratt/alibi?label=release&amp;logo=github&amp;logoColor=white&amp;color=3b78ff&amp;labelColor=1c2641&amp;style=for-the-badge" alt="Latest release" /></a>
+  <a href="https://github.com/johntratt/alibi/releases"><img src="https://img.shields.io/github/downloads/johntratt/alibi/total?label=downloads&amp;color=6a42e0&amp;labelColor=1c2641&amp;style=for-the-badge" alt="Downloads from GitHub" /></a>
+  <a href="https://github.com/johntratt/alibi/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/johntratt/alibi/ci.yml?branch=main&amp;label=tests&amp;labelColor=1c2641&amp;style=for-the-badge" alt="Tests" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/johntratt/alibi?label=license&amp;color=0f9a6b&amp;labelColor=1c2641&amp;style=for-the-badge" alt="MIT license" /></a>
+</p>
+
 Free, MIT license, no account, no analytics, no server of its own.
 
 > **Alibi works next to your VPN. It isn't a VPN or a kill switch, it can't stop every leak, and it doesn't make you
