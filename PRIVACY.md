@@ -64,7 +64,7 @@ Removing the extension deletes all of it.
 |---|---|
 | `userScripts`, `scripting`, access to all sites | Running the persona script in web pages before page scripts do. Any site can read your device, so it has to run on all of them; and the "is Brave randomizing this site?" check in the popup |
 | `declarativeNetRequestWithHostAccess` | Setting the `Accept-Language` header (and UA client hints for cross-OS personas) to match the persona, and blocking sites while your VPN is down or not confirmed |
-| `privacy` | Setting the browser's WebRTC IP-handling policy so WebRTC can't leak your real IP. While Alibi guards your VPN, it also turns off the browser's preloading, which connects to sites ahead of time |
+| `privacy` | Setting the browser's WebRTC IP-handling policy, which is meant to keep WebRTC from going around the VPN. While Alibi guards your VPN, it also turns off the browser's preloading, which connects to sites ahead of time |
 | `storage` | Saving the data listed above locally |
 | `alarms` | Re-checking the VPN exit on your chosen interval, changing your identity on the schedule you picked, trying a waiting update again, and, while Alibi guards your VPN, starting its background again within 30 seconds if the browser stopped it. Open pages start it sooner: they hold an empty line to the background, over which no page data is sent |
 | `system.display` | Reading your real screen size (in the popup and the setup page) so screen values stay plausible |

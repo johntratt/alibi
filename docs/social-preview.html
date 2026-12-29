@@ -1,67 +1,62 @@
 <!DOCTYPE html>
-<!-- Source of docs/social-preview.jpg (GitHub social preview, 1280x640). Render at 1280x640 and screenshot. -->
+<!-- Source of docs/social-preview.png (GitHub social preview). tools/store-images.js renders it at 1280x640, 1.5x.
+     Colours, globe, switch and cards are the popup's (popup.css). Few, big words: on a GitHub card it's about 350 px wide. -->
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <style>
+  * { box-sizing: border-box; }
   html, body { margin: 0; }
   body {
-    width: 1280px;
-    height: 640px;
-    overflow: hidden;
-    font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-    color: #eef1fa;
+    position: relative; width: 1280px; height: 640px; overflow: hidden;
+    font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; color: #eef1fa;
     background:
-      radial-gradient(70% 90% at 88% 10%, rgba(47, 107, 255, 0.55) 0%, rgba(47, 107, 255, 0) 60%),
-      radial-gradient(50% 60% at 0% 100%, rgba(53, 224, 161, 0.12) 0%, rgba(53, 224, 161, 0) 70%),
+      radial-gradient(75% 110% at 92% 0%, rgba(30, 190, 130, 0.55) 0%, rgba(30, 190, 130, 0) 68%),
+      linear-gradient(180deg, rgba(30, 190, 130, 0.16) 0%, rgba(30, 190, 130, 0.02) 75%, transparent 100%),
       #0a0f1d;
-    display: flex;
-    align-items: center;
     -webkit-font-smoothing: antialiased;
   }
-  .left { flex: 1; padding: 0 0 0 88px; }
-  .brand { display: flex; align-items: center; gap: 22px; }
-  .brand img { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 10px 30px rgba(47, 69, 214, 0.45); }
-  .brand span { font-size: 92px; font-weight: 800; letter-spacing: -0.05em; }
-  h1 { margin: 34px 0 0; font-size: 44px; line-height: 1.12; font-weight: 700; letter-spacing: -0.02em; max-width: 620px; }
+  .globe { position: absolute; top: -190px; right: -170px; width: 880px; height: 880px; color: rgba(255, 255, 255, 0.11); mask-image: linear-gradient(200deg, #000 35%, transparent 88%); }
+  .left { position: absolute; left: 76px; top: 72px; }
+  .brand { display: flex; align-items: center; gap: 20px; }
+  .brand img { width: 84px; height: 84px; }
+  .brand span { font-size: 76px; line-height: 84px; font-weight: 800; letter-spacing: -0.045em; padding-bottom: 8px; }
+  h1 { margin: 40px 0 0; font-size: 71px; line-height: 1.08; font-weight: 800; letter-spacing: -0.035em; }
   h1 em { font-style: normal; color: #35e0a1; }
-  .chips { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; max-width: 640px; }
-  .chip {
-    display: inline-flex; align-items: center; gap: 10px;
-    padding: 10px 18px; border-radius: 999px;
-    background: rgba(255, 255, 255, 0.07);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-    font-size: 21px; font-weight: 600;
-  }
-  .chip::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #35e0a1; }
-  .foot { margin-top: 40px; font-size: 22px; color: #8790ab; }
-  .foot b { color: #eef1fa; font-weight: 600; }
-  .right { width: 420px; padding-right: 96px; display: flex; justify-content: center; }
-  .phone {
-    width: 340px;
-    border-radius: 22px;
-    overflow: hidden;
-    transform: rotate(2.5deg);
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
-  }
-  .phone img { display: block; width: 100%; }
+  .foot { position: absolute; left: 78px; bottom: 62px; font-size: 27px; font-weight: 600; color: #a9b3cd; }
+  .right { position: absolute; right: 72px; top: 84px; width: 424px; }
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  .state { display: flex; align-items: center; gap: 16px; font-size: 32px; font-weight: 800; letter-spacing: 0.02em; color: #35e0a1; }
+  .state i { display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50%; background: #35e0a1; box-shadow: 0 0 0 9px rgba(53, 224, 161, 0.18); }
+  .state svg { width: 30px; height: 30px; }
+  .track { position: relative; width: 168px; height: 84px; border-radius: 99px; background: linear-gradient(180deg, #4bf0b4, #27c98c); box-shadow: 0 0 46px rgba(53, 224, 161, 0.4); font-size: 30px; line-height: 84px; font-weight: 800; color: #06291c; padding-left: 28px; }
+  .track::after { content: ""; position: absolute; right: 8px; top: 8px; width: 68px; height: 68px; border-radius: 50%; background: #fff; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); }
+  .card { margin-top: 44px; border-radius: 30px; background: rgba(10, 15, 29, 0.78); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.09); padding: 10px 34px; }
+  .fact { display: flex; align-items: center; gap: 24px; padding: 21px 0; }
+  .fact + .fact { border-top: 2px solid rgba(255, 255, 255, 0.07); }
+  .icon { display: grid; place-items: center; width: 66px; height: 66px; border-radius: 19px; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25); }
+  .icon svg { width: 38px; height: 38px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .fact small { display: block; font-size: 23px; line-height: 1.2; font-weight: 600; color: #98a2bf; }
+  .fact b { display: block; font-size: 35px; line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; }
 </style>
 </head>
 <body>
+  <svg class="globe" viewBox="0 0 200 200"><g fill="none" stroke="currentColor" stroke-width="0.7"><circle cx="100" cy="100" r="92"/><ellipse cx="100" cy="100" rx="62" ry="92"/><ellipse cx="100" cy="100" rx="24" ry="92"/><path d="M8 100h184M22 52h156M22 148h156"/></g></svg>
   <div class="left">
     <div class="brand"><img src="../icons/icon.svg" alt="" /><span>alibi</span></div>
-    <h1>Your VPN changed your IP.<br /><em>Now your browser agrees.</em></h1>
-    <div class="chips">
-      <span class="chip">Timezone</span>
-      <span class="chip">Language</span>
-      <span class="chip">WebRTC</span>
-      <span class="chip">Location</span>
-      <span class="chip">Coherent hardware</span>
-    </div>
-    <div class="foot"><b>Open source</b> · Chrome · Brave · Edge · github.com/johntratt/alibi</div>
+    <h1>Your VPN<br />changed your IP.<br /><em>Now your<br />browser agrees.</em></h1>
   </div>
+  <div class="foot">Free and open source · Chrome · Brave · Edge</div>
   <div class="right">
-    <div class="phone"><img src="popup-main.jpg" alt="" /></div>
+    <div class="top">
+      <div class="state"><i><svg viewBox="0 0 24 24" fill="none" stroke="#06291c" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5.500 12.500 4.300 4.200 8.700-9.200"/></svg></i>MATCHED</div>
+      <div class="track">ON</div>
+    </div>
+    <div class="card">
+      <div class="fact"><span class="icon" style="background:linear-gradient(145deg,#5b93ff,#2a5fe6)"><svg viewBox="0 0 24 24"><rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/></svg></span><div><small>VPN exit</small><b>Netherlands</b></div></div>
+      <div class="fact"><span class="icon" style="background:linear-gradient(145deg,#34d49a,#0f9a6b)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.200 2"/></svg></span><div><small>Browser clock</small><b>Amsterdam</b></div></div>
+      <div class="fact"><span class="icon" style="background:linear-gradient(145deg,#a583ff,#6a42e0)"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.200 7-11.300a7 7 0 1 0-14 0C5 14.800 12 21 12 21Z"/><circle cx="12" cy="9.700" r="2.500"/></svg></span><div><small>Location</small><b>Near your VPN</b></div></div>
+    </div>
   </div>
 </body>
 </html>

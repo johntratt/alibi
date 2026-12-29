@@ -11,15 +11,18 @@ depending on what testing turns up.
 | 1.5.0 | Dec 2026 (out) | First-run setup, private windows, all kinds of workers, more consistency checks |
 | 2.0.0 | Dec 2026 (out) | Major security update: private link to pages, faster and wider blocking when the VPN drops, honest status, threat model and network tests |
 | 2.1.0 | Dec 2026 (out) | Recognises the VPN by itself, notices a dropped VPN app in seconds, no moment without cover in frames, findings of a security audit |
+| 2.2.0 | Dec 2026 (out) | Works with or without a VPN, new look |
+| 2.3.x | Dec 2026 (out) | Stricter settings files, fixes from several security reviews, workers covered on more sites |
 | Next | 2027 | Firefox version |
 | Later | 2027 | Edge / Firefox listings, translations |
 
 ## 1.3.1: testing on more setups
 
-So far I've only tested properly on Brave 158 on Windows 11, with a VPN browser extension
-(Windscribe). That needs to change.
+The automated browser and network tests run on Windows 11 in Chrome for Testing, Edge and Brave, and one real VPN
+extension (Windscribe) was tested in all three. The table below is for checks by hand, which so far were only done on Brave 158.
+Real VPN apps, macOS and Linux haven't been tested at all. That needs to change.
 
-### Browsers
+### Browser test matrix
 
 ✓ = tested and passing, blank = not tested yet.
 
@@ -60,8 +63,7 @@ So far I've only tested properly on Brave 158 on Windows 11, with a VPN browser 
 
 - [x] Hide fonts that a stock install wouldn't have, through `FontFace`, `document.fonts.check()`
   and `queryLocalFonts()`. Needs a baseline list per OS (Windows 10/11, macOS 14/15, common
-  Linux distros). Sites that measure text in the layout will still see real fonts, so this
-  needs to be documented honestly.
+  Linux distros). Text measured in the page's layout is covered too, since a later version.
 - [x] First-run setup (a page of its own since 1.5.0): turn on User Scripts, pick your VPN type, check the exit
 - [ ] A page listing the sites where Alibi is off, with search and remove
 - [x] Per-site rules ("Site broken?"), including "keep my real timezone", and presets
@@ -116,7 +118,7 @@ So far I've only tested properly on Brave 158 on Windows 11, with a VPN browser 
 ## Won't happen (can't be done from an extension)
 
 - TLS/JA4 and HTTP/2 fingerprints, header order
-- CSS stuff: `@media` screen size, system colours, fonts measured through layout, emoji
+- CSS stuff: `@media` screen size, system colours, emoji
   rendering, scrollbar width
 - IP reputation. If the VPN uses a datacenter range, sites can tell
 - Service workers (Alibi can only block new ones)
