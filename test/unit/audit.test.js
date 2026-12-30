@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreAudit, tzOffset, parseAcceptLanguage, sameLanguages, auditVerdict } from '../../lib/audit.js';
+import { auditContext, scoreAudit, tzOffset, parseAcceptLanguage, sameLanguages, auditVerdict } from '../../lib/audit.js';
 
 const YEAR = 2026;
 const JAN = Date.UTC(YEAR, 0, 15, 12);
@@ -200,4 +200,11 @@ test('the verdict says "Everything matches" only when nothing is off', () => {
   assert.equal(auditVerdict(rows('bad', 'warn', 'ok')), '1 mismatch found');
   assert.equal(auditVerdict(rows('bad', 'bad')), '2 mismatches found');
   assert.equal(auditVerdict(rows('info')), 'Nothing to compare here');
+});
+
+test('while sites are blocked, a page is compared with the last VPN, not with home', () => {
+  const settings = { enabled: true, vpn: { type: 'system', syncTimezone: true, geolocation: 'vpn' }, excludedSites: [], siteRules: {}, modules: {} };
+  const state = { settings, geo: { ip: '198.51.100.9', countryCode: 'GR', timezone: 'Europe/Athens' }, vpnGeo: exit, persona: null, real: null };
+  assert.equal(auditContext({ ...state, status: { lastVpn: true } }, 'a.test').expectTz, 'Europe/Sofia');
+  assert.equal(auditContext({ ...state, status: { lastVpn: false } }, 'a.test').expectTz, 'Europe/Athens');
 });

@@ -224,8 +224,8 @@ never produces, and lie detectors look for them:
   parameters. These come from BoringSSL and the network stack and always say "this
   is Chrome N on <real OS stack>". `declarativeNetRequest` cannot touch them.
 * **Header order** and the casing of headers Chrome sends, `Sec-CH-UA` GREASE brand
-  generation, and unsolicited vs. requested client hints. dNR can't express "only
-  set if the server asked via `Accept-CH`".
+  generation. dNR can't express "only set if present" either: Alibi takes the
+  high-entropy hints out, and sets them for the sites it saw asking (`Accept-CH`).
 * **CSS-level leaks**: `@media` device-width/resolution, system colors (CreepJS's
   `hasKnownBgColors`-style checks), installed fonts, emoji glyph metrics, scrollbar
   width, form-control rendering.

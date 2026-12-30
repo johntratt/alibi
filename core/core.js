@@ -29,7 +29,17 @@ function alibiCore(cfg, G, ctx) {
   }
   const api = ctx.api || makeApi(cfg, ctx.link, ctx.family);
   const ErrorC = G.Error;
-  if (!ctx.redo && wsHas(api.family.patched, FP)) return null; // by this one, or by the page above
+  if (!ctx.redo && wsHas(api.family.patched, FP)) { // by this one, or by the page above
+    if (ctx.link) {
+      api.lend(ctx.link);
+      api.ownPolicy(ctx.link, FP);
+    }
+    const refont = wmGet(api.family.refont, FP);
+    if (refont) refont();
+    const rewatch = wmGet(api.family.rewatch, FP);
+    if (rewatch) rewatch();
+    return null;
+  }
   wsAdd(api.family.patched, FP);
   if (ctx.link) api.serve(ctx.link, G);
 
@@ -81,8 +91,8 @@ function alibiCore(cfg, G, ctx) {
     }
     return null;
   };
-  const remember = (target, key, kind, hook, set) => {
-    if (log) arrPush(log.hooks, { __proto__: null, target, key, kind, hook, set, used: false });
+  const remember = (target, key, kind, hook, set, first, orig) => {
+    if (log) arrPush(log.hooks, { __proto__: null, target, key, kind, hook, set, standIn: first, orig, used: false });
     return hook;
   };
 
@@ -111,7 +121,7 @@ function alibiCore(cfg, G, ctx) {
       remember(target, key, 'call', w, (f, o) => {
         run = f || ((self, args, native) => rApply(native, self, args));
         base = o || base;
-      });
+      }, impl, orig);
     }
     change(target, key, { value: w, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
     return orig;
@@ -142,7 +152,7 @@ function alibiCore(cfg, G, ctx) {
         remember(target, key, 'get', nd.get, (f, o) => {
           run = f || ((self, native) => rApply(native, self, []));
           base = o || base;
-        });
+        }, get, og);
       }
     }
     if (set) {
@@ -164,7 +174,7 @@ function alibiCore(cfg, G, ctx) {
         remember(target, key, 'set', nd.set, (f, o) => {
           run = f || ((self, v, native) => { rApply(native, self, [v]); });
           base = o || base;
-        });
+        }, set, os);
       }
     }
     change(target, key, nd);
@@ -216,7 +226,7 @@ function alibiCore(cfg, G, ctx) {
       use(traps);
       P = new Proxy(Orig, handler);
       wmSet(registry, P, nativeSrc(Orig));
-      remember(owner, key, 'new', P, use);
+      remember(owner, key, 'new', P, use, traps, Orig);
     }
     change(owner, key, { value: P, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
     try {
@@ -234,7 +244,16 @@ function alibiCore(cfg, G, ctx) {
    */
   const then = (p, done, failed) => {
     rDefine(p, 'constructor', { value: undefined, configurable: true });
-    return rApply(pThen, p, [done, failed]);
+    return rApply(pThen, p, [done, failed || cleaned]);
+  };
+  const cleaned = (e) => { throw scrub(e, ErrorC); };
+  /** The browser's own promise, but what it fails with doesn't name Alibi. Something that isn't a promise stays. */
+  const tidied = (p) => {
+    try {
+      return then(p);
+    } catch (_) {
+      return p;
+    }
   };
   /** Reads `key` of an object of class `name` with the browser's own getter, which a page can't replace. */
   const reader = (name, key) => {
@@ -255,7 +274,7 @@ function alibiCore(cfg, G, ctx) {
   const NAVP = (G.Navigator || G.WorkerNavigator || ObjCreate(null)).prototype;
 
   // What the parts get. No prototype: a getter a page put on Object.prototype must not see it.
-  const K = { __proto__: null, FP, api, reader, hookMethod, cfg, G, M, toRealm, realmFreeze, hookAccessor, spoofGetter, then, keyed, ctx, hookCtor, onMove, isWorker, change, log, ErrorC, site, NAVP };
+  const K = { __proto__: null, FP, api, reader, hookMethod, cfg, G, M, toRealm, realmFreeze, hookAccessor, spoofGetter, then, tidied, keyed, ctx, hookCtor, onMove, isWorker, change, log, ErrorC, site, NAVP, hear: null };
   // The order counts: the function texts first, and the counter last, so that it sees what the page got.
   coverToString(K);
   coverNavigator(K);

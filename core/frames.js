@@ -1,9 +1,15 @@
 // Same-origin frame propagation (synchronous)
 function coverFrames(K) {
-  const { cfg, G, api, isWorker, log, hookMethod, hookAccessor, then, ErrorC } = K;
+  const { cfg, G, api, reader, isWorker, log, hookMethod, hookAccessor, then, ErrorC } = K;
   function patchWindow(w) {
     if (!w || w === G || api.off) return;
     try {
+      // Most are covered already, and this runs for every element a page adds. The core would find out too, only later.
+      if (!api.next && wsHas(api.family.patched, w.Function.prototype)) {
+        const refont = wmGet(api.family.refont, w.Function.prototype);
+        if (refont) refont();
+        return;
+      }
       const c = ObjCreate(null);
       c.api = api;
       if (api.next) { // the stand-ins are gone: what this frame would do now
@@ -11,7 +17,7 @@ function coverFrames(K) {
         alibiCore(api.next.cfg, w, c);
         return;
       }
-      if (log) c.log = newLog();
+      if (log) c.log = newLog(w);
       if (alibiCore(cfg, w, c) && log) arrPush(api.realms, { __proto__: null, G: w, log: c.log });
     } catch (_) { /* cross-origin or detached */ }
   }
@@ -63,9 +69,15 @@ function coverFrames(K) {
     }
     if (DocP) {
       for (const k of each(['append', 'prepend', 'replaceChildren', 'moveBefore', 'execCommand'])) hookMethod(DocP, k, after);
-      for (const k of each(['write', 'writeln'])) hookMethod(DocP, k, after);
-      hookMethod(DocP, 'open', (self, args, orig) => {
+      // A document that is opened again takes every listener off its window, also ours. Where it's still there, this adds none.
+      const opened = (self, args, orig) => {
         const r = after(self, args, orig);
+        if (K.hear) K.hear();
+        return r;
+      };
+      for (const k of each(['write', 'writeln'])) hookMethod(DocP, k, opened);
+      hookMethod(DocP, 'open', (self, args, orig) => {
+        const r = opened(self, args, orig);
         if (args.length > 2) patchWindow(r); // then it's window.open()
         return r;
       });
@@ -79,12 +91,26 @@ function coverFrames(K) {
     }
     for (const C of each(['HTMLSelectElement', 'HTMLOptionsCollection'])) hookMethod(G[C] && G[C].prototype, 'add', after);
     // Frames in the page's own HTML: the browser calls this before it runs the next script there.
-    if (G.MutationObserver && G.document.readyState === 'loading') {
-      const parsed = new G.MutationObserver(patchFrames);
-      parsed.observe(G.document, { __proto__: null, childList: true, subtree: true });
-      const stop = parsed.disconnect;
-      docAdd(G.document, 'DOMContentLoaded', () => { patchFrames(); rApply(stop, parsed, []); }, { __proto__: null, capture: true, once: true });
-    }
+    // A frame's page comes after an empty one, and the browser keeps the window for it, not the document: then once more.
+    const MutationC = G.MutationObserver;
+    const observe = MutationC && MutationC.prototype.observe;
+    const stop = MutationC && MutationC.prototype.disconnect;
+    const stateOf = reader('Document', 'readyState');
+    let watched = null;
+    const watch = () => {
+      const now = G.document;
+      if (now === watched) return;
+      watched = now;
+      if (MutationC && stateOf(now) === 'loading') {
+        const parsed = new MutationC(patchFrames);
+        rApply(observe, parsed, [now, { __proto__: null, childList: true, subtree: true }]);
+        docAdd(now, 'DOMContentLoaded', () => { patchFrames(); rApply(stop, parsed, []); }, { __proto__: null, capture: true, once: true });
+      }
+      // <object>/<embed> load their page later: patch before the page's own load handlers run
+      docAdd(now, 'load', patchFrames, true);
+    };
+    watch();
+    wmSet(api.family.rewatch, G.Function.prototype, watch);
     const RangeP = G.Range && G.Range.prototype;
     if (RangeP) for (const k of each(['insertNode', 'surroundContents'])) hookMethod(RangeP, k, after);
     const FragP = G.DocumentFragment && G.DocumentFragment.prototype;
@@ -97,8 +123,6 @@ function coverFrames(K) {
         patchFrames();
       });
     }
-    // <object>/<embed> load their page later: patch before the page's own load handlers run
-    docAdd(G.document, 'load', patchFrames, true);
     for (const C of each([G.HTMLIFrameElement, G.HTMLFrameElement, G.HTMLObjectElement])) {
       if (!C) continue;
       hookAccessor(C.prototype, 'contentWindow', (self, og) => {

@@ -2,18 +2,51 @@
 
 ## 2.3.4
 
-Fixes from two more reviews, one of the disguise and one of everyday use. Each has a test.
+Fixes from several more reviews of the disguise and of everyday use, nearly all with a test of their own.
 
-- **The check said "It works" on pages where Alibi wasn't running**, and *Check every site* could show a green tick there: a real device agrees with itself. Now there is no score, only the reason Alibi isn't running.
+- **A site or an ad could turn Alibi off inside a frame made only for that**, and read your real timezone, processor and graphics card there. 2.3.3 has this too.
+  Such a frame now keeps made-up values, whatever it does to the browser's own functions. The price: frames cut off from their page, like many ads, start about 15 to 25 ms later each.
+- **A site you had allowed your location could get the real one** through a frame cut off from the page, although Alibi was set to change or hide it. 2.3.3 has this too.
+- **After a VPN drop, a WebSocket opened by a sandboxed frame's first script stayed open.** It is closed now like the others. 2.3.3 has this too.
+- **After a VPN drop, a page that came from sending a form could keep its connection open**, on sites where Alibi is off. Such pages are now taken away like the others, and the form isn't sent again.
+- **The check said "It works" on pages where Alibi wasn't running**, and *Check every site* could show a green tick there: a real device agrees with itself. Now there is no score, only the reason Alibi isn't running. And it tells you when frames or workers of the page run without Alibi.
 - **Typed text could be lost.** *Reload in background* reloaded tabs without looking for typed text, and *Reload all* missed some editors. Such tabs are now left alone and marked **OLD**.
+  Pictures pasted into an empty editor, emptied fields (not emptied editors), sliders and a payment's result inside a frame count too.
+  The update itself did it too, to pages opened in the last three seconds before it. Typed text stays now, except in tabs the browser restores at its start with a new version of Alibi.
 - **With the keyboard you could reach hidden buttons in the popup**, and one of them turned VPN blocking off.
 - **While sites are blocked, the popup no longer offers to reload** an open page, which would have taken it away.
-- **A site could find out which of your installed fonts Alibi hides.** `document.fonts` now answers as if they weren't there.
+- **A site could find out which of your installed fonts Alibi hides**: by asking `document.fonts`, in the first page of a frame or a popup, or by reading its own worker's code, which had their names in it.
+  These are closed. What a stylesheet can still find is in the [threat model](THREAT_MODEL.md).
+- **Some sites didn't show their own font** if you have one of the same name installed: the text was in a plain font instead. That hit fonts in one file for all weights, and those used at another weight than their own. In return, one case is new: text that asks for a wider style than the font has is now in the next font.
+- **A video call could keep the address of the VPN server before**, in the description a site reads, after your VPN changed servers.
+- **A page opened while Alibi was being updated could see your real timezone and device**, in some setups for several seconds: the browser takes the page scripts away then.
+  Such a page, also one that is reloaded, is now stopped before its first script, and opened again once they are back. What is left is the moment in which the browser runs neither version: up to about half a second in our tests, rarely longer on a busy computer. A page from that moment is opened again a few seconds later, unless it may hold typed text, like an open editor: then it stays, and the popup says it isn't protected.
+  A form sent just then isn't sent again; its result may not be shown.
+- **A frame inside a frame of the same site could see your real timezone and processor**, when its page never came or came late. 2.3.3 has this too.
+- **A page with a frame that hadn't loaded yet, like a video further down, was called "partly protected"** and taken away when the VPN dropped, with the text typed there. It counts as covered now.
+- **After a browser start, a tab with the answer to a form stayed blocked**, and loading it again could send the form once more. It opens without the form now.
+  For this, Alibi remembers which pages were the answer to a form, as fingerprints and not as addresses: see PRIVACY.md.
+- **A page with a frame in which no script may run** (`<iframe sandbox>`, common in mail) was called "partly protected", and was taken away with its typed text when the VPN dropped. Nothing in such a frame can read your device, so it counts as covered now.
+- **A page still loading during an update** is loaded again if one of its files failed in that moment, unless you typed something there.
+- **While sites are blocked, the popup's check could compare a page with your own country** instead of the last VPN's, and call the clock wrong.
+- **After an update, Alibi could reload the page a form had led to**, and the browser then offered to send the form again. Now it opens that page without the form. That only happens to a page neither version covered, and to some opened in the last three seconds before the update.
+  With *Reload all* or *Reload in background*, a VPN change after an update can still make the browser ask, or load a page again that holds the answer to a form in a frame.
+- **A site's error reports could name Alibi.** They now name the site's own file and, in nearly every case, the right line. That goes for failed requests in workers too.
+- **The made-up graphics card is closer to your real one in speed.** Before, a slow card could claim to be one almost three times faster, and a page can measure that. One laptop chip, AMD's Radeon 680M, still does: Alibi knows no closer relative of it for sure. You may get another card once with this version.
+- **A page and its frames share a shared worker again.** Each frame had one of its own, so sites whose frames talk through one could fail.
+  A frame with other security rules than its page still gets its own. Workers also start again in a frame with stricter rules than its page.
+- **Another system chosen: sites get its details only when they ask**, as Chrome does it. Alibi sent them to every site.
+  A site that asks in its very first answer gets them from the next page on. One that asks inside the page (`<meta>`) doesn't get them, nor does any while a private window is open that Alibi may run in.
+- On a computer with many added fonts, text drawn on a canvas is faster, and so are frames nested many levels deep.
 - Another system chosen: a microphone or camera in use has the made-up name too, not its real one.
-- Location set to *Hidden*: the permission says so as well. `Intl` names a language the same way everywhere, and a call's description stays the same object.
-- A worker whose file is missing no longer raises an error on the page.
+- Location set to *Hidden*: the permission says so as well. `Intl` names a language the same way everywhere, also Norwegian, and a call's description stays the same object.
+- A worker whose file is missing or refused, or has a mistake in it, causes the same events as without Alibi. When the server sends a web page instead of the file, the text and the file's name still differ.
+- Some workers didn't start when the server gave their file the wrong type: shared ones from a page's first script, and those on sites with strict security rules.
+- Live updates (`EventSource`) stayed dead after a VPN drop. The page now hears that they ended, so it can connect again.
+- Workers in sandboxed frames got their first message two seconds late.
+- A tab could crash when a page used a function of an empty frame to read a canvas, as some sites do that compare devices. The mistake is the browser's, but Alibi set it off.
 - *No VPN*: loading a settings file no longer asks for your address.
-- The popup says when a tab needs a reload after you turn Alibi or a shield off for a site. Switches can be seen in Windows contrast themes, controls have names for screen readers, and white text on blue is easier to read.
+- The popup says when a tab needs a reload after you turn Alibi or a shield on or off, also when you open it again later and in other tabs. After you reload from there, it no longer calls the page protected before it has looked. Switches can be seen in Windows contrast themes, controls have names for screen readers, and white text on blue is easier to read.
 - *Video calls* says "VPN address only" instead of "No leaks".
 - The setup page remembers *No VPN*, and says why a check can't run. Countries whose zones show the same time, like Germany, no longer ask for your city.
 

@@ -5,7 +5,7 @@
 // seven, which are the computer's own. It is there for the many scripts that hash what they get.
 // The white picture has nothing in it to compare.
 function coverCanvas(K) {
-  const { cfg, G, M, api, reader, hookMethod, noisePixels, noiseFloatPixels } = K;
+  const { cfg, G, M, api, reader, hookMethod, tidied, noisePixels, noiseFloatPixels } = K;
   if (M.canvas) {
     const blank = !!cfg.blank;
     const most = blank ? Infinity : MAX_NOISE_PIXELS;
@@ -24,6 +24,8 @@ function coverCanvas(K) {
     const c2dDraw = C2D && C2D.drawImage;
     const c2dAttributes = C2D && C2D.getContextAttributes;
     const oc2dAttributes = OC2D && OC2D.getContextAttributes;
+    if (c2dAttributes) wmSet(api.family.formats, C2D, c2dAttributes);
+    if (oc2dAttributes) wmSet(api.family.formats, OC2D, oc2dAttributes);
     const c2dStyle = C2D && rGOPD(C2D, 'fillStyle').set;
     const oc2dStyle = OC2D && rGOPD(OC2D, 'fillStyle').set;
     const c2dRect = C2D && C2D.fillRect;
@@ -113,7 +115,17 @@ function coverCanvas(K) {
       if (!P || !gc || blank) continue;
       hookMethod(P, 'getContext', (self, args, orig) => {
         const ctx = rApply(orig, self, args);
-        if (ctx && canvasOf(ctx)) wsAdd(twoD, self); // by what it is, not by the name the page gave
+        if (ctx && canvasOf(ctx)) {
+          wsAdd(twoD, self); // by what it is, not by the name the page gave
+          // The first time in a window: a page can use another window's function itself, and the browser would crash at ours.
+          const own = rGetProto(ctx);
+          if (!wsHas(api.family.asked, own)) {
+            wsAdd(api.family.asked, own);
+            try {
+              formatOf(self, gc);
+            } catch (_) { /* not needed now */ }
+          }
+        }
         return ctx;
       });
     }
@@ -144,9 +156,13 @@ function coverCanvas(K) {
     }
     K.emptyOf = emptyOf;
     /** Wide colours and 16 bits stay what they are in the copy: options for its context and for reading its pixels. */
-    function formatOf(src, getContext, attributes) {
-      if (!attributes || !wsHas(twoD, src)) return { __proto__: null };
-      const a = rApply(attributes, rApply(getContext, src, ['2d']), []);
+    // Asked with the function of the window the canvas is from: the browser crashes when another window's was the first.
+    function formatOf(src, getContext) {
+      if (!wsHas(twoD, src)) return { __proto__: null };
+      const ctx = rApply(getContext, src, ['2d']);
+      const attributes = wmGet(api.family.formats, rGetProto(ctx));
+      if (!attributes) return { __proto__: null };
+      const a = rApply(attributes, ctx, []);
       return { __proto__: null, colorSpace: a.colorSpace, colorType: a.colorType, pixelFormat: a.colorType === 'float16' ? 'rgba-float16' : 'rgba-unorm8' };
     }
     // Make a noised copy of `src` as an HTMLCanvasElement (sync) or OffscreenCanvas.
@@ -155,7 +171,7 @@ function coverCanvas(K) {
       const c = rApply(docCreate, doc, ['canvas']);
       rApply(hceSetW, c, [w]);
       rApply(hceSetH, c, [h]);
-      const as = formatOf(src, hceGetContext, c2dAttributes);
+      const as = formatOf(src, hceGetContext);
       const cx = rApply(hceGetContext, c, ['2d', as]);
       rApply(c2dDraw, cx, [src, 0, 0]);
       const id = rApply(c2dGetImageData, cx, [0, 0, w, h, as]);
@@ -167,7 +183,7 @@ function coverCanvas(K) {
     function noisedCopyOffscreen(src, w, h) {
       if (blank) return blankOf(src, w, h, false);
       const c = new OC(w, h);
-      const as = formatOf(src, ocGetContext, oc2dAttributes);
+      const as = formatOf(src, ocGetContext);
       const cx = rApply(ocGetContext, c, ['2d', as]);
       rApply(oc2dDraw, cx, [src, 0, 0]);
       const id = rApply(oc2dGetImageData, cx, [0, 0, w, h, as]);
@@ -203,7 +219,7 @@ function coverCanvas(K) {
         try {
           rApply(ocW, self, []);
         } catch (_) {
-          return rApply(orig, self, args); // the browser's own answer: a promise that fails
+          return tidied(rApply(orig, self, args)); // the browser's own answer: a promise that fails
         }
         const given = args[0];
         if (given !== null && (typeof given === 'object' || typeof given === 'function')) { // read first, as above
@@ -216,15 +232,15 @@ function coverCanvas(K) {
         }
         const w = rApply(ocW, self, []);
         const h = rApply(ocH, self, []);
-        if (!w || !h || w * h > most || !wantsNoise(self)) return rApply(orig, blank ? emptyOf(false) : self, args);
+        if (!w || !h || w * h > most || !wantsNoise(self)) return tidied(rApply(orig, blank ? emptyOf(false) : self, args));
         let copy;
         try {
           copy = noisedCopyOffscreen(self, w, h);
         } catch (e) {
           if (blank) throw e;
-          return rApply(orig, self, args);
+          return tidied(rApply(orig, self, args));
         }
-        return rApply(orig, copy, args);
+        return tidied(rApply(orig, copy, args));
       });
     }
     const either = (html, off) => (cv) => {

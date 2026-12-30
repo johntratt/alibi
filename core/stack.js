@@ -14,6 +14,7 @@ const isOurs = (line) => {
 // lines out of the text doesn't help. These read such an object, whatever the page does to them.
 let siteUrl = null;
 let siteLine = null;
+let siteColumn = null;
 try {
   const was = rGOPD(Error, 'prepareStackTrace');
   let sites = null;
@@ -24,7 +25,33 @@ try {
   const proto = rGetProto(sites[0]);
   siteUrl = uncurry(proto.getScriptNameOrSourceURL);
   siteLine = uncurry(proto.getLineNumber);
+  siteColumn = uncurry(proto.getColumnNumber);
 } catch (_) { /* not V8's */ }
+const FRAME_RE = /^ {4}at (?:.* \()?(\S+):(\d+):(\d+)\)?$/;
+const TEXT_RE = /<anonymous>:(\d+):(\d+)\)?$/; // code from a text (eval): the browser names no file
+const places = new WeakMap(); // for pages with a stack format of their own, see scrub
+/** Where the page's own code was when `e` was thrown: [file, line, column] from its cleaned stack, or null. */
+function placeOf(e) {
+  try {
+    const seen = e !== null && typeof e === 'object' && wmGet(places, e);
+    if (seen) return seen;
+    const stack = '' + e.stack;
+    // the message comes first, and can hold lines that look like these
+    const own = rGOPD(e, 'message');
+    const said = own && typeof own.value === 'string' ? strIndexOf(stack, own.value) : -1;
+    const lines = strSplit(said === -1 ? stack : strSlice(stack, said + own.value.length), '\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (strSlice(lines[i], 0, 7) !== '    at ' || isOurs(lines[i])) continue;
+      const m = reExec(FRAME_RE, lines[i]);
+      const t = reExec(TEXT_RE, lines[i]);
+      if (!m && !t) continue; // the browser's own
+      const at = t ? ['', +t[1], +t[2]] : [m[1], +m[2], +m[3]];
+      wmSet(places, e, at);
+      return at;
+    }
+  } catch (_) { /* thrown without a stack */ }
+  return null;
+}
 const captureStack = Error.captureStackTrace;
 const isOurSite = (site) => isOurs(`${siteUrl(site)}:${siteLine(site)}:1`);
 
@@ -50,6 +77,7 @@ function scrub(e, ErrorC, hook) {
         const kept = [];
         let top = 0;
         for (let i = 0; i < sites.length; i++) if (!isOurSite(sites[i])) arrPush(kept, sites[i]); else if (!kept.length) top++;
+        if (kept.length && siteUrl(kept[0])) wmSet(places, err, ['' + siteUrl(kept[0]), siteLine(kept[0]), siteColumn(kept[0])]);
         onTop = top > 0 && top + kept.length === sites.length;
         return onTop && hook ? '' : rApply(own, ErrorC, [err, kept]);
       };

@@ -130,6 +130,7 @@
     if (Object.hasOwn(self, 'alibiVeilDevice')) line.dispatchEvent(new Event('device'));
     if (Object.hasOwn(self, 'alibiVeilClock')) line.dispatchEvent(new Event('clock'));
     if (Object.hasOwn(self, 'alibiVeilBlank')) line.dispatchEvent(new Event('blank'));
+    if (Object.hasOwn(self, 'alibiVeilPlace')) line.dispatchEvent(new Event('place'));
     if (Object.hasOwn(self, 'alibiVeilHeld')) line.dispatchEvent(new Event('held'));
   };
   const watcher = new MutationObserver(() => close()); // the page's first script is next

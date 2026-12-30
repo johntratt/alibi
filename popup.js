@@ -1,6 +1,6 @@
 // Alibi popup. Extension pages are never spoofed, so this page can read REAL GPU/screen facts.
 import { shortGpu } from './lib/personas.js';
-import { checkTab } from './lib/sitecheck.js';
+import { checkTab, notCovered } from './lib/sitecheck.js';
 import { auditVerdict } from './lib/audit.js';
 import { send } from './lib/send.js';
 import { realGpu, realScreen, userScriptsSwitch } from './lib/realfacts.js';
@@ -124,10 +124,7 @@ async function detectFarbling() {
 /** Runs in the page, but not everywhere: frames without Alibi, or workers that had to start without it. */
 function gaps() {
   if (!covered || !covered.page) return '';
-  const out = [];
-  if (covered.covered < covered.frames) out.push(`${covered.frames - covered.covered} of ${covered.frames} frames`);
-  if (covered.plain) out.push(`${covered.plain} background worker${covered.plain === 1 ? '' : 's'}`);
-  return out.join(' and ');
+  return notCovered(covered);
 }
 const EARLY_NOTE_MS = 10 * 60_000;
 
@@ -163,7 +160,12 @@ function braveConflict() {
   return farbling === true && s.deferToBrave === false && !!site && !s.excludedSites.includes(site);
 }
 
-let reloadDue = false; // a setting changed since this popup opened: the tab still has the old ones
+let reloads = 0; // how often the popup reloaded the tab: an answer from before is out of date
+let reloadDue = false; // a setting changed since the page began: the tab still has the old ones
+function nowDue() {
+  reloadDue = true;
+  if (tab && tabHost()) send('tabDue', { tabId: tab.id, now: true }).catch(() => {});
+}
 let privateAllowed = null; // may Alibi run in private windows? null: not asked yet
 
 function setTone(el, tone) {
@@ -221,7 +223,7 @@ function render() {
   else if (s.enabled && mode === 'userScripts' && uncovered()) alertText = emptyWindow() ? 'A site opened this window, and Alibi isn’t running in it. Close it if you don’t need it.' : 'Alibi isn’t running in this tab. Reload it.';
   else if (s.enabled && mode === 'userScripts' && gaps()) alertText = `${gaps()} on this page can see your real device.`;
   else if (s.enabled && mode === 'userScripts' && covered && covered.dead) alertText = `Part of this page may not work: ${covered.dead} background worker${covered.dead === 1 ? '' : 's'} didn’t start. If something is missing here, turn off Workers under “Site broken?”.`;
-  else if (s.enabled && braveConflict()) alertText = 'Brave’s fingerprint blocking is on for this site.';
+  else if (s.enabled && mode === 'userScripts' && braveConflict()) alertText = 'Brave’s fingerprint blocking is on for this site.';
   else if (s.enabled && mode === 'userScripts' && ['stale', 'unknown'].includes(conn.state)) alertText = 'You’re disguised, but Alibi can’t check your VPN.';
   else if (s.enabled && mode === 'userScripts' && ['unguarded', 'unproven'].includes(conn.state)) alertText = 'You’re disguised, but Alibi doesn’t see your VPN.';
   else if (s.enabled && mode === 'userScripts' && covered === null && unconfirmed()) alertText = 'This tab doesn’t answer. It may be busy.';
@@ -282,7 +284,7 @@ function render() {
 
   // quick facts: green only for what holds right now. Without a confirmed VPN, what Alibi matches is
   // your home connection or the last exit seen; and where it doesn't run, sites get the real values.
-  const running = s.enabled && mode === 'userScripts' && conn.spoof !== false;
+  const running = s.enabled && mode === 'userScripts' && conn.spoof !== false && !offHere();
   const atHome = conn.state === 'home' && isHome(geo, s.home, s.connection && s.connection.homeMatch);
   const good = conn.state === 'vpn' ? 'ok' : ['novpn', 'off'].includes(conn.state) ? 'info' : 'warn';
   const tzVal = $('fact-tz');
@@ -301,7 +303,7 @@ function render() {
   else { rtc.textContent = s.webrtc.jsMode === 'relay' ? 'Relay only' : callsShow; setTone(rtc, 'ok'); }
   const g = $('fact-geo');
   const gm = !running || !s.modules.geolocation ? 'real' : vpnOn ? s.vpn.geolocation : s.vpn.geolocation === 'block' ? 'block' : 'real';
-  g.textContent = { vpn: status && status.lastVpn ? 'Near your last VPN' : atHome ? 'Near your home' : conn.state === 'novpn' ? 'Near you' : good === 'ok' ? 'Near your VPN' : 'Near your last VPN', block: 'Blocked', real: 'Real' }[gm];
+  g.textContent = { vpn: conn.state !== 'novpn' && geo && geo.provider === 'manual' ? 'Near the country you picked' : status && status.lastVpn ? 'Near your last VPN' : atHome ? 'Near your home' : conn.state === 'novpn' ? 'Near you' : good === 'ok' ? 'Near your VPN' : conn.state === 'unproven' ? 'Near this network' : 'Near your last VPN', block: 'Blocked', real: 'Real' }[gm];
   setTone(g, gm === 'real' ? null : gm === 'vpn' ? good : 'ok');
 
   // this site
@@ -312,7 +314,7 @@ function render() {
   const blocked = !!site && isBlocked();
   const due = !!site && !blocked && (reloadDue || staleTab);
   for (const id of ['reload-tab', 'reload-tab-2', 'reload-tab-3']) { $(id).classList.toggle('due', due); $(id).disabled = blocked; }
-  $('reload-text').textContent = blocked ? 'Reload once the VPN is back' : staleTab ? 'VPN changed: reload tab' : due ? 'Reload tab to apply' : 'Reload tab';
+  $('reload-text').textContent = blocked ? 'Reload once the VPN is back' : staleTab ? 'Reload tab to match' : due ? 'Reload tab to apply' : 'Reload tab';
   $('site-note').textContent = !site ? 'Alibi only runs on web pages' : !s.enabled ? 'Alibi is paused'
     : s.excludedSites.includes(site) ? 'Off for this site'
     : (() => {
@@ -526,7 +528,29 @@ const isBlocked = () => !!(state.settings.enabled && state.status && state.statu
 /** The page starts anew, with every setting as it is now. Not while sites are blocked: that would only take it away. */
 function reloadHere() {
   reloadDue = isBlocked();
-  if (tab && !reloadDue) chrome.tabs.reload(tab.id, { bypassCache: true });
+  if (!tab || reloadDue) return;
+  reloads++;
+  // Until a page that began later is there. From before the reload, not when the background hears of it: the new page can be there first.
+  send('tabDue', { tabId: tab.id, now: Date.now() - 100 }).catch(() => {});
+  // what was found out about the page before doesn't count any more
+  covered = null;
+  $('site-summary').textContent = 'Test it, or fix a broken site';
+  const { id } = tab;
+  let begun = false;
+  const again = (tabId, change) => {
+    if (tabId !== id) return;
+    begun ||= change.status === 'loading';
+    if (change.status === 'complete') chrome.tabs.onUpdated.removeListener(again); // `lookAgain` does the rest
+  };
+  chrome.tabs.onUpdated.addListener(again);
+  chrome.tabs.reload(id, { bypassCache: true });
+  // The answer to a form: the browser asks first whether to send it again, and the page stays as it is until then.
+  setTimeout(() => {
+    if (begun) return;
+    reloadDue = true;
+    render();
+    if ($('rule-list').children.length) renderRules();
+  }, 1500);
 }
 
 /** The screens beside the one you see are only moved away: `inert` keeps the keyboard and screen readers out of them. */
@@ -551,7 +575,9 @@ function showTab(name) {
   for (const p of document.querySelectorAll('.panel')) p.classList.toggle('on', p.dataset.panel === name);
   try { localStorage.setItem('alibi-tab', name); } catch { /* ignore */ }
 }
-function openPrefs(tabName) {
+let prefsFrom = 'open-prefs'; // the button that opened them gets the focus back
+function openPrefs(tabName, from = 'open-prefs') {
+  prefsFrom = from;
   if (tabName) showTab(tabName);
   showView('prefs', 'close-prefs');
 }
@@ -702,6 +728,7 @@ function renderRules() {
   const s = state.settings;
   const site = siteOf(tabHost());
   const list = $('rule-list');
+  const at = list.contains(document.activeElement) && document.activeElement.getAttribute('aria-label'); // for the keyboard: the list is made anew
   list.textContent = '';
   const rule = (s.siteRules && s.siteRules[site]) || {};
   const offHere = Object.keys(rule).filter((k) => rule[k] === false && s.modules[k]);
@@ -721,7 +748,7 @@ function renderRules() {
     $('fix-sub').textContent = 'Open the site that is not working.';
   } else if (excluded) {
     $('fix-title').textContent = 'Alibi is off here';
-    $('fix-sub').textContent = 'This site sees your real browser.';
+    $('fix-sub').textContent = reloadDue ? toReload : 'This site sees your real browser.';
   } else if (lastFix) {
     const label = (SUSPECTS.find(([k]) => k === lastFix) || [lastFix, lastFix])[1];
     $('fix-title').textContent = `${label} is off here${reloadDue ? '' : ', tab reloaded'}`;
@@ -787,7 +814,7 @@ function renderRules() {
     input.addEventListener('change', async () => {
       lastFix = null;
       await send('setSiteRule', { site, module: k, on: input.checked });
-      reloadDue = true;
+      nowDue();
       await refresh();
       renderRules();
     });
@@ -795,6 +822,8 @@ function renderRules() {
     li.append(text, sw);
     list.append(li);
   }
+  const again = at && [...list.querySelectorAll('input, select')].find((x) => x.getAttribute('aria-label') === at);
+  if (again) again.focus({ preventScroll: true });
 }
 
 async function tryNextFix() {
@@ -847,7 +876,7 @@ async function refresh() {
 // Fast path: read straight from storage (no need to wake the service worker).
 async function renderFromStorage() {
   const found = await current(async () => {
-    const local = await chrome.storage.local.get(['settings', 'real', 'geo', 'persona', 'status']);
+    const local = await chrome.storage.local.get(['settings', 'real', 'geo', 'vpnGeo', 'persona', 'status']);
     return local.settings ? { ...local, ...await chrome.storage.session.get('early') } : null;
   });
   if (!found) return false;
@@ -867,7 +896,8 @@ function mergeLocal(base, patch) {
 async function save(patch) {
   // Optimistic: show the change immediately, then sync with the service worker.
   state = { ...state, settings: mergeLocal(state.settings, patch) };
-  if (!patch.autoCheck && !patch.tracking) reloadDue = true;
+  // What happens to tabs when the VPN moves is nothing a page has.
+  if (!patch.autoCheck && !patch.tracking && !(patch.connection && patch.connection.onExitChange)) nowDue();
   render();
   try {
     await send('saveSettings', { patch });
@@ -884,9 +914,9 @@ function bind() {
   for (const b of document.querySelectorAll('.tabs [data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab));
   try { showTab(localStorage.getItem('alibi-tab')); } catch { /* ignore */ }
   $('version').textContent = 'v' + chrome.runtime.getManifest().version;
-  $('open-prefs').addEventListener('click', () => openPrefs());
-  $('open-identity').addEventListener('click', () => openPrefs('persona'));
-  $('close-prefs').addEventListener('click', () => showView('main', 'open-prefs'));
+  $('open-prefs').addEventListener('click', () => openPrefs('', 'open-prefs'));
+  $('open-identity').addEventListener('click', () => openPrefs('persona', 'open-identity'));
+  $('close-prefs').addEventListener('click', () => showView('main', prefsFrom));
   $('open-site').addEventListener('click', openSite);
   $('close-site').addEventListener('click', () => showView('main', 'open-site'));
   $('audit-run').addEventListener('click', runAudit);
@@ -1004,7 +1034,7 @@ function bind() {
   });
   $('site-protect').addEventListener('change', async (e) => {
     await send('toggleSite', { site: e.target.dataset.site });
-    reloadDue = true;
+    nowDue();
     await refresh();
   });
   $('reload-tab').addEventListener('click', () => {
@@ -1066,9 +1096,27 @@ async function askTab() {
   }
 }
 
+/** The tab was loaded again, from here, by the background or by a slow site that is there now: what was wrong with the page before may be over. */
+function lookAgain(tabId, change) {
+  if (!tab || tabId !== tab.id || change.status !== 'complete') return;
+  if (!covered || !covered.page) {
+    covered = null;
+    askTab();
+  }
+  askStale();
+  send('tabDue', { tabId }).then((v) => { // a setting can have changed while it loaded
+    if (reloadDue === (v === true)) return;
+    reloadDue = v === true;
+    render();
+    if ($('rule-list').children.length) renderRules();
+  }).catch(() => {});
+}
+
 /** Was the tab opened before the last VPN change? */
 function askStale() {
   if (tab && tabHost()) send('tabStale', { tabId: tab.id }).then((v) => { if (staleTab !== (v === true)) { staleTab = v === true; render(); } }).catch(() => {});
+  const before = reloads;
+  if (tab && tabHost() && !reloadDue) send('tabDue', { tabId: tab.id }).then((v) => { if (v === true && reloads === before) { reloadDue = true; render(); } }).catch(() => {});
 }
 
 /**
@@ -1077,6 +1125,8 @@ function askStale() {
  * Settings are left alone: the popup changes those itself and shows them before they are saved.
  */
 function follow() {
+  chrome.tabs.onUpdated.addListener(lookAgain);
+  chrome.storage.session.onChanged.addListener((changes) => { if (changes.tabGen || changes.gen) askStale(); }); // brought along, or left behind
   chrome.storage.local.onChanged.addListener((changes) => {
     const news = ['status', 'geo', 'persona', 'real'].filter((k) => changes[k]);
     if (!news.length) return;
@@ -1085,6 +1135,7 @@ function follow() {
     if (!state) return;
     state = { ...state, ...now };
     render();
+    if (changes.status && $('rule-list').children.length) renderRules(); // it says whether a reload helps right now
     if (changes.status) askStale();
   });
 }

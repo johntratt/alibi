@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyHeaderRules, buildHeaderRules, withoutTop } from '../../lib/headers.js';
+import { applyHeaderRules, buildHeaderRules, buildHintRules, hintsAsked, HINT_RULES, withoutTop } from '../../lib/headers.js';
 
 const persona = { nav: { languages: ['ja-JP', 'ja'], deviceMemory: 8 }, screen: { width: 1920 } };
 const settings = (more) => ({ modules: { screen: true }, excludedSites: [], siteRules: {}, ...more });
@@ -89,4 +89,24 @@ test('header rules: only sites the browser can take go into them', () => {
   for (const r of buildHeaderRules(persona, settings({ excludedSites: ['m\u00fcnchen.de', 'off.test'] }))) {
     for (const k of ['excludedRequestDomains', 'excludedTopDomains']) assert.ok(!r.condition[k] || r.condition[k].join() === 'off.test');
   }
+});
+
+test('header rules: what a site has to ask for goes only to the sites that asked', () => {
+  const mac = { nav: { userAgent: 'UA', uaData: { platform: 'macOS', platformVersion: '15.1.0', architecture: 'arm', bitness: '64' } }, screen: null };
+  const base = buildHeaderRules(mac, settings()).flatMap((r) => r.action.requestHeaders || []);
+  for (const h of ['Platform-Version', 'Arch', 'Bitness', 'Model', 'WoW64']) assert.deepEqual(base.filter((x) => x.header === `Sec-CH-UA-${h}`), [{ header: `Sec-CH-UA-${h}`, operation: 'remove' }]);
+  assert.deepEqual(hintsAsked('Sec-CH-UA-Arch, sec-ch-ua-platform-version,DPR, Sec-CH-UA'), ['sec-ch-ua-arch', 'sec-ch-ua-platform-version']);
+  const asked = { 'https://a.test': ['sec-ch-ua-arch'], 'https://b.test:8443': ['sec-ch-ua-arch', 'sec-ch-ua-platform-version'], 'https://x.off.test': ['sec-ch-ua-arch'], 'https://c.test': [] };
+  const rules = buildHintRules(mac, settings({ excludedSites: ['off.test'] }), asked);
+  const arch = 'Sec-CH-UA-Arch "arm"';
+  const both = `Sec-CH-UA-Platform-Version "15.1.0", ${arch}`;
+  assert.deepEqual(rules.map((r) => [r.action.requestHeaders.map((h) => `${h.header} ${h.value}`).join(', '), r.condition.urlFilter, r.condition.initiatorDomains, r.condition.topDomains]), [
+    [arch, '|https://a.test/', undefined, undefined], [arch, '|https://a.test/', ['a.test'], ['a.test']],
+    [both, '|https://b.test:8443/', undefined, undefined], [both, '|https://b.test:8443/', ['b.test'], ['b.test']]]);
+  for (const r of rules) for (const t of ['websocket', 'webtransport']) assert.ok(!r.condition.resourceTypes.includes(t)); // the browser sends none there
+  assert.equal(new Set(rules.map((r) => r.id)).size, rules.length);
+  assert.ok(withoutTop(rules).every((r) => !('topDomains' in r.condition))); // for browsers that don't know it
+  assert.ok(rules.every((r) => HINT_RULES.includes(r.id)));
+  assert.deepEqual(buildHintRules(null, settings(), asked), []); // Alibi off, or this computer's own system
+  assert.deepEqual(buildHintRules(persona, settings(), asked), []);
 });

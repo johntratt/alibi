@@ -78,10 +78,10 @@ function coverWebrtc(K) {
         sdp = d.sdp;
       }
       const known = wmGet(cleaned, d);
-      if (known && known.sdp === sdp) return known.ours;
+      if (known && known.sdp === sdp && known.exit === exitIp) return known.ours; // the VPN may have moved meanwhile
       const f = filterSdp(sdp);
       const ours = f === sdp ? d : new RSD({ __proto__: null, type, sdp: f });
-      wmSet(cleaned, d, { __proto__: null, sdp, ours });
+      wmSet(cleaned, d, { __proto__: null, sdp, exit: exitIp, ours });
       return ours;
     }
 
@@ -109,6 +109,16 @@ function coverWebrtc(K) {
       hookAccessor(PCP, k, (self, og) => cleanDesc(rApply(og, self, [])));
     }
     const DE = G.DOMException;
+    const stateOf = (rGOPD(PCP, 'signalingState') || {}).get;
+    /** Gives `e` the stack of `from`, under its own name. */
+    const placed = (e, from) => {
+      try {
+        if (!from) return e;
+        const lines = strIndexOf('' + from.stack, '\n');
+        if (typeof from.stack === 'string') rDefine(e, 'stack', { value: `${e.name}: ${e.message}${lines === -1 ? '' : strSlice(from.stack, lines)}`, writable: true, configurable: true, enumerable: false });
+      } catch (_) { /* as the browser made it */ }
+      return e;
+    };
     for (const k of each(['createOffer', 'createAnswer'])) {
       hookMethod(PCP, k, (self, args, orig) => {
         const cb = args[0];
@@ -119,9 +129,17 @@ function coverWebrtc(K) {
         // Asked in the old form: the browser gives the answer to us alone. A promise of its own would first
         // look for a `then` in the answer, and a page can put one on Object.prototype.
         const options = args[0];
+        // Where the page asked: an error that comes later has no stack. Only for a call that will fail:
+        // a page can hear of every error made here.
+        let state = '';
+        try {
+          state = rApply(stateOf, self, []);
+        } catch (_) { /* no connection: the browser's own answer says so */ }
+        const from = state === 'closed' || (k === 'createAnswer' && state !== 'have-remote-offer' && state !== 'have-local-pranswer') ? new ErrorC() : null;
+        if (from) scrub(from, ErrorC);
         return new PromiseC((resolve, reject) => {
           // asked this way, the browser leaves the beginning of its message out
-          const no = (e) => reject(e && e.name === 'InvalidStateError' ? scrub(new DE(`Failed to execute '${k}' on 'RTCPeerConnection': ${e.message}`, e.name), ErrorC) : e);
+          const no = (e) => reject(e && e.name === 'InvalidStateError' ? placed(new DE(`Failed to execute '${k}' on 'RTCPeerConnection': ${e.message}`, e.name), from) : scrub(e, ErrorC));
           then(rApply(orig, self, [(d) => resolve(cleanDesc(d)), no, options]), undefined, no);
         });
       });

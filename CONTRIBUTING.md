@@ -8,7 +8,7 @@ Thanks for helping! The most useful thing right now is **testing on setups we ha
 No dependencies, and the repository *is* the extension. `npm run bundle` generates two files. Never edit
 them by hand:
 
-- `background.bundle.js`, the background as the browser loads it, from `background.js` and `lib/`. One
+- `background-<version>.bundle.js`, the background as the browser loads it, from `background.js` and `lib/`. One
   file starts several times faster right after an update, while the VPN may be dropping.
 - `inject.js`, the script that runs in every page, from the parts in `core/`. `core/core.js` calls them
   in order and hands each what it needs.

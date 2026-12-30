@@ -7,9 +7,10 @@ function coverNavigator(K) {
     if (nav.appVersion) spoofGetter(NAVP, 'appVersion', nav.appVersion);
     if (nav.platform) spoofGetter(NAVP, 'platform', nav.platform);
     if (nav.hardwareConcurrency) spoofGetter(NAVP, 'hardwareConcurrency', nav.hardwareConcurrency);
-    // a rough class of the processor (1 to 4): one that fits the made-up number of cores
+    // a rough class of the processor (1 to 4), as Chromium gives it for this number of cores (cpu_performance.cc)
     const cores = nav.hardwareConcurrency;
-    if (cores && rGOPD(NAVP, 'cpuPerformance')) spoofGetter(NAVP, 'cpuPerformance', cores <= 2 ? 1 : cores <= 4 ? 2 : cores <= 8 ? 3 : 4);
+    const apple = !!cfg.gpu && strIndexOf(`${cfg.gpu.renderer}`, 'Apple M') !== -1;
+    if (cores && rGOPD(NAVP, 'cpuPerformance')) spoofGetter(NAVP, 'cpuPerformance', cores < 2 ? 1 : cores <= 4 ? 2 : cores <= 10 && !(apple && cores >= 8) ? 3 : 4);
     if (nav.deviceMemory && rGOPD(NAVP, 'deviceMemory')) spoofGetter(NAVP, 'deviceMemory', nav.deviceMemory);
     if (nav.maxTouchPoints !== null && nav.maxTouchPoints !== undefined) spoofGetter(NAVP, 'maxTouchPoints', nav.maxTouchPoints);
     if (rGOPD(NAVP, 'webdriver')) spoofGetter(NAVP, 'webdriver', false);

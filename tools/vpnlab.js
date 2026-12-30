@@ -48,7 +48,7 @@ const watcher = fileURLToPath(new URL('proxywatch', import.meta.url));
 const netlog = path.resolve(flags.netlog || `${profile}-${flags.json ? path.basename(flags.json, '.json') : mode}-${Date.now()}-netlog.json`);
 const WHO = 'https://www.cloudflare.com/cdn-cgi/trace';
 
-// The file the browser runs as Alibi's background (background.bundle.js, made by tools/bundle.js).
+// The file the browser runs as Alibi's background (background-<version>.bundle.js, made by tools/bundle.js).
 const SW_FILE = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).background.service_worker;
 
 /** Is Alibi's running background exactly the file on disk? The browser keeps its own copy. */

@@ -1,6 +1,6 @@
 // Workers — bootstrap blob carrying this core + config
 function coverWorkers(K) {
-  const { cfg, G, ctx, api, reader, ErrorC, M, isWorker, site, change, hookMethod, hookAccessor, spoofGetter, hookCtor, then, FP } = K;
+  const { cfg, G, ctx, api, reader, tidied, ErrorC, M, isWorker, site, change, hookMethod, hookAccessor, spoofGetter, hookCtor, then, FP } = K;
   const BlobC = G.Blob;
   const { blobs, wrapped } = api.family;
   const noHash = (url) => {
@@ -52,7 +52,7 @@ function coverWorkers(K) {
   function readOptions(given) {
     if (given === null || (typeof given !== 'object' && typeof given !== 'function')) return given;
     const type = given.type;
-    return ObjCreate(given, { type: { __proto__: null, value: type === undefined ? type : '' + type, enumerable: true } });
+    return ObjCreate(given, { type: { __proto__: null, value: type === undefined || typeof type === 'symbol' ? type : '' + type, enumerable: true } });
   }
   const moduleType = (opts) => !!opts && typeof opts === 'object' && opts.type === 'module';
 
@@ -143,6 +143,7 @@ function coverWorkers(K) {
     child.site = site;
     child.workerUrl = abs;
     child.dropName = api.dropName;
+    if (child.fonts) child.fonts = wmHas(fontNames, api) ? wmGet(fontNames, api).forWorkers : null; // never all the hidden names: a page can read this text
     child.csp = known; // a blob: worker has the policy of the page that made it
     child.held = api.held;
     const call = () => '(' + bootSrc + ')(' + JSONstringify(child) + ');\n';
@@ -182,9 +183,10 @@ function coverWorkers(K) {
       const own = JSONstringify(abs);
       mainUrl = makeBlobUrl(isModule
         ? 'import ' + load() + ';\nimport ' + own + ';'
-        : limits.load ? inFront() + trust(limits) + 'importScripts(t(' + own + '))}' : loadBoth(load(), own, trust(limits)));
+        : limits.load ? '{const i=importScripts;' + inFront() + loadBoth('', own, trust(limits)) + '}' : loadBoth(load(), own, trust(limits)));
     }
-    if (lines) wrapped.set(mainUrl, lines, abs);
+    if (!lines && !isModule && limits.load) lines = child.ownLines;
+    if (lines || isModule) wrapped.set(mainUrl, lines, abs); // a module that throws a text or an object names the wrapper
     if (!keep) rApply(sto, G, [() => {
       try {
         if (bootUrl) rApply(revokeURL, URLC, [bootUrl]);
@@ -194,16 +196,17 @@ function coverWorkers(K) {
     return mainUrl;
   }
   /**
-   * Loads our core, then the worker's own file. Both failing look the same from the page, so a file the server
+   * Loads our core (`boot`; none when it's in front already, then `i` is there too), then the worker's own file. Both failing look the same from the page, so a file the server
    * didn't give (the browser noted an answer from 400 on, or none) is thrown again from the second line, in the
    * browser's words: see watchStart. Nothing is caught: errors of the file itself keep their place.
    * importScripts wants a type that says script, and a worker's own file doesn't need one: such a file never ran, so
    * it's loaded once more, as a blob, and by the browser's function: errors passing through ours would lose their place. What the server says must not be taken for a script stays refused.
    */
   function loadBoth(boot, own, trusted) {
-    return 'x:' + trusted + 'const i=importScripts;let s=1;try{importScripts(t(' + boot + '),t(' + own + '));s=2}finally{if(s===1){try{s=performance.getEntriesByName(' + own + ')[0].responseStatus}catch(_){}' +
-      'if(s>199&&s<300){let b;try{const x=new XMLHttpRequest();x.open("GET",' + own + ',false);x.responseType="arraybuffer";x.send();const m=x.getResponseHeader("content-type")||"";' +
-      'if(x.status===s&&new URL(x.responseURL).origin===self.origin&&!x.getResponseHeader("x-content-type-options")&&!/^\\s*(?:(?:image|audio|video)\\/|text\\/csv|(?:text|application)\\/(?:x-)?(?:java|ecma|j|live)script)/i.test(m))' +
+    return 'x:' + trusted + (boot && 'const i=importScripts;') + 'let s=1;try{i(' + (boot && 't(' + boot + '),') + 't(' + own + '));s=2}finally{if(s===1){try{s=performance.getEntriesByName(' + own + ')[0].responseStatus}catch(_){}' +
+      'if(s>199&&s<300){let b;try{const x=new XMLHttpRequest();x.open("GET",' + own + ',false);x.responseType="arraybuffer";x.send();const m=(x.getResponseHeader("content-type")||"").split(",").pop();' +
+      'if(x.status===s&&new URL(x.responseURL).origin===self.origin&&!/^\\s*(?:text|application)\\/(?:x-)?(?:java|ecma|j|live)script/i.test(m))' +
+      'if(x.getResponseHeader("x-content-type-options")||/^\\s*(?:(?:image|audio|video)\\/|text\\/csv)/i.test(m))s=0;else ' +
       'b=URL.createObjectURL(new Blob([x.response,"\\n//# sourceURL="+' + own + ']))}catch(_){}if(b){i(t(b));break x}}' +
       'if(s===0||s>399)\n' +
       'throw new DOMException("Failed to execute \'importScripts\' on \'WorkerGlobalScope\': The script at \'"+' + own + '+"\' failed to load.","NetworkError")}}}';
@@ -225,12 +228,14 @@ function coverWorkers(K) {
       return false;
     }
   }
+  /** Who was told this window's security policy: a page above can cover it, see `ownPolicy`. */
+  const rules = () => wmGet(api.family.policies, FP) || api.law;
   /**
    * What this page's security policy refuses. The browser only says so after the worker was made,
    * too late to start the page's own one instead.
    */
   function limitsHere() {
-    const all = api.csp;
+    const all = rules().csp;
     if (isWorker) return all;
     const metas = rApply(docQueryAll, G.document, ['meta[http-equiv][content]']);
     let found = all;
@@ -257,10 +262,30 @@ function coverWorkers(K) {
   }
   /** Thrown by loadBoth: from its second line, in the browser's words. The first line has the browser's own errors. */
   function fileMissing(e, given) {
-    return !!evFile && e instanceof G.ErrorEvent && strSlice(rApply(evFile, e, []), 0, 5) === 'blob:' && rApply(evLine, e, []) === 2 &&
+    return !!evFile && e instanceof G.ErrorEvent && strSlice(rApply(evFile, e, []), 0, 5) === 'blob:' && rApply(evLine, e, []) === ((wrapped.get(rApply(evFile, e, [])) || {}).lines || 0) + 2 &&
       strIndexOf(rApply(evMessage, e, []), "The script at '" + urlPart('href', given, workerBase()) + "' failed to load.") !== -1;
   }
-  const plainError = () => new EventC('error', { __proto__: null, cancelable: true });
+  /** Makes the browser's error event the plain one it gives for a file it can't load. A new one would say isTrusted: false. */
+  function makePlain(e) {
+    wsAdd(plain, e);
+    rSetProto(e, EventC.prototype);
+    return e;
+  }
+  /**
+   * An error of a worker whose file is `from`, said as if the browser had loaded it, not Alibi. True: the file isn't there.
+   */
+  function tidy(e, from) {
+    if (wsHas(plain, e)) return true;
+    if (!evFile || !(e instanceof G.ErrorEvent)) return false;
+    const file = rApply(evFile, e, []);
+    const raw = rApply(evMessage, e, []);
+    const way = "Uncaught SyntaxError: Failed to execute 'importScripts' on 'WorkerGlobalScope': ";
+    const missing = fileMissing(e, from);
+    if (file === `${MARK}.js`) wmSet(cameFrom, e, from);
+    else if (missing) makePlain(e);
+    else if (file === from && strIndexOf(raw, way) === 0) wmSet(said, e, 'Uncaught SyntaxError: ' + strSlice(raw, way.length));
+    return missing;
+  }
   /**
    * A wrapper the browser refused after all leaves a dead worker. Say so instead of "protected". A module that
    * doesn't start says nothing about why: it may be its own file.
@@ -268,15 +293,12 @@ function coverWorkers(K) {
    */
   function watchStart(w, isModule, given) {
     let alive = false;
+    const from = urlPart('href', given, workerBase());
     const on = (e) => {
+      const missing = tidy(e, from);
       if (alive) return;
       alive = true;
-      if (!isModule && fileMissing(e, given)) {
-        evStopNow(e);
-        rApply(cancel, e, []); // or the page's own error event would tell
-        docDispatch(w, plainError());
-        return;
-      }
+      if (missing) return;
       const ours = isModule ? !evFile || !(e instanceof G.ErrorEvent) : evFile && e instanceof G.ErrorEvent &&
         strSlice(rApply(evFile, e, []), 0, 5) === 'blob:' && rApply(evLine, e, []) === 1 && reExec(/importScripts/, rApply(evMessage, e, []));
       if (ours) {
@@ -289,18 +311,86 @@ function coverWorkers(K) {
   }
   // An error in a worker from a blob: names our address, and its line counts ours in front.
   if (isWorker && ctx.workerUrl && cfg.ownLines) wrapped.set(G.location.href, cfg.ownLines, ctx.workerUrl);
+  // An error that came through a covered function was thrown again there, so the browser names Alibi's file.
+  const plain = new WeakSet(); // see makePlain
+  const said = new WeakMap(); // an event -> its message without the way Alibi loaded the file
+  let now = null; // the message `onerror` has to get instead
+  const cameFrom = new WeakMap(); // the event of a worker's error -> the worker's file. Such an event has no stack
+  /** Where an error happened, as it would say without Alibi: [file, line, column]. */
+  function realPlace(file, line, column, error, from) {
+    let w = wrapped.get(file);
+    if (w && line <= w.lines && !isWorker) return [w.url, 1, 1]; // in Alibi's part
+    if (file !== `${MARK}.js` && !(w && line <= w.lines && isWorker && error)) return w ? [w.url, line > w.lines ? line - w.lines : line, column] : [file, line, column];
+    const at = placeOf(error);
+    if (!at) return [from || workerBase(), 1, 1]; // the line stays unknown
+    w = wrapped.get(at[0]);
+    return w ? [w.url, at[1] > w.lines ? at[1] - w.lines : at[1], at[2]] : at;
+  }
+  const targetOf = G.Event && rGOPD(G.Event.prototype, 'target').get;
   if (ErrorEventP) {
-    const ours = (e) => wrapped.get(rApply(evFile, e, []));
-    hookAccessor(ErrorEventP, 'lineno', (self, og) => {
-      const line = rApply(og, self, []);
-      const w = ours(self);
-      return w && line > w.lines ? line - w.lines : line;
+    const evColumn = rGOPD(ErrorEventP, 'colno').get;
+    const evError = rGOPD(ErrorEventP, 'error').get;
+    hookAccessor(ErrorEventP, 'message', (self, og) => {
+      const m = rApply(og, wsHas(plain, self) ? ErrorEventP : self, []);
+      const other = wmGet(said, self);
+      return other === undefined ? m : other;
     });
-    hookAccessor(ErrorEventP, 'filename', (self, og) => {
-      const file = rApply(og, self, []);
-      const w = wrapped.get(file);
-      return w ? w.url : file;
-    });
+    hookAccessor(ErrorEventP, 'error', (self, og) => rApply(og, wsHas(plain, self) ? ErrorEventP : self, []));
+    const placeIn = (e) => {
+      const file = rApply(evFile, e, []);
+      // one a page made itself says what the page wrote
+      if (file === `${MARK}.js` && !e.isTrusted) return [file, rApply(evLine, e, []), rApply(evColumn, e, [])];
+      return realPlace(file, rApply(evLine, e, []), rApply(evColumn, e, []), rApply(evError, e, []), wmGet(cameFrom, e));
+    };
+    hookAccessor(ErrorEventP, 'filename', (self, og) => { rApply(og, wsHas(plain, self) ? ErrorEventP : self, []); return placeIn(self)[0]; });
+    hookAccessor(ErrorEventP, 'lineno', (self, og) => { rApply(og, wsHas(plain, self) ? ErrorEventP : self, []); return placeIn(self)[1]; });
+    hookAccessor(ErrorEventP, 'colno', (self, og) => { rApply(og, wsHas(plain, self) ? ErrorEventP : self, []); return placeIn(self)[2]; });
+    // onerror gets the same as arguments, straight from the browser. Only for an error that needs it, the page's
+    // function is replaced with one that has the right ones in front: wrapped always, Alibi would be in every stack made there.
+    const owner = !(isWorker && ctx.workerUrl && cfg.ownLines) && findOwner(G, 'onerror');
+    const d = owner && rGOPD(owner, 'onerror');
+    const setOn = d && d.get && d.set;
+    {
+      let theirs = null;
+      let stand = null;
+      const restore = () => {
+        if (stand && rApply(d.get, G, []) === stand) rApply(d.set, G, [theirs]);
+        stand = theirs = null;
+      };
+      if (setOn) hookAccessor(owner, 'onerror', (self, og) => {
+        const f = rApply(og, self, []);
+        return stand && f === stand ? theirs : f;
+      });
+      if (setOn) for (const name of each(['HTMLBodyElement', 'HTMLFrameSetElement'])) hookAccessor(G[name] && G[name].prototype, 'onerror', (self, og) => {
+        const f = rApply(og, self, []);
+        return stand && f === stand ? theirs : f;
+      });
+      const heard = (e) => {
+        if (setOn) restore();
+        now = null;
+        if (rApply(targetOf, e, []) !== G) return;
+        // A worker's error is the page's next, the same event. Of a missing file, a page hears nothing without Alibi.
+        if (wsHas(plain, e)) {
+          evStopNow(e);
+          rApply(cancel, e, []);
+          return;
+        }
+        if (!(e instanceof G.ErrorEvent) || !e.isTrusted) return;
+        const other = wmGet(said, e);
+        if (other !== undefined) now = other;
+        if (!setOn) return;
+        const at = placeIn(e);
+        if (other === undefined && rApply(evFile, e, []) === at[0] && rApply(evLine, e, []) === at[1] && rApply(evColumn, e, []) === at[2]) return;
+        const f = rApply(d.get, G, []);
+        if (typeof f !== 'function') return;
+        theirs = f;
+        stand = bindTo(FnApply, f, G, [other === undefined ? rApply(evMessage, e, []) : other, at[0], at[1], at[2], rApply(evError, e, [])]);
+        rApply(d.set, G, [stand]);
+        rApply(sto, G, [restore, 0]);
+      };
+      K.hear = () => docAdd(G, 'error', heard, true);
+      K.hear();
+    }
   }
   // The worker's own onerror gets file and line as arguments, straight from the browser.
   if (isWorker && ctx.workerUrl && cfg.ownLines) {
@@ -314,8 +404,9 @@ function coverWorkers(K) {
       let ours = wmGet(byPage, f);
       if (!ours) {
         ours = function (message, file, line, column, error) {
-          const w = wrapped.get(file);
-          return rApply(f, this, w ? [message, w.url, line > w.lines ? line - w.lines : line, column, error] : [message, file, line, column, error]);
+          if (now !== null) message = now;
+          const at = realPlace(file, line, column, error);
+          return rApply(f, this, [message, at[0], at[1], at[2], error]);
         };
         wmSet(byPage, f, ours);
         wmSet(byUs, ours, f);
@@ -360,11 +451,18 @@ function coverWorkers(K) {
       return policy;
     });
   }
+  /** A worker of Alibi's own check, which ends with it. */
+  const isCheck = (args) => {
+    if (!api.check || !args[1] || typeof args[1] !== 'object') return false;
+    const given = rGetProto(args[1]); // see readOptions
+    const name = rGOPD(args[1], 'name') || (given && rGOPD(given, 'name'));
+    return !!name && name.value === api.check;
+  };
   /** Another origin's script is an error. Should the browser start one all the same, it has no Alibi. */
   function startPlain(t, args, nt) {
     const w = rConstruct(t, args, nt);
     api.live(G);
-    api.plain++;
+    if (!isCheck(args)) api.plain++;
     return w;
   }
   // ---- a page faster than its policy ----
@@ -404,7 +502,10 @@ function coverWorkers(K) {
   }
   /** Does the policy refuse workers from blob: addresses? A shared one only says so too late: ask with an empty one. */
   let refusesBlobs = null;
+  let refusesFor = null;
   function askWithWorker(t) {
+    if (refusesFor !== rules()) refusesBlobs = null; // the window has another document now
+    refusesFor = rules();
     if (refusesBlobs !== null || !t) return !!refusesBlobs;
     const url = makeBlobUrl('');
     try {
@@ -441,10 +542,10 @@ function coverWorkers(K) {
    * The page has this worker, and it may turn out that the policy refused it. So keep what the page sends until the
    * policy is known. Then it goes to the worker, or to one started again in its place, whose answers come out of this one.
    */
-  function waitForPolicy(w, url, opts, assumed, again, shared) {
+  function waitForPolicy(w, url, opts, assumed, again, shared, misfit) {
     const s = { __proto__: null, known: false, dead: false, ended: false, to: null, passing: false, sent: [], errors: [] };
     wmSet(unsure, w, s);
-    const gone = (e) => !shared && !moduleType(opts) && fileMissing(e, url);
+    const gone = (e) => !moduleType(opts) && fileMissing(e, url);
     const settled = (dead) => {
       if (s.known) return;
       s.known = true;
@@ -459,25 +560,26 @@ function coverWorkers(K) {
         passOn(s.to, w, s);
       } else {
         if (!shared) watchStart(w, moduleType(opts), url);
-        for (let i = 0; i < errors.length; i++) docDispatch(w, gone(errors[i]) ? plainError() : copyError(errors[i]));
+        for (let i = 0; i < errors.length; i++) docDispatch(w, copyError(errors[i]));
       }
       if (shared) joinPorts(shared, rApply(portOf, s.to || w, []));
       for (let i = 0; i < sent.length; i++) rApply(postTo, s.to || w, [sent[i].data, each(sent[i].list)]);
     };
     const onError = (e) => {
       if (s.passing) return; // from the one in its place
-      const missing = gone(e);
-      if (missing) rApply(cancel, e, []); // or the page's own error event would tell
-      if (s.known && !s.dead && !missing) return; // its own
+      if (!s.known && gone(e)) settled(false); // Alibi's loader said so: it runs
+      if (s.known && !s.dead) { // its own
+        if (!moduleType(opts)) tidy(e, urlPart('href', url, workerBase()));
+        return;
+      }
       evStopNow(e); // a refused one can still say so after it's known
       if (!s.known) arrPush(s.errors, e);
-      else if (!s.dead) docDispatch(w, plainError());
     };
     const onMessage = () => settled(false); // it runs
     docAdd(w, 'error', onError, true);
     docAdd(w, 'message', onMessage, true);
-    const decide = () => settled(neverStarted(url, opts, limitsHere(), assumed));
-    arrPush(api.whenTold, decide);
+    const decide = () => settled(neverStarted(url, opts, limitsHere(), assumed) || !!(misfit && misfit()));
+    arrPush(rules().whenTold, decide);
     rApply(sto, G, [decide, 2000]); // no answer: Alibi was replaced meanwhile
   }
   /**
@@ -492,12 +594,12 @@ function coverWorkers(K) {
   const channelEnds = Channel && each([rGOPD(Channel.prototype, 'port1').get, rGOPD(Channel.prototype, 'port2').get]);
   const portOf = G.SharedWorker && rGOPD(G.SharedWorker.prototype, 'port').get;
   const { ports } = api.family;
-  function waitWithPort(w, url, opts, assumed, again) {
+  function waitWithPort(w, url, opts, assumed, again, misfit) {
     const channel = new Channel();
     const ends = [];
     for (const end of channelEnds) arrPush(ends, rApply(end, channel, []));
     wmSet(ports, w, ends[0]);
-    waitForPolicy(w, url, opts, assumed, again, ends[1]);
+    waitForPolicy(w, url, opts, assumed, again, ends[1], misfit);
   }
   function joinPorts(a, b) {
     const pass = (from, to) => {
@@ -520,12 +622,18 @@ function coverWorkers(K) {
   const portsOf = MessageEventC && rGOPD(MessageEventC.prototype, 'ports').get;
   const cancelled = EventC && rGOPD(EventC.prototype, 'defaultPrevented').get;
   const cancel = EventC && EventC.prototype.preventDefault;
-  function copyError(e) {
+  function copyError(e) { // its own words, see tidy
     const init = ObjCreate(null);
     init.cancelable = true;
     let whole = true;
     try {
       for (const k of errorParts) init[k] = rApply(errorGet[k], e, []);
+      if (init.filename === `${MARK}.js`) {
+        const at = realPlace(init.filename, init.lineno, init.colno, init.error);
+        init.filename = at[0];
+        init.lineno = at[1];
+        init.colno = at[2];
+      }
     } catch (_) {
       whole = false; // a plain event: the file couldn't be loaded
     }
@@ -581,7 +689,7 @@ function coverWorkers(K) {
       } catch (_) { /* ignore */ }
     };
     // No URL, or another origin's script: natively an error, which a blob: URL would hide.
-    if (!given.length) return rConstruct(t, given, nt);
+    if (!given.length || typeof given[0] === 'symbol') return rConstruct(t, given, nt);
     const url = readUrl(given[0]);
     const args = [url.pass, readOptions(given[1])];
     if (!sameOriginUrl(url.text)) return startPlain(t, args, nt);
@@ -591,7 +699,7 @@ function coverWorkers(K) {
       return startPlain(t, args, nt);
     }
     const known = limits;
-    if (!api.told) limits = assume(limits, url, false);
+    if (!rules().told) limits = assume(limits, url, false);
     try {
       wrapped = wrapWorkerUrl(url.text, args[1], false, limits, known);
     } catch (e) {
@@ -608,7 +716,7 @@ function coverWorkers(K) {
         }
         api.workers++;
         api.live(G);
-        if (api.told) watchStart(w, moduleType(args[1]), url.text);
+        if (rules().told) watchStart(w, moduleType(args[1]), url.text);
         else waitForPolicy(w, url.text, args[1], limits, () => workerTrap(t, args, t));
         return w;
       } catch (e) {
@@ -640,31 +748,105 @@ function coverWorkers(K) {
   }
   if (M.sharedWorkers && G.SharedWorker && BlobC && createURL) {
     // A shared worker is found again by its URL, so the same script must get the same wrapped URL
-    // each time. That works within a page; other tabs get a worker of their own.
+    // each time. The page around same-site frames keeps the list for them too: its addresses last as long as
+    // any of its frames. Other tabs get a worker of their own.
     const sharedUrls = ObjCreate(null);
+    const covers = (a, b) => { // was it wrapped for a policy at least as strict?
+      for (const k in b) if (b[k] && !a[k]) return false;
+      return true;
+    };
+    /** The policy a document has, as text, without its nonces: those are new in every answer, and a worker has no use for one. Null: not known yet. */
+    const policyOf = (by, metas) => {
+      if (!by.told) return null;
+      const parts = strSplit(by.policy + metas, "'nonce-");
+      for (let i = 1; i < parts.length; i++) parts[i] = 'nonce' + strSlice(parts[i], strIndexOf(parts[i], "'"));
+      return arrJoin(parts, "'");
+    };
+    const metasHere = () => {
+      const metas = rApply(docQueryAll, G.document, ['meta[http-equiv][content]']);
+      let all = '';
+      for (let i = 0; i < metas.length; i++) {
+        if (reExec(/^\s*content-security-policy\s*$/i, rApply(getAttr, metas[i], ['http-equiv']))) all += '\n' + rApply(getAttr, metas[i], ['content']);
+      }
+      return all;
+    };
+    /** A shared worker keeps the policy of the document that started it first. Only one with the same may have it too. */
+    const fits = (made, by, metas) => made.by === by || (policyOf(made.by, made.metas) !== null && policyOf(made.by, made.metas) === policyOf(by, metas));
+    /**
+     * The wrapped address for `key`, made here for the document `by` stands for. One that doesn't know its policy yet
+     * takes what is there, and waits (below).
+     */
+    const sharedUrl = (by, metas, key, abs, opts, assumed, limits) => {
+      const list = sharedUrls[key] || (sharedUrls[key] = []);
+      for (let i = 0; i < list.length; i++) if (fits(list[i], by, metas)) return list[i];
+      if (!by.told && list.length) return list[0];
+      const url = wrapWorkerUrl(abs, opts, true, assumed, limits);
+      if (!url) return null;
+      const made = { __proto__: null, url, by, metas, limits: assumed };
+      arrPush(list, made);
+      return made;
+    };
+    const top = G.top; // the browser lets no page replace it
+    const parentOf = rGOPD(G, 'parent') && rGOPD(G, 'parent').get;
+    if (top === G) wmSet(api.family.shared, G, { // no more than its frames need: a page can reach the family
+      __proto__: null,
+      home,
+      state: () => (api.off ? 'off' : api.held ? 'held' : ''),
+      url: sharedUrl,
+      count: (from) => { if (from !== api) api.workers++; },
+    });
+    const apart = rGOPD(G, 'credentialless') && rGOPD(G, 'credentialless').get; // such a frame has a storage of its own
+    /** The list of the page around this frame. Not across another site's frame: the browser keeps those workers apart. */
+    const pageList = () => {
+      if (top === G || !parentOf || (apart && rApply(apart, G, []))) return null;
+      const list = wmGet(api.family.shared, top);
+      if (!list || list.home !== home || list.state() !== (api.held ? 'held' : '')) return null;
+      for (let w = G, i = 0; w !== top; i++) {
+        w = rApply(parentOf, w, []);
+        if (i > 50 || rGetProto(w) === null) return null;
+      }
+      return list;
+    };
     const sharedTrap = (t, given, nt) => {
-      if (!given.length) return rConstruct(t, given, nt);
+      if (!given.length || typeof given[0] === 'symbol') return rConstruct(t, given, nt);
       const read = readUrl(given[0]);
       const args = [read.pass, readOptions(given[1])];
       if (!sameOriginUrl(read.text)) return startPlain(t, args, nt);
       const limits = limitsHere();
       if (mustBePlain(read, args[1], limits)) return startPlain(t, args, nt);
-      const early = !api.told;
+      const by = rules();
+      const metas = metasHere();
+      const early = !by.told;
       const data = early && urlPart('protocol', read.text, workerBase()) === 'data:'; // under the page's own permission
       if (early && !data && !inBrave && askWithWorker(PlainWorker)) return startPlain(t, args, nt);
       // until the policy is known: a wrapper that needs no other script of ours
-      const assumed = early ? assume(limits, read, limits.load || !moduleType(args[1])) : limits;
-      let url;
+      let assumed = early ? assume(limits, read, limits.load || !moduleType(args[1])) : limits;
+      let made = null;
       try {
         const type = moduleType(args[1]) ? 'module ' : 'classic ';
         // One started while sites are blocked has to know it from its first line. It's another one than before then.
         const key = (api.held ? 'held ' : '') + type + urlPart('href', read.text, workerBase());
-        url = sharedUrls[key] || (sharedUrls[key] = wrapWorkerUrl(read.text, args[1], true, assumed, limits));
-        if (url) {
+        const abs = urlPart('href', read.text, workerBase());
+        if (strSlice(abs, 0, 5) !== 'data:') {
+          try {
+            const list = pageList();
+            made = list && list.url(by, metas, key, abs, args[1], assumed, limits);
+            // it listens to that page's channel: from now on the page tells it when the VPN drops or moves, also without this frame
+            if (made) list.count(api);
+          } catch (_) {
+            made = null; // this frame's own then
+          }
+        }
+        if (!made) made = sharedUrl(by, metas, key, read.text, args[1], assumed, limits);
+        if (made) {
+          const unfit = early && !covers(made.limits, assumed); // made for a page whose policy was known
+          const foreign = early && made.by !== by; // the policy may turn out to be another one
+          if (unfit) assumed = made.limits;
           api.workers++;
           api.live(G);
-          const w = rConstruct(t, [trustedUrl(url), args[1]], nt);
-          if (early && (inBrave || (!data && (assumed.types || moduleType(args[1]))))) waitWithPort(w, read.text, args[1], assumed, () => sharedTrap(t, args, t));
+          const w = rConstruct(t, [trustedUrl(made.url), args[1]], nt);
+          if (!moduleType(args[1])) docAdd(w, 'error', (e) => { tidy(e, abs); }, true); // before the page's own
+          if (early && (inBrave || unfit || foreign || (!data && (assumed.types || moduleType(args[1]))))) waitWithPort(w, read.text, args[1], assumed, () => sharedTrap(t, args, t), foreign && (() => !fits(made, by, metas)));
           return w;
         }
       } catch (e) { // can't be wrapped here: the page gets its plain worker
@@ -687,7 +869,7 @@ function coverWorkers(K) {
       construct: (t, args, nt) => {
         const w = rConstruct(t, args, nt);
         api.live(G);
-        api.loose++;
+        if (!isCheck(args)) api.loose++;
         return w;
       },
     });
@@ -767,6 +949,8 @@ function coverWorkers(K) {
             const s = deref(ref);
             closed = true;
             if (s) rApply(closeIt, s, []);
+            // The browser says nothing when a page closes one itself. A page that hears of it can connect again later.
+            if (s && name === 'EventSource') rApply(sto, G, [() => docDispatch(s, new EventC('error')), 0]);
             return host;
           },
           /** Also for a call from before: an ICE restart would contact its servers again. */
@@ -912,7 +1096,7 @@ function coverWorkers(K) {
     let stop = new ACC();
     let open = []; // XMLHttpRequests
     hookMethod(findOwner(G, 'fetch'), 'fetch', (self, args, orig) => {
-      if (!args.length) return rApply(orig, self, args);
+      if (!args.length) return tidied(rApply(orig, self, args));
       const ours = signalOf(stop);
       const options = fetchOptions(args[0], args[1], (k, s) => {
         if (k !== 'signal') return s;
@@ -924,7 +1108,7 @@ function coverWorkers(K) {
         }
         return rApply(any, G.AbortSignal, [each([s, ours])]);
       });
-      return rApply(orig, self, options ? [args[0], options] : args);
+      return tidied(rApply(orig, self, options ? [args[0], options] : args));
     });
     // What goes straight into a cache is a load too: as a request that can be stopped.
     const RequestC = G.Request;
@@ -938,23 +1122,23 @@ function coverWorkers(K) {
       return new RequestC(u, { __proto__: null, signal: was ? rApply(any, G.AbortSignal, [each([was, ours])]) : ours });
     };
     hookMethod(CacheP, 'add', (self, args, orig) => {
-      if (!args.length) return rApply(orig, self, args);
+      if (!args.length) return tidied(rApply(orig, self, args));
       try {
         args[0] = stoppable(args[0]);
       } catch (e) {
         return refused(e);
       }
-      return rApply(orig, self, args);
+      return tidied(rApply(orig, self, args));
     });
     hookMethod(CacheP, 'addAll', (self, args, orig) => {
-      if (args[0] === null || typeof args[0] !== 'object') return rApply(orig, self, args); // the browser's own error
+      if (args[0] === null || typeof args[0] !== 'object') return tidied(rApply(orig, self, args)); // the browser's own error
       const list = [];
       try {
         for (const u of args[0]) arrPush(list, stoppable(u));
       } catch (e) {
         return refused(e);
       }
-      return rApply(orig, self, [each(list)]);
+      return tidied(rApply(orig, self, [each(list)]));
     });
     const xAbort = XHR && XHR.prototype.abort;
     const xState = reader('XMLHttpRequest', 'readyState');
@@ -1035,9 +1219,11 @@ function coverWorkers(K) {
         },
       });
     }
+    const redirect = G.Response && G.Response.redirect;
     const first = (self, args, orig) => {
       if (args.length) args[0] = absOrRequest(args[0]);
-      return rApply(orig, self, args);
+      const r = rApply(orig, self, args);
+      return orig === redirect ? r : tidied(r);
     };
     // The browser takes the wrapper for the sender, and names no sender for a blob. Say who it is, like without Alibi.
     const web = strSlice(real.protocol, 0, 4) === 'http';
@@ -1065,27 +1251,27 @@ function coverWorkers(K) {
       },
     });
     hookMethod(findOwner(G, 'fetch'), 'fetch', (self, args, orig) => {
-      if (!args.length) return rApply(orig, self, args);
+      if (!args.length) return tidied(rApply(orig, self, args));
       args[0] = absOrRequest(args[0]);
       const options = fetchOptions(args[0], args[1], (k, v) => (k === 'referrer' ? sender(v === undefined ? v : '' + v) : v));
-      return rApply(orig, self, options ? [args[0], options] : args);
+      return tidied(rApply(orig, self, options ? [args[0], options] : args));
     });
     hookMethod(G.Response, 'redirect', first);
     const CacheP = G.Cache && G.Cache.prototype;
     for (const k of each(['add', 'match', 'put', 'delete'])) hookMethod(CacheP, k, first);
     hookMethod(G.CacheStorage && G.CacheStorage.prototype, 'match', first);
     for (const k of each(['matchAll', 'keys'])) { // here the address may be left out
-      hookMethod(CacheP, k, (self, args, orig) => (args[0] === undefined ? rApply(orig, self, args) : first(self, args, orig)));
+      hookMethod(CacheP, k, (self, args, orig) => (args[0] === undefined ? tidied(rApply(orig, self, args)) : first(self, args, orig)));
     }
     hookMethod(CacheP, 'addAll', (self, args, orig) => {
-      if (args[0] === null || typeof args[0] !== 'object') return rApply(orig, self, args); // the browser's own error
+      if (args[0] === null || typeof args[0] !== 'object') return tidied(rApply(orig, self, args)); // the browser's own error
       const list = [];
       try {
         for (const u of args[0]) arrPush(list, absOrRequest(u)); // once, the way the browser does it
       } catch (e) {
         return refused(e);
       }
-      return rApply(orig, self, [each(list)]);
+      return tidied(rApply(orig, self, [each(list)]));
     });
     if (XHR) {
       hookMethod(XHR.prototype, 'open', (self, args, orig) => {

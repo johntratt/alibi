@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { bundle, pageCore, OUT, CORE_OUT } from '../../tools/bundle.js';
 
-const EXT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const EXT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-// The browser runs background.bundle.js, made from background.js and lib/, and pages inject.js, made from core/: make both from the sources
+// The browser runs background-<version>.bundle.js, made from background.js and lib/, and pages inject.js, made from core/: make both from the sources
 // being tested, so the tests always run what would ship.
 {
   for (const [name, text] of [[OUT, bundle(EXT).code], [CORE_OUT, pageCore(EXT)]]) {

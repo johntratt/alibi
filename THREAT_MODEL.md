@@ -32,6 +32,8 @@ While Alibi blocks, once it has recognised your VPN and with *Block sites* chose
   That includes workers, calls (STUN and TURN) and WebTransport. See [NETWORK_TESTS.md](NETWORK_TESTS.md).
 - WebSockets (`WebSocketStream` too), calls, event streams and responses a page is still reading (`fetch`) from before the drop are closed. A page with a worker
   Alibi can't reach is loaded again, which ends that worker.
+  That goes for a form on its way too: the server may have it already, and the tab shows the form again without a word. Look there before you send it once more.
+  And if you go *Back* to the answer of a form while sites are blocked, the browser can ask afterwards whether to send the form again. Say no.
   The page gets nothing more from a download that was stopped. Its connection, from before the drop, can stay open for up to 5 more seconds: Chrome does that with any
   extension that watches requests, and an extension can't end it.
 
@@ -82,6 +84,9 @@ Measured, and not fixable by an extension:
   the earlier test with a page asking every 15 ms, 3 to 11 got out in every browser. None of Alibi's code
   runs then. Alibi installs store updates only while the VPN is confirmed; a reload you start yourself
   doesn't wait.
+  A page that begins in the next moment, before the new version has its page scripts in place, is stopped before its first
+  script and opened again (`gap.js`). Its server gets the address twice then: a link that works only once, like some for signing in, can be used up. Not one the browser loads in advance, and not one that is reloaded and may not store anything, like a page its own server cuts off with `sandbox`. Text typed into a tab
+  the browser restores at that moment is lost. A page made to get around this can: it leaves a note in its storage and is reloaded just then. Frames aren't stopped: one that begins in that moment, up to about half a second in our tests, rarely longer on a busy computer, can see the real device.
 - **Edge looks up the name** of a page before asking any rule. Your DNS server sees the name. No connection follows.
 - **A network change takes a moment to be reported.** A request can leave in between.
 - **Workers on sites with a strict security policy** can lose something. To reach a worker, Alibi starts it from an address of its own, and it then
@@ -92,7 +97,10 @@ Measured, and not fixable by an extension:
 - **Workers aren't loaded the way the browser does it.** When a worker's file is forwarded to another address, `self.location` in the worker keeps the first one, and a file forwarded to
   *another site* runs, with the rights of the page. Without Alibi that is an error. Only a site that forwards to addresses a stranger can choose has a problem with that.
   The file isn't in the page's `performance` list, but in the worker's own.
-  A server can also tell from the request that the file was loaded another way, and errors from inside `importScripts` name `alibi-core.js`.
+  A server can also tell from the request that the file was loaded another way, and is asked twice for a file that fails as it starts.
+  When a call that Alibi covers fails inside a worker, the page hears the right file, but always line 1. If the call is in a file the worker
+  imported, it hears the worker's own file.
+  In a page, the place is unknown (line 1) when a page keeps no call stacks or throws something that isn't an error.
   A worker made from a `Blob` that starts with `"use strict"` runs without it, and `error.stack` in a worker counts Alibi's lines as well.
 - **What the browser asks for itself skips an extension's rules.** Payment checks, passkeys of another site, the browser's sign-in window and installing a web app carry your
   real language and the real system in their headers, also with others set. That matters only if you've set another language or system. While
@@ -224,6 +232,15 @@ ways, in pages, workers and sandboxed frames, and none gives anything of the rea
 - **The browser writes some texts in its own language** and doesn't let an extension change them, such as the hint for an empty required field
   (`validationMessage`). They show it when you've set another language. The voices installed for reading aloud (`speechSynthesis`) give it away as well:
   hiding them would take reading aloud from sites. So does the keyboard layout (`navigator.keyboard`), and the letters you type.
+- **A stylesheet finds every installed font by its exact name** (`@font-face` with `local()`), and on Windows page text finds it by the name with a weight or width added ("Family Light"). One, Arial Unicode MS, shows by its plain name too. Extensions can't change the first; hiding the
+  second as well cost pages with many frames twice the time, and gained nothing while the first is open. Brave limits this itself.
+- **A site's own font can stay unused** when one of its name is installed on your computer, the font has no wide version, and the text asks for one
+  (`font-stretch` above 100%). The text is then in the page's next font.
+- **A site that asks for system details inside a page** (`<meta http-equiv="Accept-CH">`) doesn't get them. The browser alone would send them with that page's pictures.
+- **The made-up device is the same on every site** until you take a new identity: processor threads, memory and graphics card. None of it is real, but
+  sites that compare notes can use it as one more sign. Canvas, WebGL and sound patterns differ per site.
+- **Not changed, so still your own:** which video and sound formats play, the sound card's rate and delay, the screen's refresh rate, the system's colours, the
+  battery of a laptop, the limit on JavaScript memory, and whether the browser has built-in AI. WebGPU's details are real too, and fit the made-up card.
 - **The outline of text in an SVG picture** can be measured by letting other text flow around it (`shape-outside`), *Never share* or not. That takes a
   script made for it.
 - **An empty window whose page let go of it** (`opener` set to nothing, then sent to an empty page again) isn't covered: nothing there tells Alibi
@@ -234,17 +251,20 @@ ways, in pages, workers and sandboxed frames, and none gives anything of the rea
 - In rare cases the browser starts `bridge.js` late. Alibi waits for it until just before the page's first
   content. If it comes even later, the page still gets the made-up device, but in a private window it may be the one of your
   normal windows. Not seen in 160 tries in Chromium since the fix.
-- **Sandboxed and `data:` frames, and tabs a site opens with a page of its own making (`blob:`), get this site's values a moment later.** The browser doesn't run user scripts there, so
+- **Sandboxed and `data:` frames, and tabs a site opens with a page of its own making (`blob:`), get this site's values a moment later.** The browser runs user scripts in few of them, so
   Alibi starts with stand-ins (8 threads, 8 GB, a common graphics card, UTC, canvas noise nobody can repeat) and puts the real made-up values in
-  once its background has answered. Functions a script kept from the first moment are covered as well. Not hidden in that moment: your
+  once its background has answered. Functions a script kept from the first moment are covered as well. A frame that locks one of the browser's own functions, a getter, or a
+  name Alibi uses, so that Alibi can't put them in, keeps the stand-ins, and with them UTC. Adding a function under a name of its own, as helper scripts do, is fine. Not hidden in that moment: your
   operating system, browser and language. And a script made for it can see that the values change once. A page that writes down the time right at its
   start, like "printed on" in an invoice, shows it in UTC.
+  A made-up screen size, and camera names while another system is chosen, have no stand-in, nor do your installed fonts: a script made for it can get the real ones there.
   There are no stand-ins for the device with *Navigator*, *Canvas* or *WebGL* turned off in the preferences, and in Brave's own mode Brave
   decides what the hardware looks like.
 - **A page can notice that Alibi is there** when its own code runs in the middle of a call Alibi covers, for example in the
-  `toString` of an argument: the call stack it asks for there is a little longer. Errors the browser throws itself look as they do without Alibi.
+  `toString` of an argument: the call stack it asks for there is a little longer. Errors the browser throws itself, or a promise fails with, look as they do without Alibi, except when a call gets a `Symbol` it can't use, and when a script from another site fails in such a call: the page's `error` event then has the whole message and the script's address, where the browser only says "Script error." With wrong calls made for it, a page can find smaller differences: in what order arguments are read, or in how an error of a call (`createOffer`) keeps its `stack`. And a canvas nobody drew on gives a picture where the browser alone refuses one (`convertToBlob`).
 - *New identity here* can't clear what a site stored inside other sites, or at an address of its own that has no cookie.
-- A page can read the source of its own workers, and so this site's made-up values. It gets nothing real.
+- A page can read the source of its own workers, and so this site's made-up values and that Alibi is there. It gets nothing real,
+  except the name of a hidden font that looks like a style of a common one ("Arial Narrow").
 - The browser saves the page script in its profile, with the private windows' seed in it. After a crash it stays
   there until the next start.
 - Request headers are the same in all windows, so private windows share language and browser version.
@@ -261,7 +281,7 @@ ways, in pages, workers and sandboxed frames, and none gives anything of the rea
 | Dropped, not recognised, unconfirmed, switched, IPv6, browser start | `test/e2e/vpn.spec.js`, `test/unit/connection.test.js`. The exit lookup is faked: this tests what Alibi does with an answer, not a real network |
 | A VPN app that drops without a sign, and a proxy script that falls back to a direct connection | `test/e2e/vpn.spec.js`. The second with a real proxy that goes away. How long it takes is in the output |
 | The first script of a frame, and functions it keeps | `test/e2e/hostile.spec.js` |
-| Error stacks are the same as without Alibi | `test/e2e/hostile.spec.js`, compared with the browser alone |
+| Error stacks are the same as without Alibi, except for a date asked for in a language that doesn't exist: one name in it differs | `test/e2e/hostile.spec.js`, compared with the browser alone |
 | The package itself works, and a newer version put in its place starts blocked | `test/e2e/package.spec.js` |
 | WebSockets, calls and event streams are closed | `test/e2e/vpn.spec.js`, `workers.spec.js` |
 | Missing protection in frames, workers and early pages is found and shown | `test/e2e/status.spec.js` |

@@ -16,11 +16,15 @@ const rDefine = (o, k, d) => {
   rSetProto(d, null);
   return rawDefine(o, k, d);
 };
+const FontFace_ = globalThis.FontFace;
+const fontLoad = FontFace_ && FontFace_.prototype.load;
+const fontStatus = FontFace_ && rGOPD(FontFace_.prototype, 'status').get;
 const ObjCreate = Object.create;
 const Object_ = Object;
 const ObjKeys = Object.keys;
 const FnBind = Function.prototype.bind;
 const FnCall = Function.prototype.call;
+const FnApply = Function.prototype.apply;
 const uncurry = (f) => rApply(FnBind, FnCall, [f]);
 const OUR_TOSTRING = Function.prototype.toString; // native, captured before any hook
 const cryptoObj = typeof crypto !== 'undefined' ? crypto : null;
@@ -42,6 +46,7 @@ const strToLower = uncurry(String.prototype.toLowerCase);
 const strPad = uncurry(String.prototype.padStart);
 const strCharCodeAt = uncurry(String.prototype.charCodeAt);
 const strTrim = uncurry(String.prototype.trim);
+const bindTo = uncurry(FnBind);
 const arrJoin = uncurry(Array.prototype.join);
 const arrIndexOf = uncurry(Array.prototype.indexOf);
 const arrFilter = uncurry(Array.prototype.filter);
@@ -225,12 +230,22 @@ const makeFamily = () => ({
   __proto__: null, patched: new WeakSet(),
   registries: weakList(),
   noisy: new WeakSet(), twoD: new WeakSet(), // canvases, see canvas.js
+  formats: new WeakMap(), // a window's 2D context prototype -> its own getContextAttributes, see formatOf
+  asked: new WeakSet(), // the prototypes whose function was used once
+  blanks: new WeakSet(), // Alibi's own entries in any document.fonts, see fonts.js
+  shownFonts: new WeakMap(), // a 2D context -> { font as drawn: font the page set }
+  missingFonts: { __proto__: null, names: ObjCreate(null), count: 0 }, // a hidden name -> its stand-in, the same in every window: see shownFonts
   synth: new WeakSet(), rendered: new WeakSet(), noised: new WeakSet(), // sounds, see audio.js
   worklets: new WeakMap(), // see worklets.js
   blobs: blobList(),
   unsure: new WeakMap(), // workers started before the page's policy was known, see waitForPolicy in workers.js
   ports: new WeakMap(), // the ports of shared ones
   wrapped: wrapList(),
+  rewatch: new WeakMap(), // the same -> watches the document it has now for frames
+  refont: new WeakMap(), // a window's Function.prototype -> puts the stand-in fonts into the document it has now
+  blankSets: new WeakMap(), // a FontFaceSet -> how many stand-ins are in it
+  policies: new WeakMap(), // a window's Function.prototype -> the api that was told its security policy, when a page above covers it
+  shared: new WeakMap(), // a page (its window) -> its list of shared workers, also for its frames. See workers.js
   live: new WeakSet(), lines: new WeakMap(), // windows with open connections or workers; how to tell bridge.js there. See api.js
 });
 

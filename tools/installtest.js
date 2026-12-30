@@ -115,7 +115,7 @@ try {
   // By --load-extension every start is a new install: the browser has forgotten the page scripts, and Alibi
   // registers them again within seconds. The saved status is still the old one, so look for the scripts themselves.
   // (An installed extension keeps them over a restart; this can't show that.)
-  const registered = () => ask(b, async () => !!(await chrome.userScripts.getScripts()).length && (await chrome.scripting.getRegisteredContentScripts()).length === 2);
+  const registered = () => ask(b, async () => !!(await chrome.userScripts.getScripts()).length && (await chrome.scripting.getRegisteredContentScripts({ ids: ['alibi-bridge', 'alibi-core'] })).length === 2);
   const ready = async () => {
     const ok = await until(async () => { await ask(b, () => chrome.runtime.sendMessage({ type: 'sync' })); return (await state(b)).status.mode === 'userScripts' && registered(); });
     if (!ok) throw new Error('the page scripts were never registered');
@@ -155,6 +155,10 @@ try {
   check('the old version runs and has settings', (await ask(b, () => chrome.runtime.getManifest().version)) === from.slice(1) && old.excludedSites.length === 5, `${old.excludedSites.length} sites turned off`);
   page = await b.c.newPage();
   await page.goto(PAGE);
+  const typed = await b.c.newPage();
+  await typed.goto(PAGE);
+  await typed.evaluate(() => { document.body.innerHTML = '<textarea></textarea>'; });
+  await typed.locator('textarea').fill('typed just now');
   // the new version's files in place of the old ones, then the browser swaps them while it runs
   for (const f of execFileSync('tar', ['-tf', '../old.tar'], { cwd: up }).toString().split(/\r?\n/).filter((x) => x && !x.endsWith('/'))) rmSync(path.join(up, f), { force: true });
   unzip(`dist/alibi-${version}.zip`, up);
@@ -181,6 +185,7 @@ try {
   const covered = await until(async () => await zone(page) === 'Asia/Tokyo', 12000);
   check('a page opened right after the update is protected, or Alibi loads it again', covered, firstZone === 'Asia/Tokyo' ? 'from the start' : covered ? `loaded again after ${Date.now() - opened} ms` : `still ${firstZone}`);
   await page.goto(PAGE);
+  check('text typed a moment before the update is still there', await typed.locator('textarea').inputValue({ timeout: 2000 }).catch(() => 'gone') === 'typed just now');
   check('pages are protected by the new version', await zone(page) === 'Asia/Tokyo', `${await zone(page)}, ${await cores(page)} threads`);
   t = await popupTitle(b);
   check('the popup says so', t.title === 'Disguised' && !t.green && t.version === `v${version}`, `${t.title}, ${t.version}`);

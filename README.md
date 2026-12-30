@@ -71,6 +71,8 @@ Turn off your VPN extension's own timezone feature if it has one: one patch is h
 2. Open `chrome://extensions` (`brave://extensions`, `edge://extensions`) and turn on **Developer mode**.
 3. Click **Load unpacked** and pick the folder with `manifest.json` in it. Then go on with step 2 above.
 
+To update, replace the files in that folder with the new ones and press **↻** on Alibi's card on `chrome://extensions`.
+
 `gh attestation verify alibi-<version>.zip -R johntratt/alibi` proves that the zip was built from this source. Keep only one of
 the two versions turned on.
 </details>
@@ -128,8 +130,8 @@ Alibi 2.3.4 on Windows:
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test`) | 186/186 pass |
-| End-to-end tests in a real browser (`npm run e2e`) | 301/301 pass |
+| Unit tests (`npm test`) | 189/189 pass |
+| End-to-end tests in a real browser (`npm run e2e`) | 396/396 pass |
 | Lie and coherence harness (`test/harness.html`) | 83/83 pass |
 | Site check on its own test page (`test/audit.html`) | 100/100 |
 | CreepJS website, default settings | no lies, 0% stealth |

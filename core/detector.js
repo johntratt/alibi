@@ -1,6 +1,6 @@
 // Fingerprinting detector — counts what the page reads and what it got back
 function countReads(K) {
-  const { G, api, M, isWorker, hookMethod, hookAccessor, NAVP } = K;
+  const { tidied, G, api, M, isWorker, hookMethod, hookAccessor, NAVP } = K;
   // Pure pass-through wrappers stacked on top of the modules above (so the "returned" value is
   // what Alibi answered). Nothing leaves the page: the extension asks for the counters when it
   // wants to show them.
@@ -47,7 +47,7 @@ function countReads(K) {
           if (number && args.length) args[0] = args[0] >>> 0;
           const r = rApply(orig, self, args);
           note(cat, label ? label(self, args, r) : k, valueOf ? valueOf(self, args, r) : undefined);
-          return r;
+          return /^(?:convertToBlob|startRendering|queryLocalFonts)$/.test(k) ? tidied(r) : r;
         });
       }
     };

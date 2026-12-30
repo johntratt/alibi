@@ -701,7 +701,7 @@ test('the class of the processor fits the made-up number of cores, and wrong que
   const page = await open(context);
   const seen = await page.evaluate(async () => {
     const n = navigator.hardwareConcurrency;
-    const fits = !('cpuPerformance' in navigator) || navigator.cpuPerformance === (n <= 2 ? 1 : n <= 4 ? 2 : n <= 8 ? 3 : 4);
+    const fits = !('cpuPerformance' in navigator) || navigator.cpuPerformance === (n < 8 ? (n <= 4 ? 2 : 3) : 4); // as an Apple chip has it
     const ask = (x) => { try { return navigator.userAgentData.getHighEntropyValues(x).then(() => 'answered', (e) => `refused ${e instanceof TypeError}`); } catch { return 'thrown'; } };
     return [fits, await ask({}), await ask([Symbol('x')]), await ask(null), await ask(['model'])];
   });

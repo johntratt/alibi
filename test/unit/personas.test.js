@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPersona, fakesDevice, gpuArchOf, localeForCountry } from '../../lib/personas.js';
+import { buildPersona, fakesDevice, gpuArchOf, gpuSpeedOf, nearCards, localeForCountry } from '../../lib/personas.js';
 import { userScriptsSwitch } from '../../lib/realfacts.js';
 import { ZONES } from '../../lib/zones-data.js';
 import { OS_DEFS, GPUS } from '../../lib/devices-data.js';
@@ -120,4 +120,25 @@ test('a made-up system: no 12 threads with 4 GB', () => {
 
 test('chosen languages reach pages the way a browser writes them, each once', () => {
   assert.deepEqual(build(PCS.windows, 'a', { languages: 'EN-us, de-de,de-DE' }).nav.languages, ['en-US', 'de-DE']);
+});
+
+test('the made-up graphics card draws about as fast as the real one, and there always is one', () => {
+  const text = ([vendor, name, id]) => `ANGLE (${vendor}, ${name} (0x0000${id}) Direct3D11 vs_5_0 ps_5_0, D3D11)`;
+  const windows = Object.values(GPUS).flatMap((v) => v.windows || []);
+  for (const row of windows) {
+    const real = realPc('windows', text(row));
+    const seen = new Set();
+    for (let i = 0; i < 40; i++) seen.add(build(real, i.toString(16).padStart(32, '0')).gpu.renderer);
+    assert.ok(!seen.has(text(row)), `${row[1]}: the real card`);
+    for (const r of seen) {
+      const times = gpuSpeedOf(r) / gpuSpeedOf(text(row));
+      // The laptop chip 1681 has no close relative whose name we know for sure: the nearest one is taken.
+      if (gpuSpeedOf(r) && row[2] !== '1681') assert.ok(times < 1.9 && times > 0.5, `${row[1]} as ${r}: ${times.toFixed(2)} times as fast`);
+    }
+  }
+  assert.equal(gpuSpeedOf(text(['NVIDIA', 'NVIDIA GeForce RTX 3060 Ti', '2489'])), 130); // not the 3060's
+  assert.equal(gpuSpeedOf(text(['NVIDIA', 'NVIDIA GeForce RTX 3060 Laptop GPU', '2520'])), 75);
+  const pool = [{ r: text(['NVIDIA', 'NVIDIA GeForce RTX 3050', '2507']) }, { r: text(['NVIDIA', 'NVIDIA GeForce RTX 3080', '2206']) }];
+  assert.deepEqual(nearCards(pool, { renderer: 'a card nobody knows' }), pool);
+  assert.equal(nearCards(pool, { renderer: 'NVIDIA GeForce RTX 3090' }).length, 1);
 });

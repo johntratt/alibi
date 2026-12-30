@@ -1,6 +1,7 @@
 // Shared and service workers, live connections, the full site check and the setup page (1.5.0).
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
+import http from 'node:http';
 import { test, expect, ORIGIN, seesVpn } from './fixtures.js';
 
 const PAGE = `${ORIGIN}/test/e2e/page.html`;
@@ -399,7 +400,8 @@ test('while sites are blocked, no shared worker gets a WebSocket out: from befor
     expect(seen).toEqual([]);
     await alibi.call({ type: 'saveHome' }); // allowed again
     await expect.poll(async () => (await alibi.state()).status.connection.block).toBeFalsy();
-    for (const n of ['file', 'blob', 'blob-new']) await expect.poll(async () => { await connect(n); return seen.includes(`/${n}`); }).toBe(true);
+    // the browser itself waits up to five seconds after several connections that failed
+    for (const n of ['file', 'blob', 'blob-new']) await expect.poll(async () => { await connect(n); return seen.includes(`/${n}`); }, { timeout: 25_000 }).toBe(true);
   } finally {
     server.closeAllConnections();
     server.close();
@@ -656,8 +658,9 @@ test('a worker from data: stays strict, and onerror gets its own address and lin
 
 test('a worker whose file is missing isn\'t Alibi\'s doing; one that only fails with Alibi in it is', async ({ alibi, context }) => {
   await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  let asked = 0;
   const server = createServer((q, r) => {
-    const [type, body] = { '/': ['text/html', '<title>w</title>'], '/image.js': ['image/png', 'postMessage(1)'], '/throws.js': ['text/javascript', 'var a;\nthrow new Error("mine");'], '/ok.js': ['text/javascript', 'let s = 5; postMessage(s)'] }[q.url] || [];
+    const [type, body] = q.url === '/once.js' && asked++ ? [] : { '/': ['text/html', '<title>w</title>'], '/once.js': ['text/plain', 'postMessage(1)'], '/image.js': ['image/png', 'postMessage(1)'], '/throws.js': ['text/javascript', 'var a;\nthrow new Error("mine");'], '/ok.js': ['text/javascript', 'let s = 5; postMessage(s)'] }[q.url] || [];
     r.writeHead(type ? 200 : 404, { 'content-type': type || 'text/plain' });
     r.end(body || 'no');
   });
@@ -682,7 +685,8 @@ test('a worker whose file is missing isn\'t Alibi\'s doing; one that only fails 
     expect(await look('/ok.js')).toEqual([5, 0]);
     expect(await look('/throws.js')).toEqual(['Uncaught Error: mine,/throws.js,2', 0]);
     expect((await look('/missing.js'))[1]).toBe(0);
-    expect((await look('/image.js'))[1]).toBe(1); // importScripts is stricter about the type
+    expect(await look('/image.js')).toEqual(['didn\'t start', 0]); // the browser refuses that one itself
+    expect((await look('/once.js'))[1]).toBe(1); // importScripts is stricter about the type, and this server gives a file only once
   } finally {
     server.closeAllConnections();
     server.close();
@@ -718,4 +722,386 @@ test('a sound worklet where the page\'s policy forbids Alibi\'s script: nothing 
     const strict = await look('/');
     expect({ ...strict, reports }).toEqual({ reported: 0, hours: expect.any(Number), reports: 0 });
   } finally { server.closeAllConnections(); server.close(); }
+});
+
+/** Pages at / and /frame, a counting shared worker, and one that keeps a WebSocket open. */
+async function familySite(sockets) {
+  const code = {
+    '/count.js': 'let n = 0; onconnect = (e) => e.ports[0].postMessage([++n, Intl.DateTimeFormat().resolvedOptions().timeZone, navigator.hardwareConcurrency]);',
+    '/zone.js': 'onconnect = (e) => { const p = e.ports[0]; p.onmessage = () => p.postMessage(Intl.DateTimeFormat().resolvedOptions().timeZone); p.postMessage("up"); };',
+    '/socket.js': `let all = [], state = 'starting'; const ws = new WebSocket('${sockets}'); const tell = (s) => { state = s; for (const p of all) p.postMessage(s); }; ws.onopen = () => tell('open'); ws.onclose = () => tell('closed'); onconnect = (e) => { all.push(e.ports[0]); e.ports[0].postMessage(state); };`,
+  };
+  const server = createServer((q, r) => {
+    const path = q.url.split('?')[0];
+    r.writeHead(200, { 'content-type': code[path] ? 'text/javascript' : 'text/html', ...(path === '/nonce' && { 'content-security-policy': `script-src 'self' 'nonce-${Math.random().toString(36).slice(2)}' blob:; worker-src 'self' blob:` }), ...(path === '/strict' && { 'content-security-policy': "require-trusted-types-for 'script'; trusted-types mine" }) });
+    r.end(code[path] || `<title>${path}</title><body>`);
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  const { port } = server.address();
+  return { at: `http://localhost:${port}`, other: `http://127.0.0.1:${port}`, close: () => { server.closeAllConnections(); server.close(); } };
+}
+const addFrame = (where, src) => where.evaluate((u) => new Promise((r) => { const f = document.createElement('iframe'); f.src = u; f.onload = () => r(); document.body.append(f); }), src);
+const countIn = (frame, file = '/count.js', opts) => frame.evaluate(([u, o]) => new Promise((r) => {
+  const w = new SharedWorker(u, o);
+  (window.kept ||= []).push(w);
+  w.port.onmessage = (e) => r(e.data);
+  w.onerror = () => r('error');
+  setTimeout(() => r('nothing'), 5000);
+}), [file, opts]);
+
+test('a page and its frames of the same site have one shared worker, like without Alibi', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const site = await familySite('ws://localhost:1');
+  try {
+    const page = await context.newPage();
+    await page.goto(`${site.at}/`);
+    await addFrame(page, '/frame?a');
+    await addFrame(page, '/frame?b');
+    const [, a, b] = page.frames();
+    await addFrame(a, '/frame?deep');
+    const deep = a.childFrames()[0];
+    const threads = await page.evaluate(() => navigator.hardwareConcurrency);
+    const order = [a, page, b, deep, a]; // a frame starts it, not the page
+    for (let i = 0; i < order.length; i++) expect(await countIn(order[i])).toEqual([i + 1, 'Asia/Tokyo', threads]);
+    // a name or a type of its own: another worker
+    expect((await countIn(b, '/count.js', { name: 'other' }))[0]).toBe(1);
+    expect((await countIn(b, '/count.js', { type: 'module' }))[0]).toBe(1);
+    expect((await countIn(page, '/count.js', { type: 'module' }))[0]).toBe(2);
+    // the frame that started it goes: the others keep it, and new ones find it
+    await page.evaluate(() => document.querySelector('iframe').remove());
+    expect((await countIn(b))[0]).toBe(6);
+    await addFrame(page, '/frame?late');
+    expect((await countIn(page.frames().at(-1)))[0]).toBe(7);
+    // an empty frame, by its own window
+    expect(await page.evaluate(() => new Promise((r) => { const f = document.createElement('iframe'); document.body.append(f); const w = new f.contentWindow.SharedWorker('/count.js'); window.kept.push(w); w.port.onmessage = (e) => r(e.data[0]); setTimeout(() => r('nothing'), 5000); }))).toBe(8);
+  } finally {
+    site.close();
+  }
+});
+
+test('shared workers: a frame inside another site\'s frame, or with stricter rules, gets a disguised one of its own', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const site = await familySite('ws://localhost:1');
+  try {
+    const page = await context.newPage();
+    await page.goto(`${site.at}/`);
+    expect((await countIn(page)).slice(0, 2)).toEqual([1, 'Asia/Tokyo']);
+    await addFrame(page, `${site.other}/frame`);
+    const foreign = page.frames()[1];
+    expect((await countIn(foreign)).slice(0, 2)).toEqual([1, 'Asia/Tokyo']);
+    await addFrame(foreign, `${site.at}/frame?inside`); // the browser keeps its workers apart from the page's
+    expect((await countIn(foreign.childFrames()[0])).slice(0, 2)).toEqual([1, 'Asia/Tokyo']);
+    await addFrame(page, '/strict');
+    const strict = page.frames().find((f) => f.url().endsWith('/strict'));
+    const said = await strict.evaluate(() => new Promise((r) => {
+      const url = trustedTypes.createPolicy('mine', { createScriptURL: (u) => u }).createScriptURL('/count.js');
+      const w = new SharedWorker(url);
+      w.port.onmessage = (e) => r(e.data[0] >= 1 ? 'runs' : e.data);
+      setTimeout(() => r('nothing'), 5000);
+    }));
+    expect(said).toBe('runs');
+    expect((await countIn(page))[0]).toBeGreaterThanOrEqual(2);
+  } finally {
+    site.close();
+  }
+});
+
+test('shared workers: whoever starts one first doesn\'t give its security policy to the others', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const other = createServer((q, r) => { r.setHeader('access-control-allow-origin', '*'); r.end('x'); });
+  await new Promise((r) => { other.listen(0, '127.0.0.1', r); });
+  const from = `http://localhost:${other.address().port}/`;
+  const policies = { '/lax': null, '/connect': "connect-src 'self'", '/script': "script-src 'self' 'unsafe-inline'" };
+  const server = createServer((q, r) => {
+    if (q.url === '/s.js') {
+      r.setHeader('content-type', 'text/javascript');
+      return r.end(`onconnect = (e) => fetch('${from}').then(() => 'ok', () => 'blocked').then((t) => e.ports[0].postMessage(t + ' ' + Intl.DateTimeFormat().resolvedOptions().timeZone));`);
+    }
+    r.setHeader('content-type', 'text/html');
+    if (policies[q.url]) r.setHeader('content-security-policy', policies[q.url]);
+    return r.end('<!doctype html><title>x</title><body>');
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  const at = `http://localhost:${server.address().port}`;
+  const ask = (f) => f.evaluate(() => new Promise((r) => {
+    window.kept = new SharedWorker('/s.js');
+    window.kept.onerror = () => r('error');
+    window.kept.port.onmessage = (e) => r(e.data);
+    setTimeout(r, 5000, 'nothing');
+  }));
+  try {
+    for (const [outer, inner, frameFirst] of [['/lax', '/connect', true], ['/lax', '/connect', false], ['/connect', '/lax', false], ['/connect', '/lax', true], ['/lax', '/script', true]]) {
+      const page = await context.newPage();
+      await page.goto(at + outer);
+      await page.evaluate((u) => new Promise((r) => { const f = document.createElement('iframe'); f.src = u; f.onload = r; document.body.append(f); }), inner);
+      const frame = page.frames()[1];
+      const first = await ask(frameFirst ? frame : page);
+      const second = await ask(frameFirst ? page : frame);
+      const said = { [outer]: frameFirst ? second : first, [inner]: frameFirst ? first : second };
+      expect(said['/lax'], `${outer} ${inner} ${frameFirst}`).toBe('ok Asia/Tokyo'); // never the other one's rules
+      if (said['/script']) expect(said['/script']).toMatch(/^ok /); // can only start without Alibi, but it starts
+      await page.close();
+    }
+  } finally {
+    for (const x of [server, other]) { x.closeAllConnections(); x.close(); }
+  }
+});
+
+test('VPN drop: a shared worker is closed though the frame that started it is gone, and only the others have it', async ({ alibi, context }) => {
+  const sockets = await socketServer();
+  const site = await familySite(sockets.url);
+  try {
+    await alibi.set({ deferToBrave: false, vpn: { type: 'system' }, connection: { auto: false, onDrop: 'block' } });
+    await alibi.call({ type: 'saveHome' });
+    const page = await context.newPage();
+    await page.goto(`${site.at}/`);
+    await addFrame(page, '/frame?a');
+    await addFrame(page, '/frame?b');
+    const [, a, b] = page.frames();
+    await countIn(a, '/socket.js');
+    await countIn(b, '/socket.js');
+    await b.evaluate(() => { window.said = []; window.kept[0].port.onmessage = (e) => window.said.push(e.data); });
+    await expect.poll(() => countIn(b, '/socket.js')).toBe('open');
+    await page.evaluate(() => document.querySelector('iframe').remove());
+    await page.waitForTimeout(300);
+    expect(await countIn(b, '/socket.js')).toBe('open'); // still there
+    await alibi.worker.evaluate(() => chrome.storage.session.remove('dropOverride'));
+    await alibi.worker.evaluate(() => globalThis.alibi.rebuild('drop'));
+    await expect.poll(() => b.evaluate(() => window.said.at(-1))).toBe('closed');
+    const { host } = new URL(sockets.url);
+    await expect.poll(async () => (await alibi.state()).status.closed).toEqual([host]); // counted once
+  } finally {
+    site.close();
+    sockets.close();
+  }
+});
+
+test('VPN change: a shared worker only a frame has follows it', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, vpn: { type: 'extension', provider: 'manual', manualCountry: 'JP' } });
+  await expect.poll(async () => (await alibi.state()).persona?.timezone).toBe('Asia/Tokyo');
+  const site = await familySite('ws://localhost:1');
+  try {
+    const page = await context.newPage();
+    await page.goto(`${site.at}/`);
+    await addFrame(page, '/frame');
+    const frame = page.frames()[1];
+    expect(await countIn(frame, '/zone.js')).toBe('up');
+    const zone = () => frame.evaluate(() => new Promise((r) => { const { port } = window.kept[0]; port.onmessage = (e) => r(e.data); port.postMessage(1); }));
+    expect(await zone()).toBe('Asia/Tokyo');
+    await alibi.set({ vpn: { type: 'extension', provider: 'manual', manualCountry: 'DE' } });
+    await expect.poll(zone).toBe('Europe/Berlin');
+  } finally {
+    site.close();
+  }
+});
+
+test('worker files that are missing, refused or wrong: the same events as without Alibi', async ({ alibi, context }) => {
+  await alibi.state();
+  const server = createServer((q, r) => {
+    const js = { '/syntax.js': '\n\n let a = ;', '/throws.js': '\nthrow new Error("boom")', '/nest.js': 'const w = new Worker("/nope.js"); let n = 0; self.onerror = () => { n++; }; w.onerror = (e) => setTimeout(() => postMessage([e.constructor.name, e.isTrusted, n]), 200);' }[q.url];
+    if (q.url === '/') r.setHeader('content-type', 'text/html');
+    else if (js) r.setHeader('content-type', 'text/javascript');
+    else if (q.url === '/image.js') r.setHeader('content-type', 'image/png');
+    else r.statusCode = 404;
+    r.end(q.url === '/' ? '<!doctype html><title>x</title>' : js || 'x');
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    const page = await context.newPage();
+    await page.goto(`http://localhost:${server.address().port}/`);
+    const got = await page.evaluate(async () => {
+      const out = {};
+      const on = [];
+      const say = (e) => [e.constructor.name, Object.prototype.toString.call(e), e.isTrusted, e.defaultPrevented, e.message, (e.filename || '').split('/').at(-1), e.lineno];
+      addEventListener('error', (e) => on.push(say(e)));
+      const ask = (n, w) => new Promise((r) => { w.onerror = (e) => { out[n] = say(e); r(); }; w.onmessage = (e) => { out[n] = e.data; r(); }; setTimeout(r, 6000); });
+      for (const n of ['nope', 'image', 'syntax', 'throws', 'nest']) await ask(n, new Worker(`/${n}.js`));
+      // the browser itself doesn't send this one every time: 21 of 720 never came, without any extension
+      for (let i = 0; i < 4 && !out.shared; i++) await ask('shared', new SharedWorker(`/nope.js?${i}`));
+      const texts = [() => new Worker(Symbol('x')), () => new SharedWorker(Symbol('x')), () => new Worker('/x', { type: Symbol('x') })].map((f) => { try { f(); } catch (e) { return e.message; } return ''; });
+      await new Promise((r) => { setTimeout(r, 300); });
+      return { out, on, texts };
+    });
+    const plain = ['Event', '[object Event]', true, false, null, '', null].map((x) => x ?? undefined);
+    const say = (n) => got.out[n].map((x) => x ?? undefined);
+    for (const n of ['nope', 'image', 'shared']) expect(say(n), n).toEqual(plain);
+    expect(got.out.nest).toEqual(['Event', true, 0]);
+    const syntax = ['ErrorEvent', '[object ErrorEvent]', true, false, "Uncaught SyntaxError: Unexpected token ';'", 'syntax.js', 3];
+    const boom = ['ErrorEvent', '[object ErrorEvent]', true, false, 'Uncaught Error: boom', 'throws.js', 2];
+    expect(got.out).toMatchObject({ syntax, throws: boom });
+    expect(got.on).toEqual([syntax, boom]);
+    const no = 'Cannot convert a Symbol value to a string';
+    expect(got.texts).toEqual([`Failed to construct 'Worker': ${no}`, `Failed to construct 'SharedWorker': ${no}`, `Failed to construct 'Worker': Failed to read the 'type' property from 'WorkerOptions': ${no}`]);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('sandboxed and data: frames: covered with and without the user script, and workers get their messages at once', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const inside = `<!doctype html><script>
+    const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const first = zone();
+    const t = performance.now();
+    const w = new Worker(URL.createObjectURL(new Blob(['onmessage = () => postMessage(Intl.DateTimeFormat().resolvedOptions().timeZone)'])));
+    w.onmessage = (e) => parent.postMessage([first, zone(), e.data, performance.now() - t], '*');
+    w.postMessage(1);
+  </script>`;
+  await context.route('http://localhost:8765/box/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/in') ? inside : '<!doctype html><title>x</title>' }));
+  const run = async (how) => {
+    const page = await context.newPage();
+    await page.goto('http://localhost:8765/box/page');
+    const got = await page.evaluate(([h, html]) => new Promise((ok) => {
+      const f = document.createElement('iframe');
+      f.sandbox = 'allow-scripts';
+      if (h === 'address') f.src = '/box/in'; else if (h === 'srcdoc') f.srcdoc = html; else f.src = `data:text/html,${encodeURIComponent(html)}`;
+      onmessage = (e) => ok(e.data);
+      document.body.append(f);
+    }), [how, inside]);
+    await page.close();
+    return got;
+  };
+  for (const how of ['address', 'address', 'address', 'srcdoc', 'data']) {
+    const [first, later, worker, ms] = await run(how);
+    expect([how, first === 'Asia/Tokyo' || (how !== 'address' && first === 'UTC'), later === 'Asia/Tokyo' || later === 'UTC', worker === 'Asia/Tokyo' || worker === 'UTC']).toEqual([how, true, true, true]);
+    expect(ms).toBeLessThan(1500);
+  }
+  // where the browser runs no user script, the other one still covers the frame
+  await alibi.worker.evaluate(() => chrome.userScripts.unregister());
+  for (let i = 0; i < 3; i++) {
+    const page = await context.newPage();
+    await page.goto('http://localhost:8765/box/page');
+    await page.evaluate(() => { const f = document.createElement('iframe'); f.sandbox = 'allow-scripts'; f.src = '/box/in'; document.body.append(f); });
+    await expect.poll(() => page.frames()[1]?.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone).catch(() => ''), { timeout: 5000 }).toBe('Asia/Tokyo');
+    await page.close();
+  }
+});
+
+test('a promise that fails names only the site\'s own lines, in workers and for calls and pictures', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false });
+  const page = await context.newPage();
+  await page.goto('http://localhost:8765/test/e2e/page.html');
+  const inWorker = () => page.evaluate(() => new Promise((ok) => {
+    const w = new Worker(URL.createObjectURL(new Blob([`(async () => {
+      const out = [];
+      const no = (name, p) => p.then(() => out.push([name, 'worked']), (e) => out.push([name, typeof e.stack, /alibi/i.test(e.stack)]));
+      await no('fetch', fetch('http://localhost:1/'));
+      await no('fetch wrong', fetch('http://'));
+      await no('picture', new OffscreenCanvas(0, 0).convertToBlob());
+      const c = self.caches && await caches.open('x').catch(() => null);
+      if (c) await no('cache', c.add('http://localhost:1/'));
+      postMessage(out);
+    })()`])));
+    w.onmessage = (e) => ok(e.data);
+  }));
+  const inPage = () => page.evaluate(async () => {
+    const out = [];
+    const no = (name, p) => p.then(() => out.push([name, 'worked']), (e) => out.push([name, typeof e.stack, /alibi/i.test(e.stack)]));
+    await no('offer', new RTCPeerConnection().createOffer(1));
+    await no('answer', RTCPeerConnection.prototype.createAnswer.call({}));
+    await no('picture', new OffscreenCanvas(0, 0).convertToBlob());
+    await no('sound', OfflineAudioContext.prototype.startRendering.call({}));
+    return out;
+  });
+  for (const on of [true, false]) {
+    await alibi.set({ modules: { canvas: on, audio: on } });
+    await page.reload();
+    for (const got of [await inWorker(), await inPage()]) {
+      expect(got.length).toBeGreaterThan(2);
+      for (const [name, stack, named] of got) expect([on, name, stack, named]).toEqual([on, name, 'string', false]);
+    }
+  }
+});
+
+test('a shared worker starts in a frame without the page\'s storage (credentialless), and has the made-up values', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const page = await context.newPage();
+  const server = http.createServer((q, r) => {
+    r.writeHead(200, { 'content-type': q.url === '/w.js' ? 'text/javascript' : 'text/html' });
+    r.end(q.url === '/w.js' ? 'let n = 0; onconnect = (e) => e.ports[0].postMessage([++n, Intl.DateTimeFormat().resolvedOptions().timeZone]);' : '<!doctype html><title>x</title>');
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    await page.goto(`http://localhost:${server.address().port}/`);
+    for (const type of ['classic', 'module']) {
+      const got = await page.evaluate(async (type) => {
+        const ask = (W) => new Promise((ok) => { const w = new W.SharedWorker('/w.js', { type }); w.onerror = () => ok('error'); w.port.onmessage = (e) => ok(e.data); });
+        const out = [await ask(window)];
+        for (const credentialless of [false, true]) {
+          const f = document.createElement('iframe');
+          f.credentialless = credentialless;
+          f.src = '/frame';
+          await new Promise((r) => { f.onload = r; document.body.append(f); });
+          if (credentialless) { // the page can't reach into it: let it ask itself
+            const s = `<script>const w = new SharedWorker('/w.js', { type: '${type}' }); w.onerror = () => parent.postMessage('error', '*'); w.port.onmessage = (e) => parent.postMessage(e.data, '*');<\/script>`;
+            const g = document.createElement('iframe');
+            g.credentialless = true;
+            g.srcdoc = s;
+            const said = new Promise((r) => { window.onmessage = (e) => r(e.data); });
+            document.body.append(g);
+            out.push(await said);
+          } else out.push(await ask(f.contentWindow));
+        }
+        return out;
+      }, type);
+      expect([type, ...got]).toEqual([type, [1, 'Asia/Tokyo'], [2, 'Asia/Tokyo'], [1, 'Asia/Tokyo']]);
+    }
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('after document.open() an error still names the page\'s own file', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false });
+  const page = await context.newPage();
+  await page.goto('http://localhost:8765/test/e2e/page.html');
+  const got = await page.evaluate(() => new Promise((ok) => {
+    document.open();
+    document.write('<!doctype html><body>x');
+    document.close();
+    const out = [];
+    window.onerror = (m, file) => { out.push(file); return true; };
+    setTimeout(() => document.body.appendChild(null));
+    setTimeout(() => ok(out), 300);
+  }));
+  expect(got.length).toBe(1);
+  expect(got[0]).not.toMatch(/alibi/i);
+});
+
+test('a page and its frame share a shared worker when their policies only differ in the nonce', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const site = await familySite('ws://localhost:1');
+  try {
+    const page = await context.newPage();
+    await page.goto(`${site.at}/nonce`);
+    await addFrame(page, '/nonce');
+    expect((await countIn(page)).slice(0, 2)).toEqual([1, 'Asia/Tokyo']);
+    expect((await countIn(page.frames()[1])).slice(0, 2)).toEqual([2, 'Asia/Tokyo']);
+  } finally {
+    site.close();
+  }
+});
+
+test('a wrong call for the cache, in a worker with a file of its own, names only the site\'s lines', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false });
+  const server = http.createServer((q, r) => {
+    r.setHeader('content-type', q.url === '/w.js' ? 'text/javascript' : 'text/html');
+    r.end(q.url === '/w.js' ? `(async () => {
+      const c = await caches.open('x');
+      const out = [];
+      for (const [k, ...a] of [['addAll'], ['addAll', 'x'], ['matchAll', undefined, 5], ['keys', undefined, 5]]) await c[k](...a).then(() => out.push('worked'), (e) => out.push(/w\\.js/.test(e.stack) && !/alibi/i.test(e.stack)));
+      postMessage(out);
+    })()` : '<title>x</title>');
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    const page = await context.newPage();
+    await page.goto(`http://localhost:${server.address().port}/`);
+    expect(await page.evaluate(() => new Promise((r) => { new Worker('/w.js').onmessage = (e) => r(e.data); }))).toEqual([true, true, true, true]);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });

@@ -512,8 +512,8 @@ function coverClock(K) {
         if (useTz) a[1] = withTz(a[1]);
         return a;
       };
-      // These two leave the country out of a language that was asked for ("de"), but not out of the browser's own ("de-DE").
-      const own = L && (name === 'Collator' || name === 'PluralRules') ? new WeakMap() : null;
+      // Some leave the country out of a language that was asked for ("de", "nb"), but not out of the browser's own ("de-DE").
+      const own = L && I[name].prototype.resolvedOptions ? new WeakMap() : null;
       const noted = (f, a, given) => {
         if (own && a !== given) wmSet(own, f, a);
         return f;

@@ -59,6 +59,11 @@ test('a site that forbids Alibi\'s workers: they run, and Alibi says "Partly pro
   await popup.reload();
   await expect(popup.locator('#hero-title')).toHaveText('Partly protected here');
   await expect(popup.locator('#persona-label')).toContainText('4 background workers');
+  for (let i = 0; i < 2; i++) { // the check's own workers aren't counted
+    await popup.evaluate(() => { document.querySelector('#audit-list').textContent = ''; document.querySelector('#audit-run').click(); });
+    await expect(popup.locator('#audit-list')).toContainText('4 background workers can see your real device', { timeout: 15_000 });
+  }
+  expect(await protection(alibi.worker, site.url)).toMatchObject({ plain: 4 });
   site.close();
 });
 
@@ -317,4 +322,41 @@ test('popup: an empty tab you opened yourself isn\'t called a site\'s window', a
   };
   for (const p of context.pages()) if (p !== own) await p.close();
   expect(await texts()).not.toContain('A site opened this window');
+});
+
+test('the browser took the page scripts away, as in an update, and the saved status doesn\'t know: back at the next start', async ({ alibi, context }) => {
+  await alibi.set({ persona: { timezone: 'Asia/Tokyo' }, deferToBrave: false });
+  const zoneNow = async () => {
+    const page = await context.newPage();
+    await page.goto('http://localhost:8765/test/e2e/page.html');
+    const z = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    await page.close();
+    return z;
+  };
+  expect(await zoneNow()).toBe('Asia/Tokyo');
+  expect(await alibi.call({ type: 'sync' })).toEqual({ rebuilt: false }); // all there: nothing to do
+  await alibi.worker.evaluate(async () => { await chrome.userScripts.unregister(); await chrome.scripting.unregisterContentScripts(); });
+  expect((await alibi.state()).status.mode).toBe('userScripts'); // what was saved before
+  expect(await alibi.call({ type: 'sync' })).toEqual({ rebuilt: true }); // runs each time the background starts
+  expect(await zoneNow()).toBe('Asia/Tokyo');
+});
+
+test('a page that loaded before Alibi and is loaded again starts with the # in its address', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  await context.route('http://localhost:8765/hash/**', (r) => r.fulfill({ contentType: 'text/html',
+    body: '<!doctype html><title>x</title><script>if (!location.hash) location.replace(location.pathname.includes("app") ? "#/home" : "/hash/login")</script>' }));
+  await alibi.worker.evaluate(() => chrome.userScripts.unregister());
+  const pages = [];
+  for (const at of ['/hash/app#/invoice/123', '/hash/reset#token=abc']) {
+    const page = await context.newPage();
+    await page.goto(`http://localhost:8765${at}`);
+    pages.push([at, page, await page.evaluate(() => history.length)]);
+  }
+  await alibi.worker.evaluate(async () => { await globalThis.alibi.rebuild('startup'); await globalThis.alibi.catchEarlyPages(); });
+  for (const [at, page, before] of pages) {
+    await expect.poll(() => page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone).catch(() => null), { timeout: 10_000 }).toBe('Asia/Tokyo');
+    await page.waitForTimeout(500);
+    expect(page.url()).toBe(`http://localhost:8765${at}`);
+    expect(await page.evaluate(() => history.length)).toBe(before);
+  }
 });

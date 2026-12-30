@@ -37,8 +37,139 @@ function cspLimits(text, was) {
 // ---------------- stand-ins ----------------
 // Frames that are cut off from the page (sandboxed, data:) get their values a moment after their
 // first script. Until then they show a plain device that says nothing about the real one.
-const newLog = () => ({ __proto__: null, changes: [], hooks: [] });
-function standIn(G, { device, clock, blank, held }) {
+const ownKeys = R.ownKeys;
+/** The window's own names as they are before the page's first script: see settle(). */
+function namesOf(G) {
+  const out = [];
+  const keys = ownKeys(G);
+  for (let i = 0; i < keys.length; i++) {
+    const d = bareD(rGOPD(G, keys[i]));
+    if (d && d.configurable && typeof keys[i] === 'string') arrPush(out, { __proto__: null, key: keys[i], d });
+  }
+  return out;
+}
+/** A descriptor to read from: without a prototype, a page's Object.prototype.value has no say in it. */
+const bareD = (d) => {
+  if (d) rSetProto(d, null);
+  return d;
+};
+const isObj = (v) => (typeof v === 'object' && v !== null) || typeof v === 'function';
+const rDelete = R.deleteProperty;
+/**
+ * Everything the core may read or call in a window, as it is before the page's first script: the classes and what is on
+ * them, what they inherit from, and the few objects the core asks directly. While settle() covers the frame again,
+ * nothing of the page's may run in between: it would see the real values.
+ */
+function surfaceOf(G) {
+  const seen = new WeakSet();
+  const out = [];
+  // In a frame inside, the page has run already, and could have put a `value` on this window's Object.prototype.
+  const read = G === globalThis ? (d) => d : bareD;
+  const add = (o, deep) => {
+    if (!isObj(o) || o === G || wsHas(seen, o)) return;
+    wsAdd(seen, o);
+    const keys = ownKeys(o);
+    const n = keys.length;
+    const ds = ObjCreate(null);
+    for (let i = 0; i < n; i++) ds[i] = read(rGOPD(o, keys[i]));
+    const proto = rGetProto(o);
+    arrPush(out, { __proto__: null, o, keys, ds, proto });
+    if (deep) for (let i = 0; i < n; i++) if (ds[i]) add(ds[i].value, deep - 1);
+    add(proto, 0);
+  };
+  const ask = (f) => {
+    try {
+      add(f(), 0);
+    } catch (_) { /* not in a cut-off frame */ }
+  };
+  add(G.Object.prototype, 0); // the first: see settle()
+  const names = ownKeys(G);
+  for (let i = 0; i < names.length; i++) {
+    const d = read(rGOPD(G, names[i]));
+    if (d) add(d.value, names[i] === 'Intl' || names[i] === 'Temporal' ? 2 : 1);
+  }
+  ask(() => rGetProto(new G.Array()[ITERATOR]()));
+  ask(() => G.document);
+  ask(() => G.document.fonts);
+  ask(() => G.navigator);
+  ask(() => G.navigator.mediaDevices);
+  ask(() => G.navigator.serviceWorker);
+  ask(() => G.screen);
+  ask(() => G.performance);
+  ask(() => G.trustedTypes);
+  return out;
+}
+const sameD = (a, b) => a && (a.value === b.value || (a.value !== a.value && b.value !== b.value)) && // Number.NaN
+  a.get === b.get && a.set === b.set;
+// What the language and the browser ask an object for by themselves, on top of what the core reads
+const BY_ITSELF = 'then toJSON toString valueOf constructor prototype name message stack cause errors prepareStackTrace stackTraceLimit value get set writable enumerable configurable'
+  + ' next return throw done length raw index input groups indices flags source exec lastIndex global ignoreCase multiline dotAll unicode unicodeSets sticky hasIndices'
+  + ' has keys size add join concat resolve apply call bind arguments caller callee handleEvent signal __proto__ __defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__';
+let readNames = null;
+/**
+ * Something the page added that can't be taken away, and that nothing asks for while the frame is covered again, like
+ * `Array.prototype.last` from a page's helper scripts: a plain value (reading it runs nothing) under a name of its own.
+ */
+function harmless(key, d) {
+  if (!d || !rGOPD(d, 'value')) return false;
+  if (!readNames) {
+    readNames = ObjCreate(null);
+    for (const list of each([ASKED, READ, BY_ITSELF])) for (const n of each(strSplit(list, ' '))) readNames[n] = true;
+    for (const k of each(ownKeys(Symbol))) if (typeof Symbol[k] === 'symbol') readNames[Symbol[k]] = true;
+  }
+  return !readNames[key] && (typeof key === 'symbol' || !(key >= 0));
+}
+/** Puts one of them back as it was. What the page had there goes into `theirs`. Throws when the page locked something. */
+function putBack({ o, keys, ds, proto }, theirs) {
+  const last = rGetProto(o);
+  if (last !== proto) {
+    arrPush(theirs, { __proto__: null, o, proto: last });
+    if (!rSetProto(o, proto)) throw 1;
+  }
+  const has = ownKeys(o);
+  let same = has.length === keys.length;
+  for (let i = 0; same && i < has.length; i++) same = has[i] === keys[i];
+  for (let i = 0; !same && i < has.length; i++) {
+    if (arrIndexOf(keys, has[i]) !== -1) continue;
+    arrPush(theirs, { __proto__: null, o, key: has[i], now: bareD(rGOPD(o, has[i])) });
+    if (!rDelete(o, has[i]) && !harmless(has[i], bareD(rGOPD(o, has[i])))) throw 1;
+  }
+  for (let i = 0; i < keys.length; i++) {
+    const now = rGOPD(o, keys[i]);
+    if (sameD(now, ds[i])) continue;
+    arrPush(theirs, { __proto__: null, o, key: keys[i], now: bareD(now) });
+    if (!rDefine(o, keys[i], copyD(ds[i]))) throw 1;
+  }
+}
+const copyD = (d) => {
+  const c = ObjCreate(null);
+  for (const k in d) c[k] = d[k];
+  return c;
+};
+/** The names the core asks for that this browser doesn't have here: a page can take them. */
+function absentIn(G) {
+  const out = [];
+  const names = strSplit(ASKED, ' ');
+  for (let i = 0; i < names.length; i++) if (!(names[i] in G)) arrPush(out, { __proto__: null, key: names[i], d: { __proto__: null, value: undefined, writable: true, enumerable: false, configurable: true } });
+  return out;
+}
+/**
+ * The window's names as the browser has them, and nothing under those it doesn't have. (Not deleted: an element or a frame of that
+ * name would answer then.) What the page had there goes into `theirs`. Throws when the page locked one.
+ */
+function coverNames(W, names, theirs) {
+  for (let i = 0; i < names.length; i++) {
+    const { key, d } = names[i];
+    const now = bareD(rGOPD(W, key));
+    if (sameD(now, d) && now.configurable) continue;
+    arrPush(theirs, { __proto__: null, key, now });
+    if (rDefine(W, key, copyD(d))) continue;
+    // `function name() {}` and `var name` of a page can't be taken away, but hold something else for a moment
+    if (!now.writable || !rGOPD(d, 'value') || !rDefine(W, key, { value: d.value })) throw 1;
+  }
+}
+const newLog = (G) => ({ __proto__: null, changes: [], hooks: [], names: namesOf(G), absent: absentIn(G), surface: surfaceOf(G) });
+function standIn(G, { device, clock, blank, place, held }) {
   const ua = G.navigator.userAgent;
   const gpu = ObjCreate(null);
   const intel = 'ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)';
@@ -50,9 +181,11 @@ function standIn(G, { device, clock, blank, held }) {
     site: '', // not known here
     seed: rApply(getRandomValues, cryptoObj, [new Uint32Array(2)]),
     blank,
-    modules: { __proto__: null, navigator: device, canvas: device || blank, webgl: device, audio: device, timezone: clock, webrtc: true, workers: true, sharedWorkers: true, detect: true },
+    modules: { __proto__: null, navigator: device, canvas: device || blank, webgl: device, audio: device, timezone: clock, geolocation: place, webrtc: true, workers: true, sharedWorkers: true, detect: true },
     nav: { __proto__: null, hardwareConcurrency: 8, deviceMemory: 8 },
     gpu,
+    // a page hardly sees this place, unless it locked something: it can't have the position before the values are here
+    geo: place ? { __proto__: null, mode: 'vpn', lat: 0, lon: 0 } : null,
     timezone: clock ? 'UTC' : null,
     tzChecked: true,
     webrtc: { __proto__: null, mode: 'filter', exitIp: 'none' },
@@ -61,10 +194,12 @@ function standIn(G, { device, clock, blank, held }) {
   };
 }
 /** The page's policy is known now: workers it started before go on, or start again in a way it allows. */
-function policyKnown(api) {
-  api.told = true;
-  const waiting = api.whenTold;
-  api.whenTold = [];
+function policyIs(law, text) {
+  law.csp = cspLimits(text, law.csp);
+  if (text) law.policy += '\n' + text;
+  law.told = true;
+  const waiting = law.whenTold;
+  law.whenTold = [];
   for (let i = 0; i < waiting.length; i++) {
     try {
       waiting[i]();
@@ -83,30 +218,75 @@ function settle(was, G, log, cfg, link) {
   was.realms = [];
   arrPush(realms, { __proto__: null, G, log });
   let api = null;
+  const attempt = (f) => {
+    try {
+      f();
+    } catch (_) { /* gone, or the page locked it */ }
+  };
+  const pages = []; // puts back what is the page's, after everything is covered
+  const late = (f) => arrPush(pages, f);
+  const inside = []; // what it had on the browser's objects
+  let locked = false;
+  try { // every object inherits from this one, also those made here
+    putBack(log.surface[0], inside);
+  } catch (_) {
+    locked = true;
+  }
   for (let r = realms.length - 1; r >= 0; r--) { // the frame itself first, then those inside it
     const { changes, hooks } = realms[r].log;
     const kept = []; // what the page put over ours stays
-    try {
+    const names = realms[r].log.names;
+    const theirs = [];
+    const W = realms[r].G;
+    let done = false;
+    if (!cfg) { // Alibi is off here: nothing to hide, so what the page locked stops nothing
       for (let i = changes.length - 1; i >= 0; i--) {
         const c = changes[i];
-        const now = rGOPD(c.target, c.key);
-        if (now && (now.value !== c.after.value || now.get !== c.after.get || now.set !== c.after.set)) arrPush(kept, { __proto__: null, target: c.target, key: c.key, now });
-        if (c.before) rDefine(c.target, c.key, c.before);
+        attempt(() => {
+          if (sameD(bareD(rGOPD(c.target, c.key)), c.after)) c.before ? rDefine(c.target, c.key, bareD(c.before)) : rDelete(c.target, c.key);
+        });
+      }
+      for (let i = 0; i < hooks.length; i++) attempt(() => hooks[i].set(null));
+      continue;
+    }
+    try {
+      if (locked) throw 1;
+      for (let i = changes.length - 1; i >= 0; i--) {
+        const c = changes[i];
+        const now = bareD(rGOPD(c.target, c.key));
+        if (now && !sameD(now, c.after)) arrPush(kept, { __proto__: null, target: c.target, key: c.key, now });
+        if (!(c.before ? rDefine(c.target, c.key, c.before) : rDelete(c.target, c.key)) && !sameD(now, c.after)) throw 1;
       }
       for (let i = 0; i < hooks.length; i++) hooks[i].set(null);
-      if (cfg) {
-        const c = ObjCreate(null);
-        c.redo = realms[r].log;
-        if (api) c.api = api;
-        else {
-          c.link = link;
-          c.family = was.family;
-        }
-        api = alibiCore(cfg, realms[r].G, c) || api;
+      coverNames(W, names, theirs); // covered with the browser's own, whatever the page put there
+      coverNames(W, realms[r].log.absent, theirs);
+      const { surface } = realms[r].log;
+      for (let i = 0; i < surface.length; i++) putBack(surface[i], inside);
+      const c = ObjCreate(null);
+      c.redo = realms[r].log;
+      if (api) c.api = api;
+      else {
+        c.link = link;
+        c.family = was.family;
       }
-      for (let i = kept.length - 1; i >= 0; i--) rDefine(kept[i].target, kept[i].key, kept[i].now);
-    } catch (_) { /* the frame is gone */ }
+      api = alibiCore(cfg, realms[r].G, c) || api;
+      done = true;
+    } catch (_) { /* the frame is gone, or the page made it fail: never the real values, the stand-ins stay */ }
+    if (!done) {
+      for (let i = 0; i < hooks.length; i++) attempt(() => hooks[i].set(hooks[i].standIn, hooks[i].orig));
+      for (let i = 0; i < changes.length; i++) attempt(() => rDefine(changes[i].target, changes[i].key, changes[i].after));
+      if (!r) attempt(() => was.serve(link, G)); // it still has to hear when sites are blocked
+    }
+    late(() => {
+      for (let i = 0; i < theirs.length; i++) attempt(() => (theirs[i].now ? rDefine(W, theirs[i].key, theirs[i].now) : delete W[theirs[i].key]));
+      for (let i = kept.length - 1; i >= 0; i--) attempt(() => rDefine(kept[i].target, kept[i].key, kept[i].now));
+    });
   }
+  for (let i = inside.length - 1; i >= 0; i--) {
+    const { o, key, now, proto } = inside[i];
+    attempt(() => (proto !== undefined ? rSetProto(o, proto) : now ? rDefine(o, key, now) : rDelete(o, key)));
+  }
+  for (let i = 0; i < pages.length; i++) pages[i]();
   if (!cfg) was.off = true; // frames made later stay as they are
   if (!api) return;
   was.next = { __proto__: null, api, cfg };
@@ -115,9 +295,7 @@ function settle(was, G, log, cfg, link) {
   api.dropName = was.dropName;
   api.workers = was.workers;
   api.plain += was.plain;
-  api.csp = was.csp;
-  api.told = was.told;
-  api.whenTold = was.whenTold;
+  api.law = was.law;
   api.deaf += was.deaf;
   api.worklets += was.worklets;
   hold(api, api.held);
@@ -144,10 +322,13 @@ function makeApi(cfg, link, known) {
     noted: 0, // characters kept in them
     // Why something couldn't be covered (read by the site check).
     diag: ObjCreate(null),
-    // what the page's policy refuses (told by bridge.js, or by the page that made this worker)
-    csp: cfg.csp || { __proto__: null, worker: false, load: false, self: false, types: false, names: false },
-    told: typeof document === 'undefined', // bridge.js has said so. The page's first scripts can be faster.
-    whenTold: [], // what waits for it, see `waitForPolicy` in core/workers.js
+    law: { // the page's security policy (told by bridge.js, or by the page that made this worker)
+      __proto__: null,
+      csp: cfg.csp || { __proto__: null, worker: false, load: false, self: false, types: false, names: false }, // what it refuses
+      told: typeof document === 'undefined', // bridge.js has said so. The page's first scripts can be faster.
+      policy: cfg.policy || '', // its text
+      whenTold: [], // what waits for it, see `waitForPolicy` in core/workers.js
+    },
     workers: 0, // started so far: they keep their clock, so the page must too
     plain: 0, // workers that had to start without Alibi: they see the real device
     dead: 0, // workers the browser refused to start with Alibi in them
@@ -170,6 +351,7 @@ function makeApi(cfg, link, known) {
     follow: new WeakMap(),
     movers: weakList(),
     paused: false, // the counter ignores Alibi's own site check
+    check: null, // the name of that check's workers, while it runs
     sockets: [], // open WebSockets, see closeOnDrop
     stopLoads: null, // in a worker: end what it is still loading
     dropName: cfg.dropName || (getRandomValues ? randomName() : ''),
@@ -199,14 +381,28 @@ function makeApi(cfg, link, known) {
         } else if (typeof d === 'string' && strSlice(d, 0, 1) === 'm') move(JSONparse(strSlice(d, 1)));
       }]);
     },
+    /** Frames inside this one ask here for the family. Without it they would be covered twice: by it, and by themselves. */
+    lend(link) {
+      if (!link.kin) return;
+      docAdd(link.kin, 'join', (e) => {
+        const box = getDetail(e);
+        if (box !== null && typeof box === 'object') box.family = family;
+      });
+    },
+    /** This window is covered by the page above, but its security policy is its own. */
+    ownPolicy(link, FP) {
+      if (!link.line) return;
+      wmSet(family.policies, FP, api.law);
+      docAdd(link.line, 'ask', (e) => {
+        const d = getDetail(e);
+        if (strSlice(d, 0, 4) !== 'csp|') return;
+        policyIs(api.law, JSONparse(strSlice(d, 4)));
+        docDispatch(link.line, new CE('answer', { __proto__: null, detail: 'true' }));
+      });
+    },
     /** Answer the extension over the line it handed us, and other frames of this site over `kin`. */
     serve(link, G) {
-      if (link.kin) {
-        docAdd(link.kin, 'join', (e) => {
-          const box = getDetail(e);
-          if (box !== null && typeof box === 'object') box.family = family;
-        });
-      }
+      api.lend(link);
       if (!link.line) return;
       docAdd(link.line, 'ask', (e) => {
         const d = getDetail(e);
@@ -251,15 +447,16 @@ function makeApi(cfg, link, known) {
         const own = ObjCreate(null);
         for (const k in cfg) own[k] = cfg[k];
         own.held = api.held;
-        own.csp = api.csp; // it has this page's policy
+        own.csp = api.law.csp; // it has this page's policy
+        own.policy = api.law.policy;
         return own;
       }
       case 'csp':
-        api.csp = cspLimits(data, api.csp);
-        policyKnown(api);
+        policyIs(api.law, data);
         return true;
       case 'pause': case 'resume':
         api.paused = ask === 'pause';
+        api.check = (api.paused && data) || null;
         return true;
       case 'hold':
         hold(api, !!data);

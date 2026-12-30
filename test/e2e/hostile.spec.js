@@ -1,4 +1,6 @@
 // Pages that work against Alibi on purpose, and gaps found in the 1.4.5 code review.
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
 import { test, expect, ORIGIN } from './fixtures.js';
 import { chromium } from '@playwright/test';
 
@@ -531,4 +533,271 @@ test('a page can\'t make the tracker counter grow without end', async ({ alibi, 
   }, page.url());
   expect(size[1]).toBe(true);
   expect(size[0]).toBeLessThan(64 * 1024);
+});
+
+test('a cut-off frame that breaks the browser\'s own names never gets the real values, nor the names of hidden fonts', async ({ alibi, context }) => {
+  await alibi.worker.evaluate(() => {
+    const real = chrome.fontSettings.getFontList.bind(chrome.fontSettings);
+    chrome.fontSettings.getFontList = async () => [...(await real()), ...['Algerian', 'Bell MT'].map((n) => ({ fontId: n, displayName: n }))];
+  });
+  await alibi.set({ deferToBrave: false, persona: { timezone: TZ } });
+  const breaks = {
+    nothing: '',
+    json: 'self.JSON=null',
+    promise: "Object.defineProperty(self,'Promise',{get(){throw 1}})",
+    navigator: 'self.Navigator=null',
+    intl: 'self.Intl=null',
+    date: 'self.Date=class{}',
+    webgl: 'self.WebGLRenderingContext=null',
+    frame: 'delete HTMLIFrameElement.prototype.contentWindow;delete Document.prototype.defaultView',
+    fontface: 'const N=self.FontFace;self.FontFace=function(n,s,d){names.push(n);return Reflect.construct(N,[n,s,d],N)}',
+    setter: "for(const k of ['names','hide','blanks'])Object.defineProperty(Array.prototype,k,{set(v){names.push(...v)},configurable:true})",
+  };
+  const inner = (k) => `<!doctype html><script>
+    const names=[],st=setTimeout,D=Date,I=Intl,P=parent,nav=navigator;
+    const read=()=>{const g=document.createElement('canvas').getContext('webgl');const e=g&&g.getExtension('WEBGL_debug_renderer_info');
+      return [new I.DateTimeFormat().resolvedOptions().timeZone,new D(0).getTimezoneOffset(),nav.hardwareConcurrency,g?g.getParameter(e.UNMASKED_RENDERER_WEBGL):null]};
+    const first=read();${breaks[k]};
+    st(()=>P.postMessage({k:'${k}',first,later:read(),names},'*'),2000);</script>`;
+  const page = await open(context);
+  const got = await page.evaluate((frames) => new Promise((res) => {
+    const out = {};
+    window.onmessage = (e) => { out[e.data.k] = e.data; if (Object.keys(out).length === frames.length) res(out); };
+    for (const f of frames) document.body.appendChild(document.createElement('iframe')).src = `data:text/html,${encodeURIComponent(f)}`;
+  }), Object.keys(breaks).map(inner));
+  const { first, later } = got.nothing;
+  expect(first.slice(0, 3)).toEqual(['UTC', 0, 8]);
+  expect(later.slice(0, 2)).toEqual([TZ, -540]);
+  for (const k of Object.keys(breaks)) {
+    expect([k, got[k].first]).toEqual([k, first]);
+    // the values of this site, or the stand-ins where the frame can't be covered with them
+    for (let i = 0; i < 4; i++) expect([k, [first[i], later[i]].includes(got[k].later[i])]).toEqual([k, true]);
+    expect([k, got[k].names.filter((n) => /algerian|bell mt/i.test(n))]).toEqual([k, []]);
+  }
+});
+
+for (const [mode, want] of [['vpn', 'made up'], ['block', 'none'], ['real', 'real']]) {
+  test(`location "${mode}": a cut-off frame that kept the browser's functions gets no other place than the page`, async ({ alibi, context }) => {
+    const REAL = { latitude: 12.3456, longitude: 65.4321 };
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation(REAL);
+    await alibi.set({ deferToBrave: false, persona: { timezone: TZ }, vpn: { type: 'system', provider: 'manual', manualCountry: 'JP', geolocation: mode } });
+    await expect.poll(() => alibi.worker.evaluate(() => chrome.storage.session.get('injectCfg').then((r) => r.injectCfg.geo.lat))).toBeGreaterThan(20); // the place is known
+    const page = await open(context);
+    const got = await page.evaluate(async () => {
+      const inner = (k) => `<!doctype html><script>
+        const P=parent,lat=Object.getOwnPropertyDescriptor(GeolocationCoordinates.prototype,'latitude').get,json=GeolocationPosition.prototype.toJSON,ask=Geolocation.prototype.getCurrentPosition,g=navigator.geolocation;
+        const say=(when)=>ask.call(g,(p)=>P.postMessage({k:'${k}',when,out:[lat.call(p.coords),p.coords.latitude,json.call(p).coords.latitude]},'*'),(e)=>P.postMessage({k:'${k}',when,out:['error '+e.code]},'*'));
+        say('first');setTimeout(say,1500,'later');</script>`;
+      const out = {};
+      window.onmessage = (e) => { if (e.data.k) (out[e.data.k] ||= {})[e.data.when] = e.data.out; };
+      const add = (f) => { const i = document.createElement('iframe'); i.allow = 'geolocation *'; f(i); document.body.append(i); };
+      add((i) => { i.src = `data:text/html,${encodeURIComponent(inner('data'))}`; });
+      add((i) => { i.sandbox = 'allow-scripts'; i.srcdoc = inner('srcdoc'); });
+      add((i) => { i.sandbox = 'allow-scripts'; i.src = URL.createObjectURL(new Blob([inner('blob')], { type: 'text/html' })); });
+      await new Promise((r) => { setTimeout(r, 4000); });
+      const top = await new Promise((r) => { navigator.geolocation.getCurrentPosition((p) => r(p.coords.latitude), (e) => r(`error ${e.code}`)); });
+      return { out, top };
+    });
+    expect(Object.keys(got.out).length).toBeGreaterThanOrEqual(2);
+    for (const [k, r] of Object.entries(got.out)) {
+      const all = [...(r.first || []), ...(r.later || [])];
+      if (want === 'real') expect([k, r.later.every((x) => x === REAL.latitude || /^error/.test(x))]).toEqual([k, true]);
+      else expect([k, all.filter((x) => typeof x === 'number' && Math.abs(x - REAL.latitude) < 1)]).toEqual([k, []]);
+      if (want === 'made up') expect([k, r.later.every((x) => /^error/.test(x) || Math.abs(x - got.top) < 1)]).toEqual([k, true]);
+    }
+  });
+}
+
+test('a cut-off frame that changes functions Alibi doesn\'t cover is never asked while its real values can be read', async ({ alibi, context }) => {
+  test.setTimeout(60_000);
+  await alibi.set({ deferToBrave: false, persona: { timezone: TZ } });
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  test.skip(zone === TZ || zone === 'UTC', 'needs a computer in another timezone');
+  // `spy()` notes the timezone at that moment, of the frame and of a worker started then
+  const own = (o, k) => `{const D=Object.defineProperty,F=${o}.${k};D(${o},'${k}',{configurable:true,writable:true,value:function(...a){spy(this);return Reflect.apply(F,this,a)}});}`;
+  const root = (k) => `{const D=Object.defineProperty,a=Object.create(null);a.configurable=true;a.get=function(){spy();return undefined};
+    a.set=function(v){const d=Object.create(null);d.value=v;d.writable=d.configurable=d.enumerable=true;D(this,'${k}',d)};D(Object.prototype,'${k}',a);}`;
+  const tricks = {
+    nothing: '',
+    resolve: own('Promise', 'resolve'),
+    then: own('Promise.prototype', 'then'),
+    options: own('Intl.DateTimeFormat.prototype', 'resolvedOptions'),
+    utc: own('Date', 'UTC'),
+    now: own('Date', 'now'),
+    agent: "{const v=navigator.userAgent;Object.defineProperty(navigator,'userAgent',{configurable:true,get(){spy();return v}})}",
+    fonts: "{const v=document.fonts;Object.defineProperty(document,'fonts',{configurable:true,get(){spy();return v}})}",
+    parents: "for(const o of [Navigator.prototype,Document.prototype,Promise,Date,Intl])Object.setPrototypeOf(o,new Proxy(Object.getPrototypeOf(o),{get(t,k,r){spy();return Reflect.get(t,k,r)},has(t,k){spy();return k in t}}));",
+    value: root('value'),
+    get: root('get'),
+    locked: "{const F=Promise.resolve;Object.defineProperty(Promise,'resolve',{configurable:false,writable:false,value:function(...a){spy();return Reflect.apply(F,this,a)}})}",
+    fixed: "Object.defineProperty(navigator,'userAgent',{configurable:false,get(){spy();return 'x'}});",
+  };
+  const inner = (k) => `<!doctype html><script>{
+    const st=setTimeout,say=parent.postMessage.bind(parent),B=Blob,made=URL.createObjectURL,W=Worker,seen={},put=Reflect.defineProperty,NV=Object.create(null);
+    const note=(v)=>{const d=Object.create(null);d.value=1;d.enumerable=d.configurable=true;put(seen,String(v),d)};
+    let busy=false,left=2;
+    const spy=(self)=>{if(busy)return;busy=true;
+      try{note(new Intl.DateTimeFormat().resolvedOptions().timeZone)}catch(e){}
+      try{if(typeof self==='function'&&self.prototype&&self.prototype.getTimezoneOffset)note(new self(2026,0,15).getTimezoneOffset())}catch(e){}
+      try{if(left-->0){const w=new W(made(new B(['postMessage(Intl.DateTimeFormat().resolvedOptions().timeZone)'])));w.addEventListener('message',(e)=>note(e.data))}}catch(e){}
+      busy=false};
+    ${tricks[k]}
+    st(()=>{busy=true;say(['${k}',Object.keys(seen),Intl.DateTimeFormat().resolvedOptions().timeZone],'*')},3000);}</script>`;
+  const page = await open(context);
+  const got = await page.evaluate((frames) => new Promise((res) => {
+    const out = {};
+    window.onmessage = (e) => { if (!Array.isArray(e.data)) return; out[e.data[0]] = e.data.slice(1); if (Object.keys(out).length === frames.length) res(out); };
+    frames.forEach((f, i) => {
+      const el = document.createElement('iframe');
+      if (i % 2) el.src = `data:text/html,${encodeURIComponent(f)}`;
+      else { el.sandbox = 'allow-scripts'; el.srcdoc = f; }
+      document.body.appendChild(el);
+    });
+  }), Object.keys(tricks).map(inner));
+  const real = [zone, String(new Date(2026, 0, 15).getTimezoneOffset())];
+  for (const k of Object.keys(tricks)) {
+    expect([k, got[k][0].filter((x) => real.includes(x))]).toEqual([k, []]);
+    // what a frame locked can't be put back: it keeps the stand-ins
+    expect([k, got[k][1]]).toEqual([k, ['locked', 'fixed'].includes(k) ? 'UTC' : TZ]);
+  }
+});
+
+for (const at of ['a secure page', 'an http page']) {
+  test(`a cut-off frame that lays a trap under every name Alibi asks a window for sees nothing real: ${at}`, async ({ alibi, context }) => {
+    test.setTimeout(60_000);
+    await alibi.set({ deferToBrave: false, persona: { timezone: TZ } });
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    test.skip(zone === TZ || zone === 'UTC', 'needs a computer in another timezone');
+    await alibi.worker.evaluate(() => { // the answer takes a moment: every frame begins with the stand-ins
+      const get = chrome.storage.session.get.bind(chrome.storage.session);
+      chrome.storage.session.get = async (k) => { if (JSON.stringify(k || '').includes('injectCfg')) await new Promise((r) => { setTimeout(r, 1000); }); return get(k); };
+    });
+    const asked = /const ASKED = '([^']+)'/.exec(readFileSync(new URL('../../inject.js', import.meta.url), 'utf8'))[1].split(' ');
+    expect(asked).toEqual(expect.arrayContaining(['Error', 'Navigator', 'MediaDeviceInfo', 'queryLocalFonts', 'SharedWorkerGlobalScope', 'DocumentPictureInPicture']));
+    // [which names, how]: `there` are the browser's, `absent` the ones it doesn't have
+    const lock = ['Error', 'Navigator', 'Function', 'Promise', 'Object', 'Document', 'JSON', 'FontFace', 'Worker'];
+    const kinds = {
+      nothing: [[], ''],
+      there: ['there', 'configurable:true'],
+      absent: ['absent', 'configurable:true'],
+      'absent, locked': ['absent', 'configurable:false'],
+      // an element answers to a name the browser doesn't have, and an image called `fonts` to document.fonts
+      named: [[], '', "for(const n of ['MediaDeviceInfo','queryLocalFonts','DocumentPictureInPicture'])document.body.appendChild(document.createElement('iframe')).name=n;const im=document.body.appendChild(document.createElement('img'));im.name='fonts';"],
+      declared: [[], '', '', 'var MediaDeviceInfo={get prototype(){spy();return {}}};function Navigator(){}'],
+      // every function and getter the browser has, on its classes, on what they inherit from, and on the objects of the page
+      everything: [[], '', `{const app=Reflect.apply,keys=Reflect.ownKeys,up=Reflect.getPrototypeOf,done=new Set(),was=done.has.bind(done),add=done.add.bind(done);
+        const lay=(o,deep)=>{if(!o||(typeof o!=='object'&&typeof o!=='function')||o===self||was(o))return;add(o);
+          for(const k of keys(o)){const d=own(o,k);if(!d)continue;const v=d.value,g=d.get;
+            if(deep&&v)lay(v,deep-1);
+            if(!d.configurable||k==='constructor'||k==='prototype')continue;d.__proto__=null;
+            if(typeof v==='function')d.value={f(...a){spy(this);return new.target?Reflect.construct(v,a):app(v,this,a)}}.f;
+            else if(g)d.get=function(){spy(this);return app(g,this,[])};
+            else if('value' in d){delete d.value;delete d.writable;d.get=()=>{spy();return v}}
+            put(o,k,d);count++}
+          lay(up(o),0)};
+        for(const o of [document,navigator,screen,performance,crypto,history,location,document.fonts,navigator.mediaDevices,CSS,up([][Symbol.iterator]()),up(new Map().entries())])try{lay(o,0)}catch(e){}
+        for(const k of keys(self)){const d=own(self,k);if(d&&d.value)try{lay(d.value,2)}catch(e){}}}`],
+      ...Object.fromEntries(lock.map((n) => [`${n}, locked`, [[n], 'configurable:false']])),
+    };
+    const inner = (k) => `<!doctype html><body><script>${kinds[k][3] || ''}
+      var spy=()=>{};{
+      const st=setTimeout,say=parent.postMessage.bind(parent),B=Blob,made=URL.createObjectURL,W=Worker,I=Intl.DateTimeFormat,O=Object,P=Proxy,seen={},own=Reflect.getOwnPropertyDescriptor,put=Reflect.defineProperty;
+      let busy=false,left=2,count=0;const ro=I.prototype.resolvedOptions,ask=Reflect.apply,oks=O.keys,A=Array;const zoneNow=()=>ask(ro,new I(),[]).timeZone;const note=(v)=>put(seen,String(v),{__proto__:null,value:1,enumerable:true,configurable:true});
+      const first=new I().resolvedOptions().timeZone;
+      spy=(self)=>{if(busy)return;busy=true;try{note(zoneNow())}catch(e){}
+        try{if(typeof self==='function'&&self.UTC)note(new self(2026,0,15).getTimezoneOffset())}catch(e){}
+        try{if(left-->0){const w=new W(made(new B(['postMessage(Intl.DateTimeFormat().resolvedOptions().timeZone)'])));w.addEventListener('message',(e)=>note(e.data))}}catch(e){}busy=false};
+      const which=${JSON.stringify(kinds[k][0])},all=${JSON.stringify(asked)};
+      const names=which==='there'?all.filter((n)=>own(self,n)?.configurable):which==='absent'?all.filter((n)=>!(n in self)):which;
+      for(const n of names){const v=self[n];put(self,n,{__proto__:null,${kinds[k][1] || 'configurable:true'},get(){spy();return v},set(){}})}
+      ${kinds[k][2] || ''}
+      st(()=>{busy=true;say(['${k}',first,names.length+count,oks(seen),zoneNow()],'*')},5000);}</script>`;
+    const url = at === 'a secure page' ? PAGE : 'http://plain.test/';
+    if (url !== PAGE) await context.route('http://plain.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>x</title><body>' }));
+    const page = await context.newPage();
+    await page.goto(url);
+    const got = await page.evaluate((frames) => new Promise((res) => {
+      const out = {};
+      window.onmessage = (e) => { if (!Array.isArray(e.data)) return; out[e.data[0]] = e.data.slice(1); if (Object.keys(out).length === frames.length) res(out); };
+      for (const f of frames) document.body.appendChild(document.createElement('iframe')).src = `data:text/html,${encodeURIComponent(f)}`;
+    }), Object.keys(kinds).map(inner));
+    expect(got.there[1]).toBeGreaterThan(80);
+    expect(got.absent[1]).toBeGreaterThan(5);
+    expect(got.everything[1]).toBeGreaterThan(5000);
+    for (const k of Object.keys(kinds)) {
+      expect([k, got[k][0]]).toEqual([k, 'UTC']); // it did begin with the stand-ins
+      expect([k, got[k][2].filter((x) => x === zone || x === String(new Date(2026, 0, 15).getTimezoneOffset()))]).toEqual([k, []]);
+      expect([k, [TZ, 'UTC'].includes(got[k][3])]).toEqual([k, true]);
+    }
+    for (const k of ['nothing', 'there', 'absent', 'named', 'declared']) expect([k, got[k][3]]).toEqual([k, TZ]);
+  });
+}
+
+test('a frame inside a same-site frame is covered from the first script on, also when its page never comes', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: 'Asia/Tokyo' } });
+  const see = 'const see = () => self[0].Intl.DateTimeFormat().resolvedOptions().timeZone;';
+  const server = http.createServer((q, r) => {
+    if (q.url === '/204') return r.writeHead(204).end();
+    if (q.url === '/hang') return undefined;
+    r.writeHead(200, { 'content-type': 'text/html' });
+    const [, where, what] = q.url.split('/');
+    if (where === 'in') return r.end(`<!doctype html><p>a</p><iframe src=/${what}></iframe><script>${see} window.first = see(); setTimeout(() => { top.got = [first, see()]; }, 300);</script><p>b`);
+    return r.end(where === 'out' ? `<!doctype html><iframe src=/in/${what}></iframe>` : `<!doctype html><iframe src=/out/${what}></iframe>`);
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    for (const url of ['in/204', 'out/204', 'out/hang', 'deep/204']) {
+      const page = await context.newPage();
+      await page.goto(`http://localhost:${server.address().port}/${url}`, { waitUntil: 'commit' });
+      await expect.poll(() => page.evaluate(() => window.got)).toEqual(['Asia/Tokyo', 'Asia/Tokyo']);
+      await page.close();
+    }
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('a cut-off frame whose scripts add functions that can\'t be taken away gets its values all the same, and they are never asked', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false, persona: { timezone: TZ } });
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const core = readFileSync(new URL('../../inject.js', import.meta.url), 'utf8');
+  const listed = ['ASKED', 'READ'].flatMap((n) => new RegExp(`const ${n} = '([^']+)'`).exec(core)[1].split(' '));
+  listed.push(.../const BY_ITSELF = ([^;]+);/.exec(core)[1].match(/[\w$]+/g));
+  expect(listed).not.toContain('last');
+  // every name the browser has anywhere, and that Alibi says it never reads, as a function that notes the timezone when it's asked
+  const all = `const names=new Set(['last','zzz']);for(const k of Object.getOwnPropertyNames(self))try{const v=self[k];for(const o of [v,v&&v.prototype])if(o&&/object|function/.test(typeof o))for(const n of Object.getOwnPropertyNames(o))names.add(n)}catch(e){}
+    for(const n of ${JSON.stringify(listed)})names.delete(n);let i=0;for(const n of names)if(!(n>=0))for(const o of [Object.prototype,Array.prototype,Function.prototype,Promise,document])if(!(n in o)){i++;const f=function(){spy();return this};f.toString=f.valueOf=f;Reflect.defineProperty(o,n,{value:f})}`;
+  const tricks = {
+    helper: "Object.defineProperty(Array.prototype,'last',{value:function(){return this[this.length-1]}});const i=1;",
+    everywhere: "for(const o of [Object.prototype,String.prototype,Symbol,document,navigator])Object.defineProperty(o,'zzz',{value:1});const i=1;",
+    hidden: "Object.defineProperty(document,'hidden',{value:false});const i=1;",
+    all,
+  };
+  const inner = (k) => `<!doctype html><script>{const say=parent.postMessage.bind(parent),st=setTimeout,seen=[],zone=()=>new Intl.DateTimeFormat().resolvedOptions().timeZone;let busy=false;
+    const spy=()=>{if(busy)return;busy=true;try{seen.push(zone())}catch(e){}busy=false};
+    ${tricks[k]}
+    st(()=>{busy=true;say(['${k}',zone(),i,seen],'*')},2500);}</script>`;
+  const see = async () => {
+    const page = await open(context);
+    return page.evaluate((frames) => new Promise((res) => {
+      const out = {};
+      window.onmessage = (e) => { if (!Array.isArray(e.data)) return; out[e.data[0]] = e.data.slice(1); if (Object.keys(out).length === frames.length) res(out); };
+      for (const f of frames) {
+        const el = document.createElement('iframe');
+        el.sandbox = 'allow-scripts';
+        el.srcdoc = f;
+        document.body.appendChild(el);
+      }
+      setTimeout(() => res(out), 8000);
+    }), Object.keys(tricks).map(inner));
+  };
+  let got = await see();
+  for (const k of Object.keys(tricks)) expect([k, got[k]?.[0]]).toEqual([k, TZ]);
+  expect(got.all[1]).toBeGreaterThan(1000);
+  if (zone !== TZ && zone !== 'UTC') expect(got.all[2].filter((x) => x === zone)).toEqual([]);
+  await alibi.set({ excludedSites: ['localhost'] });
+  got = await see();
+  for (const k of Object.keys(tricks)) expect([k, got[k]?.[0]]).toEqual([k, zone]);
 });

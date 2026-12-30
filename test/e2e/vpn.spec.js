@@ -589,7 +589,7 @@ test('the background is one file: right after an update it starts without fetchi
   // As 15 modules, the first start after an update took 155-218 ms, and a page request got out at
   // home in 10 of 10 disconnects that woke it then. As one file: 21-31 ms (tools/bundle.js).
   // On the old build both fail: the browser ran background.js, which imports the modules.
-  expect(alibi.worker.url()).toMatch(/\/background\.bundle\.js$/);
+  expect(alibi.worker.url()).toContain(`/background-${await alibi.worker.evaluate(() => chrome.runtime.getManifest().version)}.bundle.js`);
   const source = await alibi.worker.evaluate(async () => (await fetch(chrome.runtime.getURL(chrome.runtime.getManifest().background.service_worker))).text());
   expect(source).not.toMatch(/^\s*import\b/m);
   expect(source).toContain("mark('background started')");
@@ -1593,8 +1593,13 @@ for (const auto of [false, true]) {
     await exit(alibi.worker, other);
     await check();
     await at(other.ip);
-    const { page } = await load(context, `${PAGE}?between`);
-    expect(await zoneOf(page)).not.toBe('Europe/Sofia');
+    // This page has to begin after the VPN's values are gone, and they go a moment after the status says so.
+    let page;
+    await expect.poll(async () => {
+      if (page) await page.close();
+      ({ page } = await load(context, `${PAGE}?between`));
+      return zoneOf(page);
+    }, { timeout: 15_000 }).not.toBe('Europe/Sofia');
     await exit(alibi.worker, VPN);
     await check();
     await at(VPN.ip);
@@ -1984,4 +1989,266 @@ test('the browser stops the background right after the block was lifted: the pag
   await ext.evaluate(() => chrome.runtime.sendMessage({ type: 'getState' }));
   await expect.poll(() => page.evaluate(() => location.search).catch(() => ''), { timeout: 10_000 }).toBe('?waited');
   await expect.poll(() => ext.evaluate(() => chrome.storage.session.get('heldTabs'))).toEqual({});
+});
+
+test('VPN drop: a page that answers a form is taken away too where Alibi is off, and the form isn\'t sent again', async () => {
+  // as people have it: Playwright turns off the browser's question whether to send a form again
+  const context = await launch('', [], ['--disable-prompt-on-repost']);
+  const got = [];
+  const open = new Map();
+  const server = createServer((q, r) => {
+    if (q.url === '/favicon.ico') return void r.end();
+    got.push(`${q.method} ${q.url}`);
+    r.writeHead(200, { 'content-type': 'text/html' });
+    r.end(q.url === '/form' ? '<form method=post action=/pay><button>pay</button></form>'
+      : `<title>${q.method}</title><h1>paid</h1><script>window.w = new WebSocket('ws://' + location.host + '/live?${q.method}');</script>`);
+  });
+  server.on('upgrade', (q, socket) => {
+    const accept = createHash('sha1').update(`${q.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+    socket.write(`HTTP/1.1 101 x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    open.set(q.url, true);
+    socket.on('error', () => {});
+    socket.on('close', () => open.set(q.url, false));
+    socket.on('end', () => socket.destroy());
+    socket.on('data', (d) => { if ((d[0] & 15) === 8) socket.destroy(); }); // the browser says goodbye
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  const site = `http://localhost:${server.address().port}`;
+  try {
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    await enableUserScripts(context, worker.url().split('/')[2]);
+    const call = (m) => worker.evaluate((x) => globalThis.alibi.handle(x), m);
+    await exit(worker, VPN);
+    await call({ type: 'saveSettings', patch: { excludedSites: ['localhost'], deferToBrave: false, home: { ip: HOME.ip, countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } } });
+    await call({ type: 'refreshGeo' });
+    const blocked = async () => (await call({ type: 'getState' })).status.connection.block;
+    await expect.poll(blocked).toBe(false);
+    await (await context.newPage()).goto(`${site}/plain`);
+    const page = await context.newPage();
+    await page.goto(`${site}/form`);
+    await page.locator('button').click();
+    await expect.poll(() => [open.get('/live?GET'), open.get('/live?POST')]).toEqual([true, true]);
+    await page.evaluate(() => { location.hash = 'inbox'; });
+    await exit(worker, HOME);
+    await call({ type: 'refreshGeo' });
+    await expect.poll(blocked).toBe(true);
+    await expect.poll(() => [open.get('/live?GET'), open.get('/live?POST')], { timeout: 10_000 }).toEqual([false, false]);
+    await exit(worker, VPN);
+    await call({ type: 'refreshGeo' });
+    await expect.poll(() => got.at(-1), { timeout: 15_000 }).toMatch(/^GET \/(pay|plain)$/); // both come back
+    await expect.poll(() => got.includes('GET /pay'), { timeout: 10_000 }).toBe(true);
+    expect(got.filter((x) => x.startsWith('POST')).length).toBe(1);
+    await expect.poll(() => page.url()).toBe(`${site}/pay#inbox`);
+  } finally {
+    await context.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('VPN drop: WebSockets of sandboxed frames are closed too, whichever of Alibi\'s scripts came first', async ({ alibi, context }) => {
+  const sock = '<script>window.w = new WebSocket(`ws://${location.host}${location.pathname}`);</script>';
+  const live = new Set();
+  const server = createServer((q, r) => {
+    r.writeHead(200, { 'content-type': 'text/html', ...(q.url.startsWith('/box') ? { 'content-security-policy': 'sandbox allow-scripts' } : {}) });
+    r.end(`<!doctype html><title>x</title>${q.url.startsWith('/top') ? `<iframe sandbox="allow-scripts" src="/in${q.url.slice(4)}"></iframe>` : sock}`);
+  });
+  server.on('upgrade', (q, s) => {
+    s.write(`HTTP/1.1 101 x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash('sha1').update(`${q.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')}\r\n\r\n`);
+    live.add(q.url);
+    s.on('error', () => {});
+    s.on('close', () => live.delete(q.url));
+    s.on('data', (d) => { if ((d[0] & 15) === 8) s.destroy(); });
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    await onVpn(alibi);
+    for (let i = 0; i < 4; i++) for (const k of ['top', 'box']) await (await context.newPage()).goto(`http://localhost:${server.address().port}/${k}${i}`);
+    await expect.poll(() => live.size).toBe(8);
+    await exit(alibi.worker, HOTEL);
+    await alibi.call({ type: 'refreshGeo' });
+    await expect.poll(() => [...live], { timeout: 6000 }).toEqual([]);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('VPN drop: a page hears that its event stream ended, and can connect again', async ({ alibi, context }) => {
+  let n = 0;
+  const server = createServer((q, r) => {
+    r.writeHead(200, { 'content-type': q.url === '/stream' ? 'text/event-stream' : 'text/html' });
+    if (q.url !== '/stream') return r.end('<!doctype html><title>x</title>');
+    n++;
+    return r.write('data: 1\n\n');
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    await onVpn(alibi);
+    const page = await context.newPage();
+    await page.goto(`http://localhost:${server.address().port}/`);
+    await page.evaluate(() => {
+      window.got = 0;
+      const go = () => { const s = new EventSource('/stream'); s.onmessage = () => { window.got++; }; s.onerror = () => { if (s.readyState === 2) setTimeout(go, 500); }; };
+      go();
+    });
+    await expect.poll(() => page.evaluate(() => window.got)).toBe(1);
+    await exit(alibi.worker, HOTEL);
+    await alibi.call({ type: 'refreshGeo' });
+    await page.waitForTimeout(2000);
+    expect(n).toBe(1); // blocked
+    await exit(alibi.worker, VPN);
+    await alibi.call({ type: 'refreshGeo' });
+    await expect.poll(() => page.evaluate(() => window.got), { timeout: 10_000 }).toBe(2);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('VPN drop: a page with a frame that hasn\'t loaded yet stays, with the text typed there', async ({ alibi, context }) => {
+  const frames = {
+    lazy: '<div style="height:9000px"></div><iframe loading=lazy src=http://127.0.0.1:PORT/f></iframe>', script: '<iframe src="javascript:void(0)"></iframe>',
+    file: '<iframe src=/dl></iframe>',
+    // no script can run in these, so nothing there sees the real device
+    noscript: '<iframe sandbox srcdoc="<p>hi"></iframe><iframe sandbox src=/f></iframe>', policy: '<iframe src=/csp></iframe>',
+  };
+  const server = createServer((q, r) => {
+    const k = q.url.slice(1);
+    r.writeHead(200, k === 'dl' ? { 'content-disposition': 'attachment; filename=a.txt' } : { 'content-type': 'text/html', ...(k === 'csp' && { 'content-security-policy': 'sandbox' }) });
+    r.end(`<!doctype html><title>${k}</title><textarea></textarea>${(frames[k] || '').replace('PORT', server.address().port)}`);
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    await onVpn(alibi);
+    const pages = {};
+    for (const k of Object.keys(frames)) {
+      pages[k] = await context.newPage();
+      await pages[k].goto(`http://localhost:${server.address().port}/${k}`, { waitUntil: 'commit' });
+      await pages[k].locator('textarea').fill('half a letter');
+    }
+    await pages.file.waitForTimeout(1500);
+    await exit(alibi.worker, HOTEL);
+    await alibi.call({ type: 'refreshGeo' });
+    await expect.poll(async () => (await alibi.state()).status.connection.block).toBe(true);
+    await pages.file.waitForTimeout(3000);
+    for (const k of Object.keys(frames)) expect([k, await pages[k].locator('textarea').inputValue({ timeout: 2000 }).catch(() => 'gone')]).toEqual([k, 'half a letter']);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('browser start: the answer to a form, blocked until the VPN is confirmed, opens without sending the form again', async () => {
+  const got = [];
+  const server = createServer((q, r) => {
+    if (q.url !== '/favicon.ico') got.push(`${q.method} ${q.url}`);
+    r.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' });
+    r.end(`<h1>${q.method}</h1><form method=post action=/pay><button>pay</button></form>`);
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  const profile = mkdtempSync(path.join(tmpdir(), 'alibi-form-'));
+  let context;
+  const begin = async (more) => {
+    context = await launch(profile, more);
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    await exit(worker, VPN);
+    return worker;
+  };
+  try {
+    const worker = await begin([]);
+    await enableUserScripts(context, worker.url().split('/')[2]);
+    const call = (m) => worker.evaluate((x) => globalThis.alibi.handle(x), m);
+    await call({ type: 'saveSettings', patch: { deferToBrave: false, home: { ip: HOME.ip, countryCode: 'GR' }, vpn: { type: 'system', provider: 'offline' }, connection: { auto: false, onDrop: 'block' } } });
+    await call({ type: 'refreshGeo' });
+    await expect.poll(async () => (await call({ type: 'getState' })).status.connection.block).toBe(false);
+    const page = await context.newPage();
+    await page.goto(`http://localhost:${server.address().port}/form`);
+    await page.locator('button').click();
+    await page.waitForURL('**/pay');
+    const other = await context.newPage(); // an ordinary tab keeps where it could go Forward to
+    for (const x of ['one', 'two']) await other.goto(`http://localhost:${server.address().port}/${x}`);
+    await other.goBack();
+    await page.waitForTimeout(1500);
+    const kept = await worker.evaluate(async () => (await chrome.storage.local.get('formPages')).formPages);
+    expect(kept.list.length).toBeGreaterThan(0);
+    expect(JSON.stringify(kept)).not.toMatch(/localhost|pay/); // no address
+    await context.close();
+    got.length = 0;
+    const again = await begin(['--restore-last-session']);
+    await again.evaluate(() => globalThis.alibi.handle({ type: 'refreshGeo' }));
+    await expect.poll(() => got.filter((x) => x === 'GET /pay').length, { timeout: 15_000 }).toBe(1);
+    await new Promise((r) => { setTimeout(r, 2000); });
+    expect(got.filter((x) => x.startsWith('POST'))).toEqual([]);
+    const back = context.pages().find((p) => p.url().endsWith('/one'));
+    await back.goForward();
+    expect(back.url()).toMatch(/\/two$/);
+  } finally {
+    await context.close();
+    server.closeAllConnections();
+    server.close();
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  }
+});
+
+test('a form sent while sites are blocked right after an update arrives, once, as soon as the VPN is confirmed', async ({ alibi, context }) => {
+  const got = [];
+  const server = createServer((q, r) => {
+    let sent = '';
+    q.on('data', (d) => { sent += d; }).on('end', () => {
+      if (q.url === '/pay') got.push(`${q.method} ${sent}`);
+      r.writeHead(200, { 'content-type': 'text/html' });
+      r.end(`<h1>${q.method}</h1><form method=post action=/pay><input name=a><button>pay</button></form>`);
+    });
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    await onVpn(alibi);
+    const page = await context.newPage();
+    await page.goto(`http://localhost:${server.address().port}/form`);
+    await page.locator('input').fill('my order');
+    await exit(alibi.worker, HOTEL);
+    await alibi.call({ type: 'refreshGeo' });
+    await expect.poll(async () => (await alibi.state()).status.connection.block).toBe(true);
+    // what an update in a running browser leaves: nothing was let through yet
+    await alibi.worker.evaluate(async () => { await chrome.storage.session.remove('firstLift'); await chrome.storage.session.set({ began: 'update' }); });
+    await page.locator('button').click({ noWaitAfter: true });
+    await expect.poll(() => alibi.worker.evaluate(async () => (await chrome.storage.session.get('heldTabs')).heldTabs?.length)).toBe(1);
+    expect(got).toEqual([]);
+    await exit(alibi.worker, VPN);
+    await alibi.call({ type: 'refreshGeo' });
+    await expect.poll(() => got, { timeout: 10_000 }).toEqual(['POST a=my+order']);
+    await page.waitForTimeout(1500);
+    expect(got).toEqual(['POST a=my+order']);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('a frame counts as covered without Alibi only if no script can run there, and no page can reach into it', async ({ alibi, context }) => {
+  await alibi.set({ deferToBrave: false });
+  const server = createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<!doctype html><title>x</title><p>x'); });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    const protection = async (html) => {
+      const page = await context.newPage();
+      await page.goto(`http://localhost:${server.address().port}/`);
+      // Alibi's scripts away, so the frames that come now have none
+      await alibi.worker.evaluate(async () => { await Promise.all([chrome.scripting.unregisterContentScripts(), chrome.userScripts.unregister()]); });
+      await page.evaluate((h) => { document.body.innerHTML = h; }, html);
+      await page.waitForTimeout(700);
+      const p = await alibi.worker.evaluate(async (u) => globalThis.alibi.tabProtection((await chrome.tabs.query({})).filter((t) => t.url === u).at(-1).id), page.url());
+      await alibi.call({ type: 'sync' });
+      await page.close();
+      return p.frames - p.covered;
+    };
+    expect(await protection('<iframe sandbox src=/a></iframe>')).toBe(0);
+    expect(await protection('<iframe sandbox="allow-scripts" src=/a></iframe>')).toBe(1);
+    expect(await protection('<iframe sandbox="allow-same-origin" src=/a></iframe>')).toBe(1);
+    expect(await protection('<iframe src=/a></iframe>')).toBe(1);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });

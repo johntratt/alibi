@@ -85,12 +85,21 @@ const GPUS = {
       ['NVIDIA', 'NVIDIA GeForce RTX 3060', '2504', 'ampere'],
       ['NVIDIA', 'NVIDIA GeForce RTX 3060 Ti', '2489', 'ampere'],
       ['NVIDIA', 'NVIDIA GeForce RTX 3070', '2484', 'ampere'],
+      ['NVIDIA', 'NVIDIA GeForce RTX 3070 Ti', '2482', 'ampere'],
       ['NVIDIA', 'NVIDIA GeForce RTX 3080', '2206', 'ampere'],
       ['NVIDIA', 'NVIDIA GeForce RTX 4060', '2882', 'lovelace'],
       ['NVIDIA', 'NVIDIA GeForce RTX 4060 Ti', '2803', 'lovelace'],
       ['NVIDIA', 'NVIDIA GeForce RTX 4070', '2786', 'lovelace'],
+      ['NVIDIA', 'NVIDIA GeForce RTX 4070 SUPER', '2783', 'lovelace'],
+      ['NVIDIA', 'NVIDIA GeForce RTX 4070 Ti', '2782', 'lovelace'],
+      ['NVIDIA', 'NVIDIA GeForce RTX 4080', '2704', 'lovelace'],
       ['NVIDIA', 'NVIDIA GeForce RTX 2060', '1F08', 'turing'],
+      ['NVIDIA', 'NVIDIA GeForce RTX 2060 SUPER', '1F06', 'turing'],
+      ['NVIDIA', 'NVIDIA GeForce RTX 2070', '1F02', 'turing'],
       ['NVIDIA', 'NVIDIA GeForce GTX 1660 SUPER', '21C4', 'turing'],
+      ['NVIDIA', 'NVIDIA GeForce GTX 1660 Ti', '2182', 'turing'],
+      ['NVIDIA', 'NVIDIA GeForce GTX 1660', '2184', 'turing'],
+      ['NVIDIA', 'NVIDIA GeForce GTX 1650 SUPER', '2187', 'turing'],
       ['NVIDIA', 'NVIDIA GeForce GTX 1650', '1F82', 'turing'],
     ],
     linux: [
@@ -108,7 +117,9 @@ const GPUS = {
       ['Intel', 'Intel(R) HD Graphics 620', '5916', 'gen-9'],
       ['Intel', 'Intel(R) Iris(R) Xe Graphics', '9A49', 'xe-lp'],
       ['Intel', 'Intel(R) Iris(R) Xe Graphics', 'A7A0', 'xe-lp'],
+      ['Intel', 'Intel(R) Iris(R) Xe Graphics', '46A6', 'xe-lp'],
       ['Intel', 'Intel(R) UHD Graphics 770', '4680', 'xe-lp'],
+      ['Intel', 'Intel(R) UHD Graphics 770', 'A780', 'xe-lp'],
       ['Intel', 'Intel(R) UHD Graphics 730', '4692', 'xe-lp'],
     ],
     linux: [
@@ -129,17 +140,23 @@ const GPUS = {
       // Ryzen integrated (RDNA 2 / 3)
       ['AMD', 'AMD Radeon(TM) Graphics', '1681', 'rdna-2'],
       ['AMD', 'AMD Radeon(TM) Graphics', '164E', 'rdna-2'],
+      ['AMD', 'AMD Radeon(TM) 610M', '164E', 'rdna-2'],
       ['AMD', 'AMD Radeon 780M Graphics', '15BF', 'rdna-3'],
       ['AMD', 'AMD Radeon 760M Graphics', '15BF', 'rdna-3'],
       // Discrete
       ['AMD', 'AMD Radeon RX 580 2048SP', '6FDF', 'gcn-4'],
       ['AMD', 'Radeon RX 580 Series', '67DF', 'gcn-4'],
       ['AMD', 'AMD Radeon RX 6600', '73FF', 'rdna-2'],
+      ['AMD', 'AMD Radeon RX 6600 XT', '73FF', 'rdna-2'],
       ['AMD', 'AMD Radeon RX 6650 XT', '73EF', 'rdna-2'],
       ['AMD', 'AMD Radeon RX 6700 XT', '73DF', 'rdna-2'],
+      ['AMD', 'AMD Radeon RX 6800', '73BF', 'rdna-2'],
       ['AMD', 'AMD Radeon RX 6800 XT', '73BF', 'rdna-2'],
       ['AMD', 'AMD Radeon RX 7600', '7480', 'rdna-3'],
+      ['AMD', 'AMD Radeon RX 7600 XT', '7480', 'rdna-3'],
+      ['AMD', 'AMD Radeon RX 7700 XT', '747E', 'rdna-3'],
       ['AMD', 'AMD Radeon RX 7800 XT', '747E', 'rdna-3'],
+      ['AMD', 'AMD Radeon RX 7900 XT', '744C', 'rdna-3'],
       ['AMD', 'AMD Radeon RX 7900 XTX', '744C', 'rdna-3'],
     ],
     linux: [
@@ -159,6 +176,21 @@ const GPUS = {
       ['Google Inc. (Apple)', 'ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)', 'apple-9'],
     ],
   },
+};
+
+/**
+ * Roughly how fast each card draws (RTX 3060: 100), by its name or, where many share one name, its PCI id.
+ * Only good for telling neighbours from cards that are several times faster.
+ */
+const GPU_SPEED = {
+  'rtx 3050': 70, 'rtx 3060': 100, 'rtx 3060 ti': 130, 'rtx 3070': 150, 'rtx 3070 ti': 160, 'rtx 3080': 195, 'rtx 3080 ti': 215, 'rtx 3090': 220, 'rtx 3090 ti': 240,
+  'rtx 4050': 90, 'rtx 4060': 117, 'rtx 4060 ti': 142, 'rtx 4070': 185, 'rtx 4070 super': 212, 'rtx 4070 ti': 225, 'rtx 4070 ti super': 245, 'rtx 4080': 285, 'rtx 4080 super': 290, 'rtx 4090': 360,
+  'rtx 2050': 45, 'rtx 2060': 88, 'rtx 2060 super': 102, 'rtx 2070': 105, 'rtx 2070 super': 120, 'rtx 2080': 127, 'rtx 2080 super': 135, 'rtx 2080 ti': 155,
+  'gtx 1630': 28, 'gtx 1650': 45, 'gtx 1650 super': 60, 'gtx 1650 ti': 48, 'gtx 1660': 65, 'gtx 1660 super': 74, 'gtx 1660 ti': 75,
+  'hd graphics 620': 5, 'uhd graphics 620': 5, 'hd graphics 630': 6, 'uhd graphics 630': 6, 'iris(r) xe': 20, 'uhd graphics 730': 7, 'uhd graphics 770': 9,
+  1681: 35, '164e': 6, 1506: 6, '780m': 45, '760m': 38, '740m': 22,
+  'rx 570': 55, 'rx 580 2048sp': 58, 'rx 580': 62, 'rx 590': 68, 'rx 6400': 40, 'rx 6500 xt': 50, 'rx 6600': 97, 'rx 6600 xt': 112, 'rx 6650 xt': 116, 'rx 6700': 130, 'rx 6700 xt': 142, 'rx 6750 xt': 150,
+  'rx 6800': 180, 'rx 6800 xt': 208, 'rx 6900 xt': 225, 'rx 6950 xt': 245, 'rx 7600': 120, 'rx 7600 xt': 126, 'rx 7700 xt': 180, 'rx 7800 xt': 215, 'rx 7900 gre': 235, 'rx 7900 xt': 280, 'rx 7900 xtx': 330,
 };
 
 /** The usual language of each country (for "match language to VPN"). */
@@ -264,8 +296,8 @@ function randomHex(bytes = 16) {
 
 // ---------- GPU tables (vendor -> OS -> entries) ----------
 // Each entry carries its GPU architecture. A persona only ever swaps the real GPU for another
-// model of the SAME vendor and architecture: WebGL limits/extensions, WebGPU adapter info
-// (vendor + architecture) and rendering speed then all still match what the page claims.
+// model of the SAME vendor and architecture: WebGL limits/extensions and WebGPU adapter info
+// (vendor + architecture) then still match what the page claims. nearCards() sees to the speed.
 const winD3D = (vendor, name, id, arch) => ({
   v: `Google Inc. (${vendor})`,
   r: `ANGLE (${vendor}, ${name} (0x0000${id}) Direct3D11 vs_5_0 ps_5_0, D3D11)`,
@@ -301,6 +333,29 @@ function gpuArchOf(gpu) {
   const m = /apple m(\d)/.exec(s);
   if (m) return `apple-${+m[1] + 6}`;
   return null;
+}
+
+const SPEED_NAMES = Object.keys(GPU_SPEED).sort((a, b) => b.length - a.length); // "rtx 3060 ti" before "rtx 3060"
+/** Roughly how fast the card in a renderer text is, null if unknown. */
+function gpuSpeedOf(renderer) {
+  const s = String(renderer).toLowerCase();
+  const name = SPEED_NAMES.find((n) => (/^[0-9a-f]{4}$/.test(n) ? s.includes(`(0x0000${n})`) : s.includes(n)));
+  if (!name) return null;
+  return GPU_SPEED[name] * (/laptop|max-q|mobile/.test(s) ? 0.75 : 1);
+}
+
+/**
+ * The cards of a pool that draw about as fast as the real one: a page can time that. At least the nearest, never none,
+ * because then sites would see the real card. A second one unless it's more than twice as far, so that a new identity
+ * can have another card. Of an unknown card all stay.
+ */
+function nearCards(pool, real) {
+  const speed = real && gpuSpeedOf(real.renderer);
+  if (!speed || pool.length < 2) return pool;
+  const far = (e) => Math.abs(Math.log((gpuSpeedOf(e.r) || speed * 100) / speed));
+  const near = pool.filter((e) => far(e) <= Math.log(1.36));
+  if (near.length > 1) return near;
+  return [...pool].sort((a, b) => far(a) - far(b)).slice(0, 2).filter((e, i) => !i || far(e) <= Math.log(2.2));
 }
 
 /** Classify a real WebGL renderer/vendor string into a vendor bucket. */
@@ -423,8 +478,8 @@ function buildPersona({ settings, real, geo }) {
   if (cores >= 12 && (!realMem || realMem >= 8)) memory = Math.max(memory, 8); // nobody sells that many threads with 4 GB
 
   // --- GPU: same vendor AND architecture as the real GPU ---
-  // Then WebGL limits/extensions, WebGPU adapter info and real rendering speed all agree with
-  // the claimed model. If the real architecture is unknown, keep the real GPU: an honest common
+  // Then WebGL limits/extensions and WebGPU adapter info agree with the claimed model, and the
+  // rendering speed about does (nearCards). If the real architecture is unknown, keep the real GPU: an honest common
   // model beats a swap a tracker can cross-check.
   let gpu = null;
   const realVendor = gpuVendorOf(real.gpu);
@@ -444,6 +499,7 @@ function buildPersona({ settings, real, geo }) {
       return chip ? MAC_CORES[chip[1]].filter((c) => !realCores || c <= realCores) : null;
     };
     pool = pool.filter((e) => (chipCores(e) || [1]).length);
+    if (!crossOs) pool = nearCards(pool, real.gpu);
     if (pool.length) {
       const e = pick(rnd, pool);
       gpu = { vendor: e.v, renderer: e.r };
@@ -1538,6 +1594,7 @@ async function auditProbe(opts) {
   const withRtc = !opts || opts.webrtc !== false;
   const device = !!(opts && opts.device); // also compare graphics, canvas and fonts across workers
   const added = (opts && opts.fonts) || [];
+  const name = (opts && opts.name) || ''; // tells these workers from the page's own
   const year = new Date().getUTCFullYear();
   const JAN = Date.UTC(year, 0, 15, 12);
   const JUL = Date.UTC(year, 6, 15, 12);
@@ -1643,7 +1700,7 @@ async function auditProbe(opts) {
         `jul:new Date(${JUL}).getTimezoneOffset(),intlTz:ro.timeZone,intlLocale:ro.locale,` +
         `numLocale:new Intl.NumberFormat().resolvedOptions().locale,lang:navigator.language,langs:Array.from(navigator.languages||[])});`;
       url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-      w = new Worker(url);
+      w = new Worker(url, { name });
       w.onmessage = (e) => { clearTimeout(timer); done(e.data); };
       w.onerror = (e) => { clearTimeout(timer); e.preventDefault(); done({ error: 'worker failed (page CSP?)' }); };
     } catch (e) {
@@ -1672,7 +1729,7 @@ async function auditProbe(opts) {
         const run = `(()=>{try{return (${String(deviceProbe)})(${JSON.stringify(all)})}catch(e){return {error:String(e&&e.message)}}})()`;
         const src = shared ? `onconnect=(e)=>{e.ports[0].postMessage(${run});setTimeout(close,50)}` : `postMessage(${run})`;
         url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-        w = shared ? new SharedWorker(url) : new Worker(url);
+        w = shared ? new SharedWorker(url, { name }) : new Worker(url, { name });
         (shared ? w.port : w).onmessage = (e) => finish(e.data);
         w.onerror = (e) => { e.preventDefault(); finish({ error: 'could not start (page rules?)' }); };
       } catch (e) {
@@ -1832,6 +1889,8 @@ function scoreAudit(probe, ctx) {
   if (!tz) {
     add('date', 'Timezone', 'info', `No exit timezone to compare with (Date: ${fmtOff([page.jan, page.jul])}, Intl: ${page.intlTz})`);
   }
+
+  if (ctx.uncovered) add('uncovered', 'Rest of the page', 'warn', `${ctx.uncovered} can see your real device`);
 
   // 3. iframe + worker agree with the page
   const same = (r) => r.jan === page.jan && r.jul === page.jul && r.intlTz === page.intlTz &&
@@ -2026,11 +2085,12 @@ function fixFor(row, ctx = {}) {
 
 /**
  * Inputs for scoreAudit() from the extension's stored state and a page host.
- * @param state { settings, geo, persona, real, status }
+ * @param state { settings, geo, vpnGeo, persona, real, status }
  * @param site  the page's site (eTLD+1)
  */
 function auditContext(state, site) {
-  const { settings: s, geo, persona, real, status } = state;
+  const { settings: s, persona, real, status } = state;
+  const geo = (status && status.lastVpn && state.vpnGeo) || state.geo; // while sites are blocked, pages keep the last VPN's values
   const vpnOn = s.vpn.type !== 'none';
   const excluded = s.excludedSites.includes(site) || !s.enabled;
   const rule = (s.siteRules && s.siteRules[site]) || {};
@@ -2525,7 +2585,13 @@ function hostOf(url) {
  * where no Alibi is running. Goes through bridge.js, which pages can't reach.
  */
 function inFrame(question, data) { // runs in the page's isolated world: self-contained
-  return Object.hasOwn(self, 'alibi') && typeof self.alibi.ask === 'function' ? self.alibi.ask(question, data === null ? undefined : data) : null;
+  if (Object.hasOwn(self, 'alibi') && typeof self.alibi.ask === 'function') return self.alibi.ask(question, data === null ? undefined : data);
+  // A frame whose page hasn't come yet, like a lazy one further down: the browser starts no script there. The page above covers it, and answers.
+  try {
+    const above = self.parent !== self && location.href === 'about:blank' && Object.hasOwn(self.parent, 'alibi') && self.parent.alibi;
+    if (above && above.about('covers', self.frameElement)) return question === 'state' ? { ok: true, by: 'parent' } : question === 'move' ? true : null;
+  } catch { /* another site above */ }
+  return null;
 }
 
 // A frame that never finishes loading must not hold up the others, or closing connections: don't wait
@@ -2540,6 +2606,22 @@ async function inTab(target, func, args = []) {
   ]).finally(() => clearTimeout(timer));
 }
 
+/**
+ * Documents in which no script of a page can run (`<iframe sandbox>`): nothing there can see the real device. A script put into the page doesn't
+ * run in them either. Only those with an origin of their own: into another one, a page of the same site can reach from outside.
+ */
+async function scriptless(tabId) {
+  const target = { tabId, allFrames: true };
+  const [page, own] = await Promise.all([
+    Promise.race([
+      chrome.scripting.executeScript({ target, injectImmediately: true, world: 'MAIN', func: () => true }),
+      new Promise((_, no) => { setTimeout(() => no(new Error(SILENT)), ANSWER_MS); }),
+    ]),
+    inTab(target, () => self.origin === 'null'),
+  ]);
+  const alone = own.filter((f) => f.result === true).map((f) => f.documentId);
+  return page.filter((f) => f.result !== true && alone.includes(f.documentId)).map((f) => f.documentId);
+}
 async function askFrames(tabId, question, data = null) {
   return (await inTab({ tabId, allFrames: true }, inFrame, [question, data])).map((f) => f.result ?? null);
 }
@@ -2548,12 +2630,64 @@ async function askFrames(tabId, question, data = null) {
  * When the tab's page began. null: there is no page to ask (blocked, or not a website).
  * 0: there is one, but it's too busy to answer.
  */
+/** When the answer with this page came. On a slow server that can be long after it began. */
+async function pageCame(tabId, began) {
+  return inTab({ tabId }, () => {
+    const [n] = performance.getEntriesByType('navigation');
+    return performance.timeOrigin + ((n && n.responseStart) || 0);
+  }).then(([r]) => r.result, () => began);
+}
 async function pageStart(tabId) {
   try {
     const [r] = await inTab({ tabId }, () => performance.timeOrigin);
     return r ? r.result : null;
   } catch (e) {
     return e.message === SILENT ? 0 : null;
+  }
+}
+
+/**
+ * Did the version before cover the page in this tab? Its scripts are cut off by the update and can't be asked. But what
+ * the page is told about the device then differs from what the browser tells an extension's script.
+ */
+/** Did a request of this page fail? 'yes', 'no', or 'maybe': the browser doesn't tell a page about other sites' files. */
+async function lacksFiles(tabId) {
+  const look = () => {
+    let found = 'no';
+    for (const e of performance.getEntriesByType('resource')) {
+      if (!/^https?:/.test(e.name) || e.responseStatus) continue;
+      if (new URL(e.name).origin === location.origin) return 'yes';
+      found = 'maybe';
+    }
+    if (document.readyState === 'complete' && [...document.querySelectorAll('link[rel="stylesheet" i][href]')].some((l) => !l.sheet && !l.disabled)) return 'yes';
+    return [...document.images].some((i) => i.currentSrc && i.complete && !i.naturalWidth) ? 'yes' : found;
+  };
+  return inTab({ tabId }, look).then(([r]) => r.result, () => 'no');
+}
+async function coveredBefore(tabId) {
+  const look = (world, func) => Promise.race([
+    chrome.scripting.executeScript({ target: { tabId }, injectImmediately: true, world, func }).then(([r]) => r.result),
+    new Promise((_, no) => { setTimeout(() => no(new Error(SILENT)), ANSWER_MS); }),
+  ]);
+  const differs = async (func) => {
+    const [page, own] = await Promise.all([look('MAIN', func), look('ISOLATED', func)]);
+    return typeof page === 'string' && typeof own === 'string' && page !== own;
+  };
+  const simple = () => JSON.stringify([new Intl.DateTimeFormat().resolvedOptions().timeZone, navigator.hardwareConcurrency, navigator.deviceMemory, navigator.language, navigator.userAgent]);
+  const drawn = () => {
+    const c = document.createElement('canvas');
+    c.width = 60;
+    c.height = 20;
+    const x = c.getContext('2d');
+    x.fillStyle = '#c63';
+    x.fillRect(3, 3, 40, 9);
+    x.fillText('Alt 1', 5, 15);
+    return c.toDataURL();
+  };
+  try {
+    return await differs(simple) || await differs(drawn);
+  } catch {
+    return false;
   }
 }
 
@@ -2571,13 +2705,21 @@ async function showsError(tabId) {
  * May somebody have typed something here that a reload would lose? When the tab doesn't say, it counts as yes.
  * Frameworks keep `defaultValue` equal to what was typed, so the browser is asked too (:user-valid, :user-invalid).
  */
-async function holdsText(tabId) {
+async function holdsText(tabId, unsure = true) {
   const look = () => {
-    const NO_TEXT = ['hidden', 'checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'range', 'color'];
+    const NO_TEXT = ['hidden', 'checkbox', 'radio', 'submit', 'button', 'reset', 'image'];
     const typed = (e) => {
-      if (e.isContentEditable) return !!e.textContent.trim();
-      if (!/^(?:input|textarea)$/.test(e.localName) || NO_TEXT.includes(e.type) || !e.value) return false;
-      return e.value !== e.defaultValue || e.matches(':user-valid, :user-invalid, :focus');
+      if (e.isContentEditable) return !!e.textContent.trim() || !!e.querySelector('img, video, audio, canvas, table');
+      if (e.type === 'range' || e.type === 'color') { // the arrow keys don't count as "by the user", and without a value they have one
+        const fresh = document.createElement('input');
+        for (const a of ['type', 'min', 'max', 'step', 'value']) if (e.hasAttribute(a)) fresh.setAttribute(a, e.getAttribute(a));
+        return e.value !== fresh.value;
+      }
+      if (e.editContext) return !!e.editContext.text.trim(); // an editor that draws its text itself
+      if (e.localName === 'select' && (e.multiple || e.size > 1)) return [...e.options].some((o) => o.selected !== o.defaultSelected); // the browser doesn't say for a list
+      if (e.localName === 'select' || ['checkbox', 'radio'].includes(e.type)) return e.matches(':user-valid, :user-invalid'); // picked by hand
+      if (!/^(?:input|textarea)$/.test(e.localName) || NO_TEXT.includes(e.type)) return false;
+      return e.value !== e.defaultValue || e.matches(':user-valid, :user-invalid') || !!e.value && e.matches(':focus'); // emptied counts too
     };
     const within = (root) => {
       if (root.designMode === 'on') return true;
@@ -2593,13 +2735,13 @@ async function holdsText(tabId) {
   try {
     return (await inTab({ tabId, allFrames: true }, look)).some((f) => f.result !== false);
   } catch (e) {
-    return !/error page/i.test(e.message); // the browser's own page holds nothing
+    return unsure && !/error page/i.test(e.message); // the browser's own page holds nothing
   }
 }
 
 /** The same for the page itself, without its frames. */
-async function askPage(tabId, question) {
-  const [r] = await inTab({ tabId }, inFrame, [question, null]);
+async function askPage(tabId, question, data = null) {
+  const [r] = await inTab({ tabId }, inFrame, [question, data]);
   return r ? r.result ?? null : null;
 }
 
@@ -2610,7 +2752,12 @@ async function askPage(tabId, question) {
  */
 async function tabProtection(tabId) {
   try {
-    const frames = await askFrames(tabId, 'state');
+    const answers = await inTab({ tabId, allFrames: true }, inFrame, ['state', null]);
+    const frames = answers.map((f) => f.result ?? null);
+    if (frames.some((f) => !f || !f.ok)) {
+      const still = await scriptless(tabId).catch(() => []);
+      answers.forEach((f, i) => { if (!frames[i] && still.includes(f.documentId)) frames[i] = { ok: true, by: 'nothing' }; });
+    }
     const covered = frames.filter((f) => f && f.ok).length;
     const plain = frames.reduce((n, f) => n + ((f && f.plain) || 0), 0);
     const deaf = frames.reduce((n, f) => n + ((f && f.deaf) || 0), 0);
@@ -3404,9 +3551,9 @@ function readBackup(text, current) {
  *  - Memory or screen made up: the hints about them, which a server can ask for, are taken out. The page itself says the made-up values.
  *
  * Note on high-entropy client hints: Chrome only sends Sec-CH-UA-Platform-Version etc.
- * when a server opted in via Accept-CH. dNR cannot express "set only if present", so in
- * cross-OS mode we set them unconditionally (a small "unsolicited hints" signal) rather
- * than leaking the real OS version when they ARE requested.
+ * when a server opted in via Accept-CH. dNR cannot express "set only if present". So they
+ * are taken out everywhere, and set only for the sites Alibi saw asking (buildHintRules). A site's
+ * first request after it asked may come without them, but never with the real ones.
  *
  * These rules never touch routing, so they do not conflict with VPN/proxy extensions.
  * If another extension sets the same header, the most recently installed one wins.
@@ -3421,6 +3568,42 @@ const HEADER_TYPES = [
 
 const q = (s) => `"${s}"`;
 
+const gone = (names) => names.map((header) => ({ header, operation: 'remove' }));
+/** What a server can ask for about the system, and gets when another one is chosen. */
+const hintValues = (d) => ({
+  'Sec-CH-UA-Platform-Version': q(d.platformVersion), 'Sec-CH-UA-Arch': q(d.architecture), 'Sec-CH-UA-Bitness': q(d.bitness),
+  'Sec-CH-UA-Model': q(''), 'Sec-CH-UA-WoW64': '?0',
+});
+const HINT_BASE = 3100;
+const MAX_ASKED = 300;
+const HINTS = ['sec-ch-ua-platform-version', 'sec-ch-ua-arch', 'sec-ch-ua-bitness', 'sec-ch-ua-model', 'sec-ch-ua-wow64'];
+const HINT_RULES = Array.from({ length: 2 * MAX_ASKED }, (_, i) => HINT_BASE + i);
+
+/** The hints an Accept-CH header asks for, of those above. */
+const hintsAsked = (value) => String(value).toLowerCase().split(',').map((x) => x.trim()).filter((x) => HINTS.includes(x));
+
+/**
+ * asked: { origin: [hints] }. The made-up values, for the sites that asked, in their own requests: like the browser.
+ * The page itself, and what is loaded from the same site while it's in the address bar. Never a connection.
+ */
+function buildHintRules(persona, settings, asked) {
+  const n = (persona && persona.nav) || {};
+  if (!n.userAgent || !n.uaData || settings.modules.navigator === false) return [];
+  const off = [...(settings.excludedSites || []), ...sitesWithout(settings.siteRules, 'navigator')];
+  const values = Object.entries(hintValues(n.uaData));
+  const rules = [];
+  for (const [origin, hints] of Object.entries(asked).slice(-MAX_ASKED)) {
+    const host = new URL(origin).hostname;
+    if (off.some((x) => host === x || host.endsWith(`.${x}`))) continue;
+    const requestHeaders = values.filter((_, i) => hints.includes(HINTS[i])).map(([header, value]) => ({ header, operation: 'set', value }));
+    if (!requestHeaders.length) continue;
+    const rule = (condition) => rules.push({ id: HINT_BASE + rules.length, priority: 2100, action: { type: 'modifyHeaders', requestHeaders }, condition: { urlFilter: `|${origin}/`, ...condition } });
+    rule({ resourceTypes: ['main_frame'] });
+    rule({ resourceTypes: HEADER_TYPES.filter((t) => !['main_frame', 'websocket', 'webtransport'].includes(t)), initiatorDomains: [host], topDomains: [host], ...(off.length ? { excludedTopDomains: off } : {}) });
+  }
+  return rules;
+}
+
 function buildHeaderRules(persona, settings) {
   const set = [];
   const n = persona.nav;
@@ -3429,22 +3612,23 @@ function buildHeaderRules(persona, settings) {
     set.push({ header: 'User-Agent', operation: 'set', value: n.userAgent });
     if (n.uaData) {
       set.push({ header: 'Sec-CH-UA-Platform', operation: 'set', value: q(n.uaData.platform) });
-      set.push({ header: 'Sec-CH-UA-Platform-Version', operation: 'set', value: q(n.uaData.platformVersion) });
-      set.push({ header: 'Sec-CH-UA-Arch', operation: 'set', value: q(n.uaData.architecture) });
-      set.push({ header: 'Sec-CH-UA-Bitness', operation: 'set', value: q(n.uaData.bitness) });
-      set.push({ header: 'Sec-CH-UA-Model', operation: 'set', value: q('') });
-      set.push({ header: 'Sec-CH-UA-WoW64', operation: 'set', value: '?0' });
+      set.push(...gone(Object.keys(hintValues(n.uaData))));
     }
   }
   if (told && n.languages && n.languages.length) {
     set.push({ header: 'Accept-Language', operation: 'set', value: acceptLanguageFor(n.languages) });
   }
   // Only sent to servers that ask. Set, they would go to all of them.
-  const gone = (names) => names.map((header) => ({ header, operation: 'remove' }));
   if (n.deviceMemory) set.push(...gone(['Device-Memory', 'Sec-CH-Device-Memory']));
   const screen = persona.screen && settings.modules.screen ? gone(['DPR', 'Sec-CH-DPR']) : [];
-  return [...headerRules(10, set, 'navigator', settings), ...headerRules(20, screen, 'screen', settings), NO_REPORTS];
+  return [...headerRules(10, set, 'navigator', settings), ...headerRules(20, screen, 'screen', settings), ...(told && n.userAgent && n.uaData ? NO_PLATFORM : []), NO_REPORTS];
 }
+
+// The browser tells the platform on safe connections only, and never to a WebSocket. A rule that sets it adds it there too.
+const NO_PLATFORM = [
+  { id: RULE_BASE + 2, condition: { resourceTypes: HEADER_TYPES, urlFilter: '|http:', excludedRequestDomains: ['localhost', '127.0.0.1'] } },
+  { id: RULE_BASE + 3, condition: { resourceTypes: ['websocket', 'webtransport'] } },
+].map((r) => ({ ...r, priority: 2100, action: { type: 'modifyHeaders', requestHeaders: [{ header: 'Sec-CH-UA-Platform', operation: 'remove' }] } }));
 
 // Reports a page asks for (errors, its security policy) are sent by the browser itself, up to a minute
 // later, past every blocking rule and with the real User-Agent and language. So the request for them goes.
@@ -3476,8 +3660,8 @@ function headerRules(n, requestHeaders, shield, settings) {
 
 /** For browsers that can't tell which site is in the address bar (before 2026): who asked comes closest. */
 const withoutTop = (rules) => rules.map((r) => {
-  const { excludedTopDomains: top, ...condition } = r.condition;
-  return top ? { ...r, condition: { ...condition, excludedInitiatorDomains: [...new Set([...(condition.excludedInitiatorDomains || []), ...top])] } } : r;
+  const { excludedTopDomains: top, topDomains, ...condition } = r.condition; // topDomains: hint rules, which name who asked as well
+  return top ? { ...r, condition: { ...condition, excludedInitiatorDomains: [...new Set([...(condition.excludedInitiatorDomains || []), ...top])] } } : { ...r, condition };
 });
 
 async function applyHeaderRules(rules) {
@@ -3502,6 +3686,10 @@ async function applyHeaderRules(rules) {
  *  4. Apply declarativeNetRequest header rules and the WebRTC IP-handling policy,
  *     without ever touching proxy/routing settings owned by a VPN.
  */
+// Every version's background has a name of its own (tools/bundle.js). Put in place while the browser was closed, the browser would let the
+// new one wait for as long as a tab of Alibi's is open, and that tab and the popup would ask one that is gone.
+self.addEventListener('install', () => self.skipWaiting());
+
 
 // ---------------- timeline of the background, for the network lab ----------------
 // Times and fixed labels only, never sites or addresses. In session storage, which lives in memory
@@ -3524,6 +3712,7 @@ mark('background started');
 
 const SCRIPT_ID = 'alibi-core';
 const BRIDGE_ID = 'alibi-bridge';
+const READY_ID = 'alibi-ready'; // see sayReady
 const HELD_ID = 'alibi-held';
 const ALARM = 'alibi-geo-check';
 const ROTATE_ALARM = 'alibi-rotate';
@@ -3709,6 +3898,94 @@ async function userScriptsAvailable() {
   }
 }
 
+/** Are the page scripts really there? An update takes them away, and the saved status doesn't know. */
+async function injectionThere() {
+  const [user, content] = await Promise.all([chrome.userScripts.getScripts({ ids: [SCRIPT_ID] }), chrome.scripting.getRegisteredContentScripts({ ids: [BRIDGE_ID, SCRIPT_ID] })]);
+  return user.length === 1 && content.length === 2;
+}
+
+/**
+ * ready.js: the page scripts are as they should be, also when that means none. Registered last. Without it, gap.js
+ * stops every new page, so nothing takes it out again.
+ */
+async function sayReady() {
+  if ((await chrome.scripting.getRegisteredContentScripts({ ids: [READY_ID] })).length) return;
+  await chrome.scripting.registerContentScripts([{ id: READY_ID, js: ['ready.js'], matches: ['<all_urls>'], runAt: 'document_start', persistAcrossSessions: true, world: 'ISOLATED' }]);
+  // Pages gap.js stopped meanwhile: their question may have got lost.
+  for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) {
+    chrome.scripting.executeScript({ target: { tabId: t.id }, injectImmediately: true, func: () => { if (Object.hasOwn(self, 'alibiBack')) self.alibiBack(); } }).catch(() => {});
+  }
+}
+/**
+ * Load the page again, but never send its form again: that can be a payment, so not with `tabs.reload`. The browser
+ * itself opens the address: a script in the page could be refused by the page, and wait for a busy one for ever.
+ */
+async function reopen(tabId) {
+  const { url } = await chrome.tabs.get(tabId);
+  const [plain, part] = [url.split('#', 1)[0], url.includes('#')];
+  if (part) {
+    // As gap.js does it: with the whole address at once, a page that reads its # finds it. A page can refuse that, or be too busy.
+    const was = await pageStart(tabId);
+    const go = (href) => {
+      history.replaceState(null, '', href.split('#', 1)[0] === `${location.origin}/` ? '/?' : '/');
+      location.replace(href);
+    };
+    await Promise.race([
+      chrome.scripting.executeScript({ target: { tabId }, injectImmediately: true, func: go, args: [url] }).catch(() => {}),
+      new Promise((r) => { setTimeout(r, 1000); }),
+    ]);
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => { setTimeout(r, 100); });
+      if ((await chrome.tabs.get(tabId)).pendingUrl || (await pageStart(tabId)) !== was) return;
+    }
+  }
+  await chrome.tabs.update(tabId, { url: plain });
+  if (!part) return;
+  // With the # in it, the browser would only scroll. So that comes afterwards, when the new page is there.
+  const before = Date.now();
+  for (let i = 0; i < 50; i++) {
+    await new Promise((r) => { setTimeout(r, 200); });
+    const now = await chrome.tabs.get(tabId);
+    if (now.pendingUrl || now.url === url) continue;
+    if (now.url !== plain) return; // it went elsewhere
+    if ((await pageStart(tabId)) >= before - 1000) {
+      await chrome.tabs.update(tabId, { url });
+      return;
+    }
+  }
+}
+
+/** A page gap.js stopped may be opened again: true. False: the scripts don't come back, or didn't help, so it has to run as it is. */
+const gapTabs = new Map(); // tab -> when a page there was told to open again, the last times
+const gapPages = new Map(); // page -> its answer: it asks until there is one
+function gapOver(tabId, page) {
+  const key = `${tabId}/${page}`;
+  if (!gapPages.has(key)) {
+    gapPages.set(key, gapAnswer(tabId));
+    setTimeout(() => gapPages.delete(key), 30_000); // it waits 20 seconds at most
+  }
+  return gapPages.get(key);
+}
+async function gapAnswer(tabId) {
+  // Not every page that asks: somebody pressing F5 meanwhile would get the page as it is, with the scripts on their way.
+  const times = () => (gapTabs.get(tabId) || []).filter((t) => t > Date.now() - 20_000);
+  if (times().length > 1) {
+    gapTabs.delete(tabId);
+    return false;
+  }
+  gapTabs.set(tabId, times());
+  const there = async () => (await chrome.scripting.getRegisteredContentScripts({ ids: [READY_ID] })).length > 0;
+  for (let i = 0; i < 300 && !await there(); i++) await new Promise((r) => { setTimeout(r, 50); }); // the first rebuild brings it
+  if (await there()) {
+    const last = times();
+    if (!(last.at(-1) > Date.now() - 300)) gapTabs.set(tabId, [...last, Date.now()]); // several waiting pages of one tab are told at once
+    return true;
+  }
+  gapTabs.delete(tabId); // it runs without Alibi now: `catchEarlyPages` may open it again
+  await sayReady().catch(() => {});
+  return there();
+}
+
 async function unregisterAll() {
   try {
     if (await userScriptsAvailable()) {
@@ -3771,6 +4048,7 @@ async function registerInjection(cfg) {
   if (cfg.modules.navigator && cfg.modules.canvas && cfg.modules.webgl) veils.push('veil/device.js');
   if (cfg.modules.timezone) veils.push('veil/clock.js');
   if (cfg.blank) veils.push('veil/blank.js');
+  if (cfg.modules.geolocation && cfg.geo && cfg.geo.mode && cfg.geo.mode !== 'real') veils.push('veil/place.js');
   await putContentScripts([
     { ...common, id: BRIDGE_ID, js: [...veils, 'bridge.js', 'tie.js'], world: 'ISOLATED' },
     { ...common, id: SCRIPT_ID, js: ['inject.js'], world: 'MAIN' },
@@ -3904,7 +4182,8 @@ function rebuild(reason = '') {
   // soon as it runs again (connections still open, pages not told, page scripts not registered).
   const run = rebuildQueue.then(async () => {
     await chrome.storage.session.set({ rebuilding: true });
-    const status = await rebuildNow(reason);
+    let status;
+    try { status = await rebuildNow(reason); } finally { await sayReady().catch((e) => console.warn('ready', e)); }
     const at = builtFor;
     await chrome.storage.session.remove('rebuilding');
     return { status, at };
@@ -3982,6 +4261,7 @@ async function rebuildNow(reason) {
     await unregisterAll();
     [pagesAt, pagesBare] = [builtFor, true];
     await applyHeaderRules([]);
+    await applyHints(null, settings);
     await applyDropBlock(false).catch(() => {});
     await applyStartupGuard(false).catch(() => {});
     await applyNoGuessing(false).catch(() => {});
@@ -4049,6 +4329,7 @@ async function rebuildNow(reason) {
     await unregisterAll();
     [pagesAt, pagesBare] = [builtFor, true];
     await applyHeaderRules([]);
+    await applyHints(null, settings);
     status.webrtc = await applyWebRtcPolicy({ ...settings, enabled: false }, conn.block).catch((e) => ({ error: e.message }));
     if (await changed()) return rebuildNow(reason);
     if (!conn.block) await setBlock();
@@ -4083,6 +4364,7 @@ async function rebuildNow(reason) {
   try {
     // without the page scripts, changed headers would only contradict what the page says
     await applyHeaderRules(status.mode === 'userScripts' ? buildHeaderRules(persona, settings) : []);
+    await applyHints(status.mode === 'userScripts' ? persona : null, settings);
   } catch (e) {
     status.errors.push(`headers: ${e.message}`);
   }
@@ -4219,14 +4501,64 @@ async function safeToReload() {
     return false;
   }
 }
-/** Load a tab again, if that is safe. Says whether it did. Rejects when the tab is gone. */
-async function reloadTab(tabId, options) {
+/** Load a tab again, if that is safe. Says whether it did. Rejects when the tab is gone. `mustGo`: the page may not stay, whatever is in it. */
+async function reloadTab(tabId, options, mustGo = true) {
   if (!await safeToReload()) {
     mark('tab not reloaded: the block isn\'t in');
     return false;
   }
+  // The answer to a form: the browser would ask whether to send it again, and leave the page as it is until then.
+  if (await isForm(tabId)) {
+    await reopen(tabId);
+    return true;
+  }
+  const before = await pageStart(tabId);
   await chrome.tabs.reload(tabId, options);
+  if (!mustGo) return true;
+  const check = async () => { // the same if that wasn't noted. After a drop the page must be gone.
+    if (!before || (await chrome.tabs.get(tabId)).pendingUrl) return; // on its way
+    if ((await pageStart(tabId)) === before && await safeToReload()) await reopen(tabId);
+  };
+  setTimeout(() => check().catch(() => {}), 3000);
   return true;
+}
+const formKey = (tabId) => `form:${tabId}`;
+const framedKey = (tabId) => `framed:${tabId}`; // the same for a frame in the tab, like a payment's
+/**
+ * The addresses forms led to, for the next browser start: a tab restored with one of them must not be loaded again as it was, that sends the form
+ * once more. Kept as fingerprints with a random start, not as addresses, the last 500, and none of private windows.
+ */
+async function printOf(url, salt) {
+  const all = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt}|${url.split('#')[0]}`));
+  return [...new Uint8Array(all, 0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+let formPagesQueue = Promise.resolve();
+function keepFormPages(urls) {
+  const run = formPagesQueue.then(async () => {
+    const { formPages: { salt, list, since } = { salt: randomHex(16), list: [], since: Date.now() } } = await chrome.storage.local.get('formPages');
+    const more = await Promise.all(urls.map((u) => printOf(u, salt)));
+    await chrome.storage.local.set({ formPages: { salt, since, list: [...list.filter((x) => !more.includes(x)), ...more].slice(-500) } });
+  });
+  formPagesQueue = run.catch(() => {});
+  return run;
+}
+/** Can the page restored at this address be a form's answer? Without a list (it begins with this version) nobody knows: yes. */
+async function mayBeForm(url) {
+  const { formPages } = await chrome.storage.local.get('formPages');
+  return !formPages || formPages.list.includes(await printOf(url, formPages.salt));
+}
+/** `d`: an answer for the tab. A form's is noted. Another one doesn't end that: it can be a download, and the page stays. */
+async function noteForm(d) {
+  const key = formKey(d.tabId);
+  if (d.method === 'POST') {
+    await chrome.storage.session.set({ [key]: { id: d.requestId, at: d.timeStamp } });
+    if (!(await chrome.tabs.get(d.tabId)).incognito) await keepFormPages([d.url]);
+  } else if (((await getSession(key)) || {}).id === d.requestId) await chrome.storage.session.remove(key); // the form led on to this page
+}
+/** Is the page in this tab the answer to a form? A page that began after that answer isn't. Unsure counts as yes. */
+async function isForm(tabId, key = formKey(tabId)) {
+  const note = await getSession(key);
+  return !!note && !((await pageStart(tabId)) > note.at);
 }
 
 /**
@@ -4331,6 +4663,7 @@ async function applyDropBlock(on) {
   mark(on ? 'block rule in' : 'block rule out');
   if (on) return;
   liftedAt = Date.now();
+  if (!await getSession('firstLift')) await chrome.storage.session.set({ firstLift: liftedAt }).catch(() => {});
   loadHeld().catch((e) => console.warn('held pages', e)); // the protection doesn't wait for this
 }
 
@@ -4360,6 +4693,17 @@ async function loadHeld() {
   }
 }
 const loading = new Set();
+const blockedAs = new Map(); // tab -> how its page was blocked: { at, form }
+/**
+ * The browser opens the answer to a form from last time again at its start, by sending the form. Blocked before sites were let through
+ * for the first time, it's that; later, somebody sent it just now, and it's sent once more. So too right after an update in a running browser.
+ */
+const isRestoredForm = async (tabId) => {
+  const how = blockedAs.get(tabId);
+  blockedAs.delete(tabId);
+  if (!how || !how.form || await getSession('began') === 'update') return false;
+  return how.at <= await getSession('firstLift');
+};
 
 /**
  * The request is refused before the tab has moved on to the page it belongs to (its error page). A
@@ -4373,7 +4717,8 @@ async function loadAgain(tabId) {
   }
   // Off the list only now: stopped before this, the next start loads it. Blocked once more, it's put back after this.
   if (!await safeToReload()) return; // it stays on the list
-  await Promise.all([chrome.tabs.reload(tabId), editHeld((tabs) => tabs.filter((t) => t !== tabId))]);
+  const again = await isRestoredForm(tabId) ? reopen(tabId) : chrome.tabs.reload(tabId);
+  await Promise.all([again, editHeld((tabs) => tabs.filter((t) => t !== tabId))]);
 }
 
 /** Stopped (or loaded again) before a blocked page was written down: its tab still shows the browser's error page. */
@@ -4382,8 +4727,11 @@ async function findHeld() {
   if (!isGuarded(s) || !(await currentConnection(s, await getLocal('geo'))).block) return;
   const tabs = (await chrome.tabs.query({})).filter((t) => hostOf(t.url) && !t.discarded);
   const waits = await Promise.all(tabs.map((t) => showsError(t.id)));
-  const ids = tabs.filter((t, i) => waits[i]).map((t) => t.id);
+  const stuck = tabs.filter((t, i) => waits[i]);
+  const ids = stuck.map((t) => t.id);
   if (!ids.length) return;
+  const forms = await Promise.all(stuck.map((t) => mayBeForm(t.url).catch(() => true))); // nobody saw how these were asked for
+  ids.forEach((id, i) => { if (!blockedAs.has(id)) blockedAs.set(id, { at: Date.now(), form: forms[i] }); });
   await editHeld((held) => [...new Set([...held, ...ids])]);
   // lifted meanwhile, as in holdTab
   if ((await chrome.declarativeNetRequest.getSessionRules()).some((r) => r.id === CONFIRMED_RULE)) await loadHeld();
@@ -4434,6 +4782,18 @@ async function bumpGeneration() {
   return gen + 1;
 }
 
+// One change of the notes at a time: a tab that began meanwhile must not lose its own, it would count as old for good.
+let tabGenQueue = Promise.resolve();
+function editTabGen(change) {
+  const run = tabGenQueue.then(async () => {
+    const { tabGen = {} } = await chrome.storage.session.get('tabGen');
+    change(tabGen);
+    await chrome.storage.session.set({ tabGen });
+  });
+  tabGenQueue = run.catch(() => {});
+  return run;
+}
+
 const RELOAD_GRACE_MS = 8000; // a moment to finish a sentence before the tab in use reloads
 async function isStale(tabId) {
   const { gen = 0, tabGen = {} } = await chrome.storage.session.get(['gen', 'tabGen']);
@@ -4442,9 +4802,10 @@ async function isStale(tabId) {
 }
 /** Load an old tab again, unless that would cost somebody something: what they typed, or the sound. `inUse`: also the tab in front. */
 async function reloadIfStale(tabId, inUse) {
-  if (!await isStale(tabId) || await holdsText(tabId)) return;
+  // The answer to a form ("paid", an order number) can't be asked for again: such a tab stays, like one with typed text.
+  if (!await isStale(tabId) || await isForm(tabId) || await isForm(tabId, framedKey(tabId)) || await holdsText(tabId)) return;
   const t = await chrome.tabs.get(tabId); // after the question: it takes a moment
-  if (!t.audible && (inUse || !t.active)) await reloadTab(tabId);
+  if (!t.audible && (inUse || !t.active)) await reloadTab(tabId, undefined, false); // after an update nobody knows about the form: then the browser asks
 }
 
 /**
@@ -4473,9 +4834,7 @@ async function resyncTabs(settings) {
   const moved = await Promise.all(old.map((t) => settings.excludedSites.includes(siteOf(hostOf(t.url))) || (persona && cfg ? moveTab(t, settings, cfg, real).catch(() => false) : false)));
   // Empty windows and blob: pages move as well, but the browser doesn't tell enough about them to mark or reload them.
   if (persona && cfg) await Promise.all(tabs.filter((t) => !hostOf(t.url) && maybeSite(t)).map(async (t) => moveTab({ ...t, url: `https://${await getSession(blobKey(t.id)) || ''}` }, settings, cfg, real).catch(() => {})));
-  const { tabGen: now = {} } = await chrome.storage.session.get('tabGen');
-  old.forEach((t, i) => { if (moved[i]) now[t.id] = gen; });
-  await chrome.storage.session.set({ tabGen: now });
+  await editTabGen((now) => old.forEach((t, i) => { if (moved[i]) now[t.id] = gen; }));
   for (const [i, t] of old.entries()) {
     if (moved[i]) {
       chrome.action.setBadgeText({ tabId: t.id, text: null }).catch(() => {}); // in case it was OLD
@@ -4724,7 +5083,7 @@ async function newSiteIdentity(site) {
   delete checks[site];
   await chrome.storage.session.set({ checks });
   const r = await rebuild('new site identity');
-  for (const t of tabs) reloadTab(t.id, { bypassCache: true }).catch(() => {});
+  for (const t of tabs) reloadTab(t.id, { bypassCache: true }, false).catch(() => {}); // somebody may choose to stay on the page: ask once
   return { ...r, cleared: [...origins], reloaded: tabs.length };
 }
 
@@ -4752,14 +5111,53 @@ async function scheduleAlarm() {
   }
 }
 
+/** The popup says so until the tab is loaded again, also when it was closed meanwhile. `now`: a setting has just changed, or the time it did. */
+let dueDone = Promise.resolve(); // one after the other: the popup reloads right after it saved
+function noteDue(key, now) {
+  const work = dueDone.then(async () => {
+    const { due = {} } = await chrome.storage.session.get('due');
+    if (now) due[key] = now === true ? Date.now() : now;
+    for (const old of Object.keys(due).slice(0, -100)) delete due[old];
+    if (now) await chrome.storage.session.set({ due });
+    return due;
+  });
+  dueDone = work.catch(() => {});
+  return work;
+}
+/** Settings changed for a site, or for all ('*'): every tab from before has the old ones, not just the one the popup is about. */
+const dueFor = async (where, work) => {
+  const r = await work;
+  await noteDue(`for ${where}`, true).catch(() => {});
+  return r;
+};
+async function settingsDue(tabId, now) {
+  const due = await noteDue(tabId, now);
+  const site = siteOf(hostOf((await chrome.tabs.get(tabId)).url) || '');
+  const at = Math.max(due[tabId] || 0, due['for *'] || 0, (site && due[`for ${site}`]) || 0);
+  const began = at ? await pageStart(tabId) : null;
+  return began !== null && began < at; // null: no page there, like the browser's error page
+}
+
 // ---------------- pages that were faster than Alibi ----------------
 /**
  * A link or start page that opens the browser can be requested before the browser has loaded any
  * extension, whatever rules that extension has stored. Nothing can take that request back. So find
  * such pages, load them again behind the protection, and tell the user.
  */
+/**
+ * Was this page, which the version before covered, still loading during the update? What it asked for in that moment failed, and
+ * nobody asks again. A form's answer stays as it is. Where the list of those only begins with this version, just a page that surely lacks something counts.
+ */
+async function cutOff(t, began) {
+  const lacks = await lacksFiles(t.id);
+  if (lacks === 'no' || await holdsText(t.id)) return false;
+  const { formPages } = await chrome.storage.local.get('formPages');
+  if (!formPages || began < formPages.since) return lacks === 'yes';
+  return !await mayBeForm(t.url);
+}
 async function catchEarlyPages(updated = false) {
-  const since = updated ? performance.timeOrigin - 3000 : 0;
+  const recent = performance.timeOrigin - 3000;
+  const since = updated ? performance.timeOrigin - 15_000 : 0; // on a busy computer the new background starts seconds after the old one ended
   const ready = Date.now(); // the stored rules stand by now
   const s = await getSettings();
   if (!s.enabled) return;
@@ -4768,16 +5166,29 @@ async function catchEarlyPages(updated = false) {
   const found = [];
   const look = async (t) => {
     const host = hostOf(t.url);
+    if (gapTabs.has(t.id)) return; // gap.js opens it again itself, and without sending a form twice
     if (!host || done.has(t.id) || s.excludedSites.includes(siteOf(host))) return;
     const began = await pageStart(t.id);
-    if (began === null || (began && began < since)) return;
+    if (began === null) return;
+    const came = updated && began ? await pageCame(t.id, began) : began;
+    if (came && came < since) return;
+    // The version before had it: it stays as it is, with what was typed. Like all older tabs.
+    if (updated && await coveredBefore(t.id)) {
+      if (came < recent || began >= ready || !await cutOff(t, began) || done.has(t.id)) return;
+      done.add(t.id); // once: a file can also be missing for good
+      mark('page cut off by the update loaded again');
+      reopen(t.id).catch(() => {});
+      return;
+    }
+    // Where its values are like the real ones, that can't be told. And what a page without Alibi could see, it has seen by now.
+    if (updated && await holdsText(t.id, false)) return;
     const bare = ((await getLocal('status')) || {}).mode === 'userScripts' && !((await tabProtection(t.id)) || {}).page;
     const exposed = guarded && began < ready;
     if (done.has(t.id) || (!bare && !exposed)) return;
     done.add(t.id);
     found.push(host);
     await chrome.storage.session.set({ early: { at: Date.now(), exposed: guarded, hosts: [...new Set(found)] } });
-    await chrome.tabs.reload(t.id).catch(() => {});
+    reopen(t.id).catch(() => {}); // the other tabs don't wait for this one
   };
   for (const wait of [0, 400, 1200, 3000, 5000]) { // an answer may still be on its way
     await new Promise((r) => { setTimeout(r, wait); });
@@ -4931,18 +5342,35 @@ async function onUpdateAvailable(details = {}) {
 chrome.runtime.onUpdateAvailable.addListener((d) => { onUpdateAvailable(d).catch((e) => console.warn('update', e)); });
 
 // ---------------- lifecycle ----------------
+let atStart = false;
+/** Did this version begin with the browser, or as an update while it was running? A start with an update says both, in any order. */
+const noteBegin = (how) => {
+  atStart ||= how === 'start';
+  return chrome.storage.session.set({ began: atStart ? 'start' : how }).catch(() => {});
+};
 chrome.runtime.onInstalled.addListener(async (details) => {
+  noteBegin(details.reason);
+  // Tabs from before the list: any of them can hold a form's answer.
+  chrome.storage.local.get('formPages').then(async ({ formPages }) => {
+    if (!formPages) await keepFormPages((await chrome.tabs.query({})).filter((t) => hostOf(t.url) && !t.incognito).map((t) => t.url));
+  }).catch(() => {});
   if (details.reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') }).catch(() => {});
-  await getSettings();
+  const s = await getSettings();
+  // An update takes the page scripts away. They come back first, for the exit from before: the lookup can take
+  // seconds. While Alibi guards the VPN, sites stay blocked until that has answered, like at a browser start.
+  await rebuild('installed');
+  const updated = details.reason === 'update';
+  const early = () => catchEarlyPages(true).catch((e) => console.warn('early pages', e));
+  if (updated && !isGuarded(s)) early(); // pages that began without them; with the block in, a reload would take them away
   await detectReal();
   await scheduleAlarm();
   await refreshGeo();
-  await rebuild('installed');
-  // an update takes the page scripts away for a moment
-  if (details.reason === 'update') await catchEarlyPages(true);
+  await rebuild('installed, VPN checked');
+  if (updated && isGuarded(s)) await early();
 });
 
 chrome.runtime.onStartup.addListener(async () => {
+  noteBegin('start');
   const s = await getSettings();
   const early = () => catchEarlyPages().catch((e) => console.warn('early pages', e));
   if (isGuarded(s)) early(); // the block from last time already holds: don't wait for anything
@@ -4957,7 +5385,12 @@ chrome.runtime.onStartup.addListener(async () => {
 
 // Every private session starts as somebody new.
 chrome.windows.onCreated.addListener((w) => {
-  if (w.incognito) chrome.storage.session.set({ privateOpen: true });
+  if (!w.incognito) return;
+  chrome.storage.session.set({ privateOpen: true });
+  inTurn(async () => {
+    const { asked = {}, hintsFor = null } = await chrome.storage.session.get(['asked', 'hintsFor']);
+    await putHints(hintsFor, await getSettings(), asked);
+  });
 });
 chrome.windows.onRemoved.addListener(async () => {
   const { privateOpen } = await chrome.storage.session.get('privateOpen');
@@ -5003,7 +5436,10 @@ chrome.webRequest.onErrorOccurred.addListener((d) => {
     if (d.error === 'net::ERR_NETWORK_CHANGED' && d.initiator === `chrome-extension://${chrome.runtime.id}`) doubtNow(d.error);
     return;
   }
-  if (d.error === 'net::ERR_BLOCKED_BY_CLIENT' && d.type === 'main_frame') holdTab(d.tabId, d.timeStamp).catch(() => {});
+  if (d.error === 'net::ERR_BLOCKED_BY_CLIENT' && d.type === 'main_frame') {
+    blockedAs.set(d.tabId, { at: d.timeStamp, form: d.method === 'POST' });
+    holdTab(d.tabId, d.timeStamp).catch(() => {});
+  }
   else if (DOUBT_ERRORS.includes(d.error)) doubtNow(d.error);
   else if (ROUTE_ERRORS.includes(d.error)) recheckSoon(d.error);
 }, { urls: ['<all_urls>'] });
@@ -5138,8 +5574,8 @@ async function autoCheck(tabId, url) {
     return; // tab closed, navigated away, or a page extensions can't script
   }
   if (!probe) return;
-  const [geo, persona, real, status] = await Promise.all([getLocal('geo'), getLocal('persona'), getLocal('real'), getLocal('status')]);
-  const ctx = { ...auditContext({ settings, geo, persona, real, status }, site), acceptLanguage: await effectiveAcceptLanguage(host) };
+  const [geo, vpnGeo, persona, real, status] = await Promise.all([getLocal('geo'), getLocal('vpnGeo'), getLocal('persona'), getLocal('real'), getLocal('status')]);
+  const ctx = { ...auditContext({ settings, geo, vpnGeo, persona, real, status }, site), acceptLanguage: await effectiveAcceptLanguage(host) };
   const result = scoreAudit(probe, ctx);
   const { checks = {} } = await chrome.storage.session.get('checks');
   checks[site] = { score: result.score, rows: result.rows, at: Date.now() };
@@ -5210,10 +5646,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
     // remember which persona generation it loads with
     chrome.action.setBadgeText({ tabId, text: null }).catch(() => {});
     chrome.action.setTitle({ tabId, title: '' }).catch(() => {});
-    chrome.storage.session.get(['gen', 'tabGen']).then(({ gen = 0, tabGen = {} }) => {
-      tabGen[tabId] = gen;
-      return chrome.storage.session.set({ tabGen });
-    }).catch(() => {});
+    chrome.storage.session.get('gen').then(({ gen = 0 }) => editTabGen((now) => { now[tabId] = gen; })).catch(() => {});
     return;
   }
   if (info.status !== 'complete' || !hostOf(tab.url)) return;
@@ -5238,11 +5671,11 @@ const merged = (cur, patch) => Object.fromEntries(Object.entries(patch).map(([k,
 async function handle(msg) {
   switch (msg && msg.type) {
     case 'getState': {
-      const [settings, real, geo, persona, status, usAvail] = await Promise.all([
-        getSettings(), getLocal('real'), getLocal('geo'), getLocal('persona'), getLocal('status'), userScriptsAvailable(),
+      const [settings, real, geo, persona, status, usAvail, vpnGeo] = await Promise.all([
+        getSettings(), getLocal('real'), getLocal('geo'), getLocal('persona'), getLocal('status'), userScriptsAvailable(), getLocal('vpnGeo'),
       ]);
       const { privatePersona, addedFonts: extras, early } = await chrome.storage.session.get(['privatePersona', 'addedFonts', 'early']);
-      return { early, addedFonts: extras, settings, real, geo, persona, status, userScriptsAvailable: usAvail, privatePersona };
+      return { early, addedFonts: extras, settings, real, geo, vpnGeo, persona, status, userScriptsAvailable: usAvail, privatePersona };
     }
     case 'saveSettings': {
       let prev;
@@ -5259,7 +5692,8 @@ async function handle(msg) {
         const place = locateCountry(geo.countryCode, zc[geo.countryCode]);
         if (place) await chrome.storage.local.set({ geo: { ...geo, ...place } });
       }
-      const r = await rebuild('settings');
+      const wide = ['enabled', 'modules', 'persona', 'canvasMode'].some((k) => msg.patch && k in msg.patch);
+      const r = await (wide ? dueFor('*', rebuild('settings')) : rebuild('settings'));
       if (msg.patch && msg.patch.vpn && (msg.patch.vpn.provider !== undefined || msg.patch.vpn.onlineFallback !== undefined ||
         msg.patch.vpn.manualCountry !== undefined)) {
         refreshGeo({ force: s.enabled }).catch(() => {});
@@ -5283,10 +5717,12 @@ async function handle(msg) {
       const is = await currentConnection(s, await getLocal('geo')); // an old answer may have expired meanwhile
       const moved = s.enabled && (was.state !== is.state || was.block !== is.block);
       if (is.block && (moved || is.state === 'unknown')) refreshGeo().catch(() => {});
-      if (moved || !status || (status.mode !== want && !(atHome && want !== 'disabled'))) {
+      const lost = want === 'userScripts' && status && status.mode === 'userScripts' && !await injectionThere().catch(() => true);
+      if (moved || lost || !status || (status.mode !== want && !(atHome && want !== 'disabled'))) {
         await rebuild('sync');
         return { rebuilt: true };
       }
+      await sayReady().catch((e) => console.warn('ready', e)); // nothing to put in, also when Alibi is off: pages wait for this
       return { rebuilt: false };
     }
     case 'regenerateSeed':
@@ -5313,7 +5749,7 @@ async function handle(msg) {
     }
     case 'setSiteRule': {
       await updateSettings((s) => sound({ ...s, siteRules: setRule(s.siteRules, msg.site, msg.module, !!msg.on) }));
-      return rebuild('site rule');
+      return dueFor(msg.site, rebuild('site rule'));
     }
     case 'newSiteIdentity':
       if (!msg.site) throw new Error('No site');
@@ -5325,7 +5761,7 @@ async function handle(msg) {
         else delete siteRules[msg.site];
         return sound({ ...s, siteRules });
       });
-      return rebuild('site preset');
+      return dueFor(msg.site, rebuild('site preset'));
     }
     case 'restoreSettings': {
       // The file's text, not settings: what it may contain is decided here, whoever sends it.
@@ -5342,7 +5778,7 @@ async function handle(msg) {
       await scheduleAlarm().catch(() => {});
       await scheduleRotation().catch(() => {});
       refreshGeo({ force: s.enabled && s.vpn.type !== 'none' }).catch(() => {}); // *No VPN*: no lookups by themselves
-      await rebuild('settings imported');
+      await dueFor('*', rebuild('settings imported'));
       return answer;
     }
     case 'resetSettings': {
@@ -5361,7 +5797,7 @@ async function handle(msg) {
       if (answer.ask) return answer;
       await scheduleAlarm().catch(() => {});
       await scheduleRotation().catch(() => {});
-      await rebuild('settings reset');
+      await dueFor('*', rebuild('settings reset'));
       return answer;
     }
     case 'clearSiteRules': {
@@ -5370,7 +5806,7 @@ async function handle(msg) {
         delete siteRules[msg.site];
         return { ...s, siteRules };
       });
-      return rebuild('site rules cleared');
+      return dueFor(msg.site, rebuild('site rules cleared'));
     }
     case 'toggleSite': {
       await updateSettings((s) => {
@@ -5379,7 +5815,7 @@ async function handle(msg) {
         else set.add(msg.site);
         return sound({ ...s, excludedSites: [...set] });
       });
-      return rebuild('site toggled');
+      return dueFor(msg.site, rebuild('site toggled'));
     }
     case 'saveHome': {
       // Run with the VPN off: the IP the echo sees now is the home connection.
@@ -5419,6 +5855,8 @@ async function handle(msg) {
       await updateSettings((cur) => ({ ...cur, vpn: { ...cur.vpn, known: [] } }));
       return rebuild('confirmed VPNs forgotten');
     }
+    case 'tabDue': // settings changed since the page in this tab began
+      return settingsDue(msg.tabId, msg.now).catch(() => false);
     case 'tabStale':
       return isStale(msg.tabId).catch(() => false);
     case 'redetect': {
@@ -5435,6 +5873,45 @@ async function handle(msg) {
 // restarts.
 handle({ type: 'sync' }).catch((e) => console.warn('sync on wake', e));
 
+// ---------------- details a site asked the browser for ----------------
+// With another system chosen, the sites that asked get the made-up ones (lib/headers.js). Which sites that are
+// stays in memory (session storage and session rules) and goes when the browser closes.
+let hintsTurn = Promise.resolve();
+const inTurn = (f) => { hintsTurn = hintsTurn.then(f).catch((e) => console.warn('hints', e)); return hintsTurn; };
+// The rules count in every window. A private one mustn't tell what the normal ones visited: none while one is open.
+const putHints = async (persona, settings, asked) => {
+  const isPrivate = (await chrome.windows.getAll()).some((w) => w.incognito);
+  const addRules = buildHintRules(persona, settings, isPrivate ? {} : asked);
+  const has = (await chrome.declarativeNetRequest.getSessionRules()).some((r) => HINT_RULES.includes(r.id));
+  const put = async (rules) => chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: HINT_RULES, addRules: rules });
+  if (has || addRules.length) await put(addRules).catch(() => put(withoutTop(addRules))); // see applyHeaderRules
+};
+function applyHints(persona, settings) {
+  return inTurn(async () => {
+    const { asked = {} } = await chrome.storage.session.get('asked');
+    await chrome.storage.session.set({ hintsFor: persona });
+    await putHints(persona, settings, asked);
+  });
+}
+function noteAsked(url, headers, tabId) {
+  const said = headers.filter((h) => h.name.toLowerCase() === 'accept-ch');
+  const { protocol, hostname, origin: host } = new URL(url);
+  // the browser gives them to nobody else
+  if (!said.length || !(protocol === 'https:' || (protocol === 'http:' && /^(?:localhost|.+\.localhost|127(?:\.\d+){3}|\[::1\])$/.test(hostname)))) return;
+  const hints = said.flatMap((h) => hintsAsked(h.value || ''));
+  inTurn(async () => {
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t || t.incognito) return; // a private visit leaves nothing behind
+    const { asked = {}, hintsFor = null } = await chrome.storage.session.get(['asked', 'hintsFor']);
+    if (String(asked[host] || '') === String(hints)) return;
+    delete asked[host];
+    if (hints.length) asked[host] = hints;
+    for (const old of Object.keys(asked).slice(0, -MAX_ASKED)) delete asked[old];
+    await chrome.storage.session.set({ asked });
+    await putHints(hintsFor, await getSettings(), asked);
+  });
+}
+
 // ---------------- page security policies ----------------
 // Some pages forbid workers from blob: URLs, which is how Alibi starts them. Remember each frame's
 // policy while it loads; bridge.js in that frame asks for it right away.
@@ -5443,7 +5920,11 @@ const MAX_POLICIES = 200;
 chrome.webRequest.onHeadersReceived.addListener((d) => {
   const list = (d.responseHeaders || []).filter((h) => h.name.toLowerCase() === 'content-security-policy' && h.value).map((h) => h.value);
   const key = `${d.tabId}/${d.frameId}`;
-  if (d.type === 'main_frame') forgetPolicies(d.tabId); // the frames of the page before
+  if (d.type === 'main_frame') {
+    forgetPolicies(d.tabId); // the frames of the page before
+    noteAsked(d.url, d.responseHeaders || [], d.tabId);
+    if (d.tabId >= 0) noteForm(d).catch(() => {});
+  } else if (d.method === 'POST' && d.tabId >= 0) chrome.storage.session.set({ [framedKey(d.tabId)]: { at: d.timeStamp } }).catch(() => {});
   policies.delete(key); // set again below, as the newest
   if (list.length) policies.set(key, list);
   // Nothing says that a frame is gone. Each asks once, right away, so the oldest aren't needed any more.
@@ -5453,6 +5934,7 @@ function forgetPolicies(tabId) {
   for (const k of policies.keys()) if (k.startsWith(`${tabId}/`)) policies.delete(k);
 }
 chrome.tabs.onRemoved.addListener(forgetPolicies);
+chrome.tabs.onRemoved.addListener((id) => { gapTabs.delete(id); blockedAs.delete(id); chrome.storage.session.remove([formKey(id), framedKey(id)]).catch(() => {}); });
 
 // For the service-worker console and the end-to-end tests (test/e2e). Pages can't reach it.
 globalThis.alibi = { startOver: () => { settingsReady = null; return getSettings(); }, handle, rebuild, refreshGeo, getSettings, resyncTabs, askFrames, tabProtection, catchEarlyPages, onUpdateAvailable, doubtNow };
@@ -5480,6 +5962,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id === chrome.runtime.id && sender.tab && msg && msg.type === 'begin') {
     const csp = policies.get(`${sender.tab.id}/${sender.frameId}`) || [];
     chrome.storage.session.get('holding').then(({ holding }) => sendResponse({ ok: true, result: { csp, held: !!holding } }), () => sendResponse({ ok: false }));
+    return true;
+  }
+  if (sender.id === chrome.runtime.id && sender.tab && msg && msg.type === 'gap') {
+    gapOver(sender.tab.id, msg.page).then((result) => sendResponse({ ok: true, result }), () => sendResponse({ ok: false }));
     return true;
   }
   if (sender.id === chrome.runtime.id && sender.tab && msg && msg.type === 'frameConfig') {

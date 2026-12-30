@@ -1,6 +1,6 @@
 // Media devices — stable per-site ids, OS-coherent labels
 function coverMedia(K) {
-  const { cfg, G, M, keyed, hookMethod, hookAccessor, then } = K;
+  const { cfg, G, M, keyed, hookMethod, hookAccessor, then, tidied } = K;
   const MD = cfg.media || ObjCreate(null);
   if (M.media && G.MediaDeviceInfo && G.MediaDevices) {
     const MDI = G.MediaDeviceInfo.prototype;
@@ -128,7 +128,7 @@ function coverMedia(K) {
       try {
         learn = !!G.navigator.mediaDevices && unknownId(ids(args[0]));
       } catch (_) { /* odd input: let the native method judge it */ }
-      return learn ? learnIds(run) : run();
+      return tidied(learn ? learnIds(run) : run());
     };
     hookMethod(G.MediaDevices.prototype, 'getUserMedia', (self, args, orig) =>
       withRealIds(self, args, orig, unmapMedia, deviceIds));

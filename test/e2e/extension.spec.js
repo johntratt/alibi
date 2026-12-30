@@ -512,7 +512,7 @@ test('user scripts off: nothing is half done, and Alibi says so', async ({ conte
   await handle(worker, { type: 'saveSettings', patch: { persona: { timezone: TZ, languages: 'ja-JP' } } });
   expect((await handle(worker, { type: 'getState' })).status).toMatchObject({ mode: 'needsUserScripts', errors: [] });
   expect(await worker.evaluate(async () => ({
-    scripts: (await chrome.scripting.getRegisteredContentScripts()).length, headers: (await chrome.declarativeNetRequest.getDynamicRules()).length, badge: await chrome.action.getBadgeText({}),
+    scripts: (await chrome.scripting.getRegisteredContentScripts()).filter((x) => x.id !== 'alibi-ready').length, headers: (await chrome.declarativeNetRequest.getDynamicRules()).length, badge: await chrome.action.getBadgeText({}),
   }))).toEqual({ scripts: 0, headers: 0, badge: '!' });
   const page = await context.newPage();
   await page.goto(PAGE);

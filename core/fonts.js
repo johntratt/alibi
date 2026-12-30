@@ -1,6 +1,8 @@
+// The names of installed fonts: not on `api` or in the family, where a page could get at them.
+const fontNames = new WeakMap(); // api -> { forWorkers, blanks, hide }
 // Fonts — only a stock install's fonts (plus the page's web fonts) can be found
 function coverFonts(K) {
-  const { cfg, G, M, reader, isWorker, hookMethod, hookAccessor, hookCtor, then } = K;
+  const { cfg, G, M, FP, api, reader, isWorker, hookMethod, hookAccessor, hookCtor, then, ErrorC } = K;
   // Covers canvas text (the font setter), FontFace local() sources and queryLocalFonts().
   // Text measured in the page layout still uses real fonts: hiding them there would change how
   // every page looks.
@@ -21,25 +23,55 @@ function coverFonts(K) {
       'semibold', 'demibold', 'demi', 'bold', 'extrabold', 'ultrabold', 'heavy', 'black', 'italic', 'oblique', 'narrow',
       'condensed', 'semicondensed', 'extended', 'small', 'text', 'subheading', 'heading', 'display', 'banner', 'variable',
       'caption', 'mono', 'ui'])) STYLE[w] = 1;
+    // A page can read its workers' source. They only need the hidden names that look like a style of an allowed font.
+    const styled = [];
+    for (let i = 0; i < hide.length; i++) {
+      const words = strSplit(strToLower(hide[i]), ' ');
+      if (words.length > 1 && STYLE[words[words.length - 1]]) arrPush(styled, hide[i]);
+    }
+    const secret = wmGet(fontNames, api) || ObjCreate(null);
+    wmSet(fontNames, api, secret);
+    secret.forWorkers = ObjCreate(null);
+    for (const k in FC) secret.forWorkers[k] = FC[k];
+    secret.forWorkers.hide = styled;
     // One stand-in for each hidden name. The browser keeps the font through save() and restore(), so what it says
     // then has to lead back to the name the page set.
-    const standIns = ObjCreate(null);
-    let standInCount = 0;
-    const missing = (name) => standIns[name] || (standIns[name] = `"alibi-missing-font-${++standInCount}"`);
+    const { blanks, shownFonts: shown, missingFonts } = api.family; // other windows' functions work on this one's things too
+    const missing = (name) => missingFonts.names[name] || (missingFonts.names[name] = `"alibi-missing-font-${++missingFonts.count}"`);
     const FFS = G.FontFaceSet && G.FontFaceSet.prototype;
     const ffsForEach = FFS && FFS.forEach;
+    const ffsHas = FFS && FFS.has;
     const familyGet = G.FontFace && rGOPD(G.FontFace.prototype, 'family');
-    const fontSet = isWorker ? G.fonts : G.document && G.document.fonts;
-    const blanks = new WeakSet(); // Alibi's own entries in document.fonts, see below
+    const setOf = reader('Document', 'fonts') || (() => null); // an element can be called `fonts`
+    let fontSet = isWorker ? G.fonts : G.document && setOf(G.document);
     const unquote = (s) => {
       s = strTrim(s);
       const c = strSlice(s, 0, 1);
       return (c === '"' || c === "'") && strSlice(s, -1) === c ? strSlice(s, 1, -1) : s;
     };
+    const sizeGet = FFS && rGOPD(FFS, 'size') && rGOPD(FFS, 'size').get;
+    const soon = G.Promise.resolve();
+    let known = null; // the page's own web fonts, until the task ends: with Alibi's entries the list is long
     const webFont = (name) => {
       if (!fontSet || !ffsForEach || !familyGet) return false;
       let hit = false;
       try {
+        const ours = wmGet(api.family.blankSets, fontSet) || 0;
+        const size = ours && sizeGet ? rApply(sizeGet, fontSet, []) : 0;
+        if (ours && size === ours) return false;
+        if (ours && size) {
+          let kept = !!known && known.size === size;
+          // as many as before, but another one? A stylesheet can go and one can come
+          for (let i = 0; kept && i < known.list.length; i++) kept = rApply(ffsHas, fontSet, [known.list[i]]);
+          if (!kept) {
+            const list = [];
+            rApply(ffsForEach, fontSet, [(ff) => { if (!wsHas(blanks, ff)) arrPush(list, ff); }]);
+            known = { __proto__: null, size, list };
+            then(soon, () => { known = null; });
+          }
+          for (let i = 0; i < known.list.length; i++) if (strToLower(unquote(rApply(familyGet.get, known.list[i], []))) === name) return true; // its name can change
+          return false;
+        }
         rApply(ffsForEach, fontSet, [(ff) => {
           if (!hit && !wsHas(blanks, ff) && strToLower(unquote(rApply(familyGet.get, ff, []))) === name) hit = true;
         }]);
@@ -91,7 +123,6 @@ function coverFonts(K) {
     };
 
     // Canvas: draw and measure with the masked font, but report the font the page set.
-    const shown = new WeakMap(); // ctx -> { maskedCanon: requestedCanon }
     for (const name of each(['CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D'])) {
       const P = G[name] && G[name].prototype;
       const d = P && rGOPD(P, 'font');
@@ -101,8 +132,11 @@ function coverFonts(K) {
         const map = wmGet(shown, self);
         return map && map[cur] !== undefined ? map[cur] : cur;
       }, (self, v, os) => {
+        const before = rApply(d.get, self, []);
         rApply(os, self, [v]);
         const canon = rApply(d.get, self, []);
+        const names = wmGet(shown, self);
+        if (canon === before && names && names[canon] !== undefined) return; // no font at all: the one from before stays, with the name the page knows
         const masked = maskFont(canon);
         if (masked === null) return;
         rApply(os, self, [masked]);
@@ -119,29 +153,75 @@ function coverFonts(K) {
     // Text in the page layout: an installed font is out of reach, but a web font with the same name
     // goes first. One that covers no character leaves the text to the next font in the list, exactly
     // like a font that isn't installed. The page doesn't see these entries in document.fonts.
-    // It has to be a real font (made by tools/blank-font.js): one that can't be loaded would answer check() and
+    // Half a character: never drawn as itself. With a real one, even one nobody uses, a page could measure the stand-in's box.
+    // It has to be a real font (elsewhere than on Windows made by tools/blank-font.js): one that can't be loaded would answer check() and
     // load() differently from a font that isn't there, and name itself in a `loadingerror`.
     if (!isWorker && hide.length && fontSet && FFS && G.FontFace) {
-      const FF = G.FontFace;
       const ffsAdd = FFS.add;
-      const BLANK = 'AAEAAAAKAIAAAwAgT1MvMiW9JqQAAACsAAAAYGNtYXAADAAmAAABDAAAACRnbHlmAAAAAAAAATAAAAAEaGVhZF8TQOUAAAE0AAAANmhoZWEDIgMiAAABbAAAACRobXR4A+gAAAAAAZAAAAAEbG9jYQAAAAAAAAGUAAAABG1heHAAAgABAAABmAAAACBuYW1lAAYAAAAAAbgAAAAGcG9zdAADAAAAAAHAAAAAIAAEA+gBkAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgICAgAED/////AyD/OAAAAyAAyAAAAAAAAAAAAAAAAAAAACAAAAAAAAEAAwABAAAADAAEABgAAAACAAIAAAAA//8AAP//AAEAAAAAAAAAAQAAAAEAAI21yJtfDzz1AAAD6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAgAAAAAAAAABAAADIP84AAAD6AAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQPoAAAAAAAAAAEAAAABAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAYAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-      const bin = atob_(BLANK);
-      const bytes = new U8(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = strCharCodeAt(bin, i);
-      const mine = [];
-      for (let i = 0; i < hide.length; i++) {
-        try {
-          const ff = new FF(hide[i], bytes, { __proto__: null, unicodeRange: 'U+10FFFD' });
-          rApply(ffsAdd, fontSet, [ff]);
-          wsAdd(blanks, ff);
-          arrPush(mine, ff);
-        } catch (_) { /* a name CSS can't write */ }
+      for (const k of each(['add', 'delete'])) {
+        hookMethod(FFS, k, (self, args, orig) => {
+          known = null;
+          return rApply(orig, self, args);
+        });
       }
+      const FF = G === globalThis ? FontFace_ : G.FontFace; // in this window a script of the page can have put its own there
+      const BLANK = 'AAEAAAAKAIAAAwAgT1MvMiW9JqQAAACsAAAAYGNtYXAADAAmAAABDAAAACRnbHlmAAAAAAAAATAAAAAEaGVhZF8TQOUAAAE0AAAANmhoZWEDIgMiAAABbAAAACRobXR4A+gAAAAAAZAAAAAEbG9jYQAAAAAAAAGUAAAABG1heHAAAgABAAABmAAAACBuYW1lAAYAAAAAAbgAAAAGcG9zdAADAAAAAAHAAAAAIAAEA+gBkAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgICAgAED/////AyD/OAAAAyAAyAAAAAAAAAAAAAAAAAAAACAAAAAAAAEAAwABAAAADAAEABgAAAACAAIAAAAA//8AAP//AAEAAAAAAAAAAQAAAAEAAI21yJtfDzz1AAAD6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAgAAAAAAAAABAAADIP84AAAD6AAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQPoAAAAAAAAAAEAAAABAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAYAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+      // Reading a font takes the browser a while. So the frames this Alibi covers use the page's: the browser allows it, and
+      // it was most of what a new frame cost.
+      let mine = secret.hide === hide ? secret.blanks : null;
+      if (!mine) {
+        mine = [];
+        // As wide as fonts get: whatever weight or style the page's own font of that name has, it fits better and is taken.
+        const range = { __proto__: null, unicodeRange: 'U+D800', stretch: '200%' };
+        // Every Windows has Arial, and the browser needn't read a font for it. Loaded before the page's set has it: later,
+        // the set would tell the page so, with its name.
+        const arial = (name) => {
+          const ff = new FF(name, 'local("Arial")', range);
+          then(rApply(fontLoad, ff, []), null, () => {});
+          return rApply(fontStatus, ff, []) === 'loaded' ? ff : null;
+        };
+        const quick = strIndexOf(G.navigator.userAgent, 'Windows') !== -1 && !!arial('a');
+        const bin = quick ? '' : atob_(BLANK);
+        const bytes = new U8(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = strCharCodeAt(bin, i);
+        for (let i = 0; i < hide.length; i++) {
+          try {
+            arrPush(mine, (quick && arial(hide[i])) || new FF(hide[i], bytes, range));
+          } catch (_) { /* a name CSS can't write */ }
+        }
+        if (!secret.blanks) {
+          secret.blanks = mine;
+          secret.hide = hide;
+        }
+      }
+      const { blankSets } = api.family;
+      const fill = (set) => {
+        for (let i = 0; i < mine.length; i++) rApply(ffsAdd, set, [mine[i]]);
+        wmSet(blankSets, set, mine.length);
+      };
+      for (let i = 0; i < mine.length; i++) wsAdd(blanks, mine[i]);
+      fill(fontSet);
+      // A frame's or popup's first page gets the window of the empty one before it, but a document of its own.
+      let doc = G.document;
+      wmSet(api.family.refont, FP, () => {
+        const d = G.document;
+        if (d === doc) return; // asked for every frame at every element a page adds
+        doc = d;
+        const now = setOf(d);
+        if (wmHas(blankSets, now)) return;
+        fontSet = now;
+        fill(now);
+      });
       hookAccessor(FFS, 'size', (self, og) => {
         const n = rApply(og, self, []);
-        return self === fontSet ? n - mine.length : n;
+        return n - (wmGet(blankSets, self) || 0);
       });
-      hookMethod(FFS, 'load', (self, args, orig) => then(rApply(orig, self, args), (list) => arrFilter(list, (ff) => !wsHas(blanks, ff))));
+      hookMethod(FFS, 'load', (self, args, orig) => then(rApply(orig, self, args), (list) => {
+        let n = 0; // in the browser's own list: another one would be this window's, not the frame's that asked
+        for (let i = 0; i < list.length; i++) if (!wsHas(blanks, list[i])) list[n++] = list[i];
+        list.length = n;
+        return list;
+      }, (e) => { throw scrub(e, ErrorC); }));
       hookMethod(FFS, 'forEach', (self, args, orig) => {
         const cb = args[0];
         if (typeof cb !== 'function') return rApply(orig, self, args);
@@ -149,7 +229,7 @@ function coverFonts(K) {
       });
       hookMethod(FFS, 'clear', (self, args, orig) => {
         const r = rApply(orig, self, args);
-        if (self === fontSet) for (let i = 0; i < mine.length; i++) rApply(ffsAdd, fontSet, [mine[i]]);
+        if (wmHas(blankSets, self)) fill(self);
         return r;
       });
       hookMethod(rGetProto(rApply(FFS.values, fontSet, [])), 'next', (iter, args, next) => {

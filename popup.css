@@ -149,7 +149,7 @@ body.site #view-site { transform: translateX(0); }
   font-size: 28px;
   font-weight: 700;
   letter-spacing: -0.03em;
-  line-height: 1.05;
+  line-height: 1.25; /* less would cut off a g */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

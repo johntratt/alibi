@@ -55,6 +55,10 @@ synced to your Google/Brave account and never leaves your device:
   VPN is off.
 - **The networks you confirmed** with *This is my VPN*, and **up to 6 networks your browser used without a VPN**: the first three numbers of the
   IPv4 address, or the first half of the IPv6 one. To know them again.
+- **Which pages were the answer to a form**, the last 500: not their addresses, only a fingerprint of each (SHA-256 with a random start).
+  The start is stored next to them, so somebody who can read your browser's files could check whether an address they guess is among them.
+  With it, a browser start doesn't send a form again. None from private windows. When Alibi is installed or updated to 2.3.4, the tabs open then are
+  counted in.
 
 Removing the extension deletes all of it.
 

@@ -19,6 +19,9 @@ let state = null;
 const ANSWERED = 'alibi-vpn-answered';
 let picked = !!localStorage.getItem(ANSWERED); // the VPN question was answered (now, or at an earlier visit)
 
+const blockNote = (conn) => (conn.state === 'manual' ? 'Not with a country picked by hand: Alibi can’t tell then whether your VPN is on.'
+  : `${conn.state === 'vpn' || conn.block ? 'On.' : 'Starts once Alibi has seen your VPN.'} You can switch it in the popup: “Block sites without VPN”.`);
+
 function render() {
   const { settings, geo, userScriptsAvailable } = state;
   const type = settings.vpn.type;
@@ -30,9 +33,12 @@ function render() {
   else if (geo && geo.countryCode && !geo.stale) {
     const country = new Intl.DisplayNames(['en'], { type: 'region' }).of(geo.countryCode);
     const conn = (state.status && state.status.connection) || {};
-    const where = `Sites see you in ${[geo.city, country].filter(Boolean).join(', ')}.`;
+    const place = [geo.city, country].filter(Boolean).join(', ');
+    const where = `Sites see you in ${place}.`;
     // green only for a VPN Alibi recognised
     if (conn.state === 'vpn') say('vpn-status', `VPN recognised. ${where}`, 'ok');
+    else if (conn.state === 'manual') say('vpn-status', `You picked ${country}. Alibi doesn’t check then whether your VPN is on.`);
+    else if (conn.block) say('vpn-status', `You’re in ${place} without a VPN Alibi knows, so sites are blocked. Connect yours, Alibi notices by itself.${conn.state === 'novpn' ? '' : ' If it’s on already, open Alibi’s popup and press “This is my VPN”.'}`);
     else if (conn.state === 'novpn') say('vpn-status', `No VPN right now. ${where} Alibi matches your VPN once it’s on.`);
     else if (conn.leak) say('vpn-status', `${where} But your VPN doesn’t carry ${conn.leak === 'ipv6' ? 'IPv6' : 'IPv4'}: turn on leak protection in it.`, 'err');
     else say('vpn-status', `${where} Alibi doesn’t recognise this as a VPN. Connect yours, Alibi notices by itself. If it’s on already, open Alibi’s popup and press “This is my VPN”.`);
@@ -41,7 +47,7 @@ function render() {
   $('off-box').hidden = !picked || type === 'none';
   const drop = settings.connection.auto ? '' : settings.connection.onDrop;
   for (const b of $('off').children) choose(b, b.dataset.v === drop || (drop === 'alert' && b.dataset.v === 'browse'));
-  say('off-status', ['browse', 'alert'].includes(drop) ? 'Your fingerprint stays disguised. Sites see your own address then.' : drop === 'block' ? 'Starts once Alibi has seen your VPN. You can switch it in the popup: “Block sites without VPN”.' : '');
+  say('off-status', ['browse', 'alert'].includes(drop) ? 'Your fingerprint stays disguised. Sites see your own address then.' : drop === 'block' ? blockNote((state.status && state.status.connection) || {}) : '');
 
   mark('step-scripts', userScriptsAvailable);
   $('open-details').hidden = userScriptsAvailable;

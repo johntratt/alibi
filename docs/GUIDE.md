@@ -212,7 +212,7 @@ The *Fonts* shield makes sites see only the fonts a fresh install of your person
 their own web fonts, so the extra fonts you installed (Office, Adobe, design tools) are harder
 to find. It covers canvas text, `FontFace` with `local()` sources and the Local Font Access API.
 It also covers text in the page itself: your extra fonts act as if they weren't installed, so the few
-pages that ask for one show the next font in their list. Brave already limits fonts on its own, so in Brave mode the shield is left to
+pages that ask for one show the next font in their list. A stylesheet can still find a font by its exact name (`local()`). Brave already limits fonts on its own, so in Brave mode the shield is left to
 Brave. If a design tool can't find your fonts, turn *Fonts* off for that site (Broken? tab).
 
 ## Picking the country yourself
@@ -276,7 +276,7 @@ you visit it. You stay signed in. That turns off offline mode and push
 notifications of web apps. If you need those on a site, use **Broken? → Try a fix** (service workers
 come first) or the *Web app* preset.
 
-Shared workers let a site's tabs share one script. Alibi covers them, but each tab gets its own, and so does each frame in a page.
+Shared workers let a site's tabs share one script. Alibi covers them, but each tab gets its own. A page shares them with its frames of the same site, if their security rules are the same.
 
 Both only happen while Alibi changes something a worker would contradict. In Brave with Brave's own
 randomizing and no VPN, for example, they're left alone.

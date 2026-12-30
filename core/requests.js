@@ -1,6 +1,6 @@
 // Requests the browser makes itself for a page. A part of Alibi's page core, see core.js.
 function coverRequests(K) {
-  const { G, api, ErrorC, NAVP, hookMethod, hookCtor } = K;
+  const { G, api, ErrorC, NAVP, hookMethod, hookCtor, tidied } = K;
   const DE = G.DOMException;
   const PromiseC = G.Promise;
   const promiseReject = PromiseC.reject;
@@ -9,7 +9,7 @@ function coverRequests(K) {
   const refuse = (target, key, name, text) => {
     if (!target) return;
     hookMethod(target, key, (self, args, orig) => (api.held
-      ? rApply(promiseReject, PromiseC, [scrub(new DE(text, name), ErrorC)]) : rApply(orig, self, args)));
+      ? rApply(promiseReject, PromiseC, [scrub(new DE(text, name), ErrorC)]) : tidied(rApply(orig, self, args))));
   };
   const DENIED = 'The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.';
   const CC = G.CredentialsContainer && G.CredentialsContainer.prototype;
