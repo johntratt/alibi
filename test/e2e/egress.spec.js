@@ -156,6 +156,7 @@ test('a page on its way when the VPN drops, and frames and tabs that begin while
   const site = createServer(async (q, r) => { await wait; r.writeHead(200, { 'content-type': 'text/html' }); r.end(html); });
   await new Promise((r) => { site.listen(0, '127.0.0.1', r); });
   const context = await launch(dir, ['--disable-popup-blocking']);
+  context.setDefaultTimeout(25_000); // names the step that hangs, instead of only the whole test
   try {
     const [worker] = context.serviceWorkers().length ? context.serviceWorkers() : [await context.waitForEvent('serviceworker')];
     await enableUserScripts(context, worker.url().split('/')[2]);

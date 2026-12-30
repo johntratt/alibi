@@ -49,8 +49,8 @@
           return { ok: true, result: { changed: false } };
         },
       },
-      storage: { local: { onChanged: { addListener() {} }, get: async () => ({ ...store }) }, session: { get: async () => ({}) } },
-      tabs: { query: async () => [{ id: 1, url: 'https://www.example.com/' }], reload() {}, create() {} },
+      storage: { local: { onChanged: { addListener() {} }, get: async () => ({ ...store }) }, session: { onChanged: { addListener() {} }, get: async () => ({}) } },
+      tabs: { query: async () => [{ id: 1, url: 'https://www.example.com/' }], reload() {}, create() {}, onUpdated: { addListener() {} } },
       windows: { getLastFocused: async () => ({ left: 0, top: 0, width: 1500, height: 900 }) },
       system: { display: { getInfo: async () => [] } },
       scripting: {

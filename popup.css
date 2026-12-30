@@ -334,6 +334,7 @@ body.site #view-site { transform: translateX(0); }
 /* With notes or a long message the rows move closer together, and scroll if even that isn't enough. */
 .view:is(:has(.notes p:not([hidden])), :has(#alert.long:not([hidden]))) .row { flex: 0 1 52px; min-height: 42px; padding-top: 2px; padding-bottom: 2px; }
 .view:has(#alert.long:not([hidden])) .isp { display: none; }
+.view:has(#alert.long:not([hidden])) .city { margin-top: 6px; }
 
 /* ---------- preferences ---------- */
 .prefs-bar { padding: 0 8px; border-bottom: 1px solid var(--line); }

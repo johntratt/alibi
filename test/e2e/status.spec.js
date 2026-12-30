@@ -60,6 +60,7 @@ test('a site that forbids Alibi\'s workers: they run, and Alibi says "Partly pro
   await expect(popup.locator('#hero-title')).toHaveText('Partly protected here');
   await expect(popup.locator('#persona-label')).toContainText('4 background workers');
   for (let i = 0; i < 2; i++) { // the check's own workers aren't counted
+    await expect(popup.locator('#audit-run')).toBeEnabled(); // locked for half a second after a check
     await popup.evaluate(() => { document.querySelector('#audit-list').textContent = ''; document.querySelector('#audit-run').click(); });
     await expect(popup.locator('#audit-list')).toContainText('4 background workers can see your real device', { timeout: 15_000 });
   }
