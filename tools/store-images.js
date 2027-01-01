@@ -112,7 +112,7 @@ async function popups() {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const exe = process.env.ALIBI_BROWSER;
-  const browser = await chromium.launch(exe ? { executablePath: exe } : { channel: 'chromium' });
+  const browser = await chromium.launch(exe ? { executablePath: exe, args: ['--disable-features=msWindowTabManagerPublic'] } : { channel: 'chromium' });
 
   // 1. The popup of the real extension, at double resolution
   await popups();

@@ -33,7 +33,7 @@ const ZONE = 'netlab.test'; // reserved for tests: exists nowhere, so every look
 // ---------------- the browser, driven over a pipe ----------------
 let labArgs = [];
 function start(profile, args = []) {
-  const p = spawn(exe, [`--user-data-dir=${profile}`, ...(flags.window ? [mode === 'vpn' ? '--window-size=1200,850' : '--window-position=-3000,-3000'] : ['--headless=new']), '--no-first-run', '--no-default-browser-check',
+  const p = spawn(exe, [`--user-data-dir=${profile}`, ...(flags.window ? [mode === 'vpn' ? '--window-size=1200,850' : '--window-position=-3000,-3000'] : ['--headless=new']), '--disable-features=DisableLoadExtensionCommandLineSwitch,msWindowTabManagerPublic', '--no-first-run', '--no-default-browser-check',
     ...(brand === 'edge' ? ['--edge-skip-compat-layer-relaunch'] : []), // Edge may start itself anew, and we'd lose it
     '--remote-debugging-pipe', ...(mode === 'vpn' ? [] : ['--ignore-certificate-errors']), ...labArgs, ...args], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   let buf = '';
@@ -637,7 +637,7 @@ async function vpn() {
   const homeIp = ipOf(await (await fetch(whoSees)).text()); // this program doesn't use the extension's proxy
   const names = new Map([[homeIp, 'home']]);
   const nameOf = (ip) => { if (ip && !names.has(ip)) names.set(ip, `VPN ${names.size}`); return names.get(ip) || 'nothing'; };
-  const b = start(copyOf(source), [`--load-extension=${vpnExtension}`, '--disable-features=DisableLoadExtensionCommandLineSwitch']);
+  const b = start(copyOf(source), [`--load-extension=${vpnExtension}`, '--disable-features=DisableLoadExtensionCommandLineSwitch,msWindowTabManagerPublic']);
   const list = await b.open(`${brand}://extensions/`, 2500);
   const found = await b.run(list, 'new Promise((r) => chrome.developerPrivate.getExtensionsInfo({}, (l) => r(l.map((e) => [e.id, e.name]))))');
   const [id] = found.find(([, n]) => n.startsWith('Alibi')) || [];

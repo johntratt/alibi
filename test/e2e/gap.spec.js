@@ -340,7 +340,7 @@ test('gap.js leaves a page\'s storage alone where the scripts are, with Alibi on
 test('a new version put in place while the browser was closed answers at once, also with a tab of Alibi\'s open', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'alibi-new-'));
   const [ext, profile] = [path.join(dir, 'ext'), path.join(dir, 'profile')];
-  for (const f of ['manifest.json', 'gap.js', 'ready.js', 'inject.js', 'bridge.js', 'tie.js', 'popup.html', 'popup.js', 'popup.css', 'backup.html', 'backup.js', 'welcome.html', 'welcome.js', 'icons', 'lib', 'veil', 'data']) cpSync(path.join(EXT, f), path.join(ext, f), { recursive: true });
+  for (const f of ['manifest.json', 'gap.js', 'ready.js', 'inject.js', 'bridge.js', 'tie.js', 'popup.html', 'popup.js', 'popup.css', 'backup.html', 'backup.js', 'welcome.html', 'welcome.js', 'icons', '_locales', 'lib', 'veil', 'data']) cpSync(path.join(EXT, f), path.join(ext, f), { recursive: true });
   const manifest = JSON.parse(readFileSync(path.join(ext, 'manifest.json'), 'utf8'));
   const file = manifest.background.service_worker;
   cpSync(path.join(EXT, file), path.join(ext, file));

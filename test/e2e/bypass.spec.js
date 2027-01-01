@@ -836,7 +836,7 @@ test('dates made from numbers, where the clocks change, are the ones the browser
   }
   // the control: the same browser without Alibi, told to be there
   const { chromium } = await import('@playwright/test');
-  const plain = await chromium.launch(process.env.ALIBI_BROWSER ? { executablePath: process.env.ALIBI_BROWSER } : { channel: 'chromium' });
+  const plain = await chromium.launch(process.env.ALIBI_BROWSER ? { executablePath: process.env.ALIBI_BROWSER, args: ['--disable-features=msWindowTabManagerPublic'] } : { channel: 'chromium' });
   for (const [zone, numbers, ...want] of cases) {
     const page = await (await plain.newContext({ timezoneId: zone })).newPage();
     expect(await page.evaluate(read, numbers), `untouched, ${zone} ${numbers}`).toEqual(want);
@@ -1088,7 +1088,7 @@ test('dates in words are the browser\'s own, with and without options, and follo
   const page = await open(context);
   const got = await page.evaluate(read);
   const { chromium } = await import('@playwright/test');
-  const plain = await chromium.launch(process.env.ALIBI_BROWSER ? { executablePath: process.env.ALIBI_BROWSER } : { channel: 'chromium' });
+  const plain = await chromium.launch(process.env.ALIBI_BROWSER ? { executablePath: process.env.ALIBI_BROWSER, args: ['--disable-features=msWindowTabManagerPublic'] } : { channel: 'chromium' });
   const want = await (await (await plain.newContext({ timezoneId: 'America/New_York' })).newPage()).evaluate(read);
   await plain.close();
   expect(Object.keys(want).length).toBeGreaterThan(400);

@@ -47,7 +47,7 @@ function unzip(file, to) {
 async function launch(profile, ext, bySwitch = false) {
   const c = await chromium.launchPersistentContext(profile, {
     executablePath: exe, headless: true, ignoreDefaultArgs: ['--disable-extensions'],
-    args: bySwitch ? [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--disable-features=DisableLoadExtensionCommandLineSwitch'] : ['--enable-unsafe-extension-debugging'],
+    args: bySwitch ? [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--disable-features=DisableLoadExtensionCommandLineSwitch,msWindowTabManagerPublic'] : ['--enable-unsafe-extension-debugging', '--disable-features=DisableLoadExtensionCommandLineSwitch,msWindowTabManagerPublic'],
   });
   // these browsers crash on this call without a window (see test/e2e/fixtures.js)
   await c.addInitScript(() => { if (globalThis.chrome?.system?.display) chrome.system.display.getInfo = async () => []; });

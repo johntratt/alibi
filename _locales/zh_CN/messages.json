@@ -1,0 +1,8 @@
+{
+  "name": {
+    "message": "Alibi：时区伪装与浏览器指纹保护（配合 VPN 使用）"
+  },
+  "description": {
+    "message": "让时区、地理位置和 WebRTC 与你的 VPN 保持一致，并为每个网站提供各自的 canvas 和音频指纹。免费，无需账号。"
+  }
+}

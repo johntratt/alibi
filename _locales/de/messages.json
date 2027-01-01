@@ -1,0 +1,8 @@
+{
+  "name": {
+    "message": "Alibi: Zeitzone ändern & Fingerprint-Schutz für VPN"
+  },
+  "description": {
+    "message": "Passt Zeitzone, Standort und WebRTC an dein VPN an und gibt jeder Website einen eigenen Canvas- und Audio-Fingerprint. Kostenlos."
+  }
+}

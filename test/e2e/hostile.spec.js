@@ -146,7 +146,7 @@ test('dates: every way to write one gives what a real browser in that timezone g
   const page = await open(context);
   const got = await page.evaluate(probe);
   const exe = process.env.ALIBI_BROWSER;
-  const browser = await chromium.launch(exe ? { executablePath: exe } : { channel: 'chromium' });
+  const browser = await chromium.launch(exe ? { executablePath: exe, args: ['--disable-features=msWindowTabManagerPublic'] } : { channel: 'chromium' });
   const native = await (await browser.newContext({ timezoneId: TZ })).newPage();
   const want = await native.evaluate(probe);
   await browser.close();
@@ -217,7 +217,7 @@ const LOOK = `(() => { const c = document.createElement('canvas'); c.width = 480
 /** The same from a browser without Alibi. */
 async function bareLook() {
   const exe = process.env.ALIBI_BROWSER;
-  const browser = await chromium.launch(exe ? { executablePath: exe } : { channel: 'chromium' });
+  const browser = await chromium.launch(exe ? { executablePath: exe, args: ['--disable-features=msWindowTabManagerPublic'] } : { channel: 'chromium' });
   const page = await browser.newPage();
   await page.goto(PAGE);
   const r = await page.evaluate(LOOK);

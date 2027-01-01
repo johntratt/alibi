@@ -190,7 +190,7 @@ test('private windows are somebody else, and somebody new each time', async () =
   const launch = async () => {
     context = await chromium.launchPersistentContext(profile, {
       ...(exe ? { executablePath: exe } : { channel: 'chromium' }), headless: !process.env.HEADED,
-      args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--disable-features=DisableLoadExtensionCommandLineSwitch'],
+      args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--disable-features=DisableLoadExtensionCommandLineSwitch,msWindowTabManagerPublic'],
     });
     return context.serviceWorkers()[0] || context.waitForEvent('serviceworker');
   };

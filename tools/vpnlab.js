@@ -75,7 +75,7 @@ async function sameBackground(b, id, file) {
 function start() {
   const p = spawn(exe, [`--user-data-dir=${profile}`, '--window-size=1200,850', '--no-first-run', '--no-default-browser-check', '--remote-debugging-pipe',
     '--edge-skip-compat-layer-relaunch', // Edge may restart itself at the start and drop the pipe; others ignore this
-    `--load-extension=${vpnExt},${watcher}`, '--disable-features=DisableLoadExtensionCommandLineSwitch',
+    `--load-extension=${vpnExt},${watcher}`, '--disable-features=DisableLoadExtensionCommandLineSwitch,msWindowTabManagerPublic',
     `--log-net-log=${netlog}`, '--net-log-capture-mode=Default'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   let buf = '';
   let n = 0;

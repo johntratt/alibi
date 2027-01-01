@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.5
+
+A clearer name and summary in the browser and the store. The protection itself is the same as in 2.3.4.
+
+- **New name: "Alibi: Timezone Spoofer & Fingerprint Protection for VPN".** It says what Alibi does, so people looking for that can find it.
+- **Name and summary in German, Spanish, Russian and Chinese too.** Alibi's own screens are still in English.
+- **For developers: the tests no longer fill Alt-Tab on Windows.** Edge left an entry there for every tab a test opened.
+
 ## 2.3.4
 
 Fixes from several more reviews of the disguise and of everyday use, nearly all with a test of their own.

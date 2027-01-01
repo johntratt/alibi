@@ -17,7 +17,7 @@ export const FILES = [
   'backup.html', 'backup.js', 'welcome.html', 'welcome.js', 'LICENSE',
 ];
 const DATA = ['data/geoip.bin', 'data/vpn-nets.bin', 'data/geoip-meta.json']; // named: a stray file in there must not ship
-export const DIRS = ['icons'];
+export const DIRS = ['icons', '_locales'];
 
 /** The files in lib/ that a page of the extension loads. The background has its own copy in the bundle. */
 export function pageModules() {

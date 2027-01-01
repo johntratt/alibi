@@ -126,7 +126,7 @@ contradict each other.
 useful help right now. Please leave out your real IP address.
 
 <!-- results -->
-Alibi 2.3.4 on Windows:
+Alibi 2.3.5 on Windows:
 
 | Test | Result |
 |---|---|

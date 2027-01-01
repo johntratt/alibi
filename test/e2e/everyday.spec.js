@@ -547,7 +547,7 @@ test('another language: every part of Intl names it like a browser in that langu
     out.keys = [Object.keys(new Intl.Collator().resolvedOptions()).join(), Object.keys(new Intl.PluralRules().resolvedOptions()).join()];
     return out;
   };
-  const browser = await chromium.launch(process.env.ALIBI_BROWSER ? { executablePath: process.env.ALIBI_BROWSER } : { channel: 'chromium' });
+  const browser = await chromium.launch(process.env.ALIBI_BROWSER ? { executablePath: process.env.ALIBI_BROWSER, args: ['--disable-features=msWindowTabManagerPublic'] } : { channel: 'chromium' });
   try {
     for (const lang of ['de-DE', 'ja-JP', 'pt-BR']) {
       await alibi.set({ persona: { languages: lang } });

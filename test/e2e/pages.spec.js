@@ -8,7 +8,7 @@ const test = ext.extend({
   // eslint-disable-next-line no-empty-pattern
   plain: async ({}, use) => {
     const exe = process.env.ALIBI_BROWSER;
-    const browser = await chromium.launch(exe ? { executablePath: exe } : { channel: 'chromium' });
+    const browser = await chromium.launch(exe ? { executablePath: exe, args: ['--disable-features=msWindowTabManagerPublic'] } : { channel: 'chromium' });
     await use(await browser.newPage());
     await browser.close();
   },

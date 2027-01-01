@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Alibi — Fingerprint Persona for VPN Users",
+  "name": "__MSG_name__",
   "short_name": "Alibi",
-  "version": "2.3.4",
-  "description": "Gives your browser one consistent, believable fingerprint that matches your VPN exit: timezone, language, WebRTC and location.",
+  "version": "2.3.5",
+  "default_locale": "en",
+  "description": "__MSG_description__",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -31,7 +32,7 @@
     "<all_urls>"
   ],
   "background": {
-    "service_worker": "background-2.3.4.bundle.js",
+    "service_worker": "background-2.3.5.bundle.js",
     "type": "module"
   },
   "content_scripts": [

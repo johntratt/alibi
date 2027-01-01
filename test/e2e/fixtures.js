@@ -26,7 +26,7 @@ export async function launch(profile, more = [], without = [], ext = EXT) {
     headless: !process.env.HEADED,
     ignoreDefaultArgs: without,
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`,
-      '--disable-features=DisableLoadExtensionCommandLineSwitch', // Edge
+      '--disable-features=DisableLoadExtensionCommandLineSwitch,msWindowTabManagerPublic', // Edge: the second one leaves a dead entry in Windows' Alt-Tab for every tab
       '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', ...more],
   });
   // Chromium and Brave crash on this call (exit code 0x80000003) when they run without a window.
